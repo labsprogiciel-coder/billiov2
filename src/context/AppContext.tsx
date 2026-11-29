@@ -19,6 +19,8 @@ import type { PaperConfig } from '@/components/InvoicePaper';
 import { DEFAULT_CONFIG } from '@/lib/invoice-template';
 import { fetchDefaultTemplate } from '@/lib/api/invoice-templates';
 import { hasFeature as checkFeature, type PlanId, type PlanStatus, type Feature } from '@/lib/plans';
+import { effectivePlan, isAccountingFeature, type OrgModules } from '@/lib/admin';
+import { fetchIsPlatformAdmin } from '@/lib/api/admin';
 
 export interface OrgSettings {
   name:                 string;
@@ -73,7 +75,16 @@ interface AppContextValue {
   openingBalancesAdopted:    boolean;
   setOpeningBalancesAdopted: Dispatch<SetStateAction<boolean>>;
   // Plan / feature flags
+  /** The plan that applies today: Solo once the subscription or the trial has run out. */
   plan:          PlanId;
+  /** The plan the organisation subscribed to, whatever its dates. */
+  subscribedPlan: PlanId;
+  /** Modules Billio switched on or off for this organisation (PRO-250). */
+  modules:       OrgModules;
+  /** Set while Billio has suspended the organisation: everything reads, nothing changes. */
+  suspended:     { reason: string } | null;
+  /** The signed-in user runs Billio and may open /admin. */
+  isPlatformAdmin: boolean;
   planStatus:    PlanStatus;
   planRenewsAt:  string | null;
   trialEndsAt:   string | null;
@@ -105,7 +116,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [userRole,        setUserRole]        = useState<UserRole>(MOCK ? 'admin' : 'observer');
   const [needsOnboarding,         setNeedsOnboarding]         = useState(false);
   const [openingBalancesAdopted,  setOpeningBalancesAdopted]  = useState(false);
-  const [plan,          setPlan]          = useState<PlanId>(MOCK ? 'solo' : 'solo');
+  const [subscribedPlan, setSubscribedPlan] = useState<PlanId>('solo');
+  const [modules,       setModules]       = useState<OrgModules>({});
+  const [suspended,     setSuspended]     = useState<{ reason: string } | null>(null);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(MOCK);
   const [planStatus,    setPlanStatus]    = useState<PlanStatus>('free');
   const [planRenewsAt,  setPlanRenewsAt]  = useState<string | null>(null);
   const [trialEndsAt,   setTrialEndsAt]   = useState<string | null>(null);
@@ -140,6 +154,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async function boot(user: User) {
       setLoading(true);
       setUserId(user.id);
+      // Asked now, awaited before the app opens, so /admin knows at once whom to let in
+      const platformAdmin = fetchIsPlatformAdmin();
       const email = user.email ?? '';
       const meta  = user.user_metadata as Record<string, string> | undefined;
       const first = meta?.first_name ?? meta?.firstName ?? '';
@@ -208,7 +224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const rawPlan = org.plan as string | null;
           const validPlans: PlanId[] = ['solo', 'business', 'cabinet', 'enterprise'];
           const resolvedPlan: PlanId = validPlans.includes(rawPlan as PlanId) ? (rawPlan as PlanId) : 'solo';
-          setPlan(resolvedPlan);
+          setSubscribedPlan(resolvedPlan);
 
           const validStatuses: PlanStatus[] = ['free', 'trialing', 'active', 'canceled', 'past_due'];
           const rawStatus = org.plan_status as string | null;
@@ -216,6 +232,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setPlanRenewsAt((org.plan_renews_at as string | null) ?? null);
           setTrialEndsAt((org.trial_ends_at  as string | null) ?? null);
         }
+        // Suspension and modules (PRO-250), read apart: a database that doesn't have the columns
+        // yet must not keep the app from opening
+        const { data: extra, error: extraErr } = await supabase
+          .from('organizations').select('suspended_at, suspended_reason, modules').eq('id', resolvedOrgId).single();
+        if (extraErr) console.warn('[boot] suspension and modules not read:', extraErr.message);
+        setSuspended(extra?.suspended_at ? { reason: (extra.suspended_reason as string | null) ?? '' } : null);
+        setModules(extra?.modules && typeof extra.modules === 'object' ? extra.modules as OrgModules : {});
       }
 
       if (resolvedOrgId) {
@@ -258,6 +281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         role: membership?.role ?? 'member',
       });
 
+      setIsPlatformAdmin(await platformAdmin);
       setLoading(false);
     }
 
@@ -349,6 +373,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setOrgSettings(EMPTY_ORG);
         setInvoiceTemplate(DEFAULT_CONFIG);
         setNeedsOnboarding(false);
+        setSubscribedPlan('solo');
+        setPlanStatus('free');
+        setPlanRenewsAt(null);
+        setTrialEndsAt(null);
+        setModules({});
+        setSuspended(null);
+        setIsPlatformAdmin(false);
         setInvoices([]);
         setClients([]);
         setPayments([]);
@@ -374,19 +405,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     else setNeedsOnboarding(false);
   }, []);
 
-  const hasFeature = useCallback((feature: Feature) => checkFeature(plan, feature), [plan]);
+  // Past the date it is paid until, a plan counts as Solo (the database applies the same rule)
+  const plan = useMemo(
+    () => effectivePlan({ plan: subscribedPlan, planStatus, planRenewsAt, trialEndsAt }),
+    [subscribedPlan, planStatus, planRenewsAt, trialEndsAt],
+  );
+  // A module Billio switched on for the organisation opens its pages whatever the plan
+  const hasFeature = useCallback(
+    (feature: Feature) => checkFeature(plan, feature) || (modules.accounting === true && isAccountingFeature(feature)),
+    [plan, modules],
+  );
 
   const refreshPlan = useCallback(async (): Promise<PlanId> => {
     if (MOCK || !orgId) return plan;
-    const { data, error } = await supabase.from('organizations').select('plan, plan_status').eq('id', orgId).single();
+    const { data, error } = await supabase.from('organizations').select('plan, plan_status, plan_renews_at, trial_ends_at').eq('id', orgId).single();
     if (error || !data) return plan;
     const validPlans: PlanId[] = ['solo', 'business', 'cabinet', 'enterprise'];
     const next: PlanId = validPlans.includes(data.plan as PlanId) ? (data.plan as PlanId) : 'solo';
-    setPlan(next);
+    setSubscribedPlan(next);
     const validStatuses: PlanStatus[] = ['free', 'trialing', 'active', 'canceled', 'past_due'];
-    if (validStatuses.includes(data.plan_status as PlanStatus)) setPlanStatus(data.plan_status as PlanStatus);
-    return next;
-  }, [orgId, plan]);
+    const status = validStatuses.includes(data.plan_status as PlanStatus) ? (data.plan_status as PlanStatus) : planStatus;
+    const renews = (data.plan_renews_at as string | null) ?? null, trial = (data.trial_ends_at as string | null) ?? null;
+    setPlanStatus(status);
+    setPlanRenewsAt(renews);
+    setTrialEndsAt(trial);
+    return effectivePlan({ plan: next, planStatus: status, planRenewsAt: renews, trialEndsAt: trial });
+  }, [orgId, plan, planStatus]);
 
   return (
     <AppContext.Provider value={{
@@ -404,7 +448,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       userLabel, userInitials, userRole,
       needsOnboarding, completeOnboarding,
       openingBalancesAdopted, setOpeningBalancesAdopted,
-      plan, planStatus, planRenewsAt, trialEndsAt, hasFeature, refreshPlan,
+      plan, subscribedPlan, planStatus, planRenewsAt, trialEndsAt, hasFeature, refreshPlan,
+      modules, suspended, isPlatformAdmin,
       loading,
       showToast,
     }}>

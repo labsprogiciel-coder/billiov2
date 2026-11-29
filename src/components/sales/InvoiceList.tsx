@@ -19,7 +19,7 @@ import { bookingStatus, docRows, invoiceFigures, invoiceRowStatus, invoiceRows, 
 import { fmt, fmtCompact, fmtDate } from '@/data';
 import StatusPill from '@/components/sales/StatusPill';
 import { fetchBookedInvoiceIds } from '@/lib/api/accounting';
-import { ACCOUNTING_ENABLED } from '@/lib/features';
+import { useModules } from '@/lib/use-modules';
 
 const FILTERS: StatusFilter<DocRow>[] = [
   { key: 'draft',   label: 'Brouillons', match: r => r.kind === 'credit' ? r.creditNote.status === 'draft' : r.status === 'draft' },
@@ -69,7 +69,8 @@ export default function InvoiceList({ writable, onOpen, onSend, onDownload, down
     [rows, ownerFilter],
   );
   // « Comptabilité » (PRO-174): for the roles that post entries, when accounting is on
-  const showBooks = postable && ACCOUNTING_ENABLED;
+  const { accounting: accountingOn } = useModules();
+  const showBooks = postable && accountingOn;
   const [booked, setBooked] = useState<Set<string> | null>(null);
   const issuedKey = useMemo(() => invoices.filter(i => i.status !== 'draft').map(i => i.id).join(','), [invoices]);
   useEffect(() => {

@@ -1218,7 +1218,7 @@ function fmtDate(iso: string) {
 }
 
 function PlanSection() {
-  const { plan, planStatus, planRenewsAt, trialEndsAt, invoices } = useApp();
+  const { plan, subscribedPlan, planStatus, planRenewsAt, trialEndsAt, invoices } = useApp();
   const [period, setPeriod] = useState<BillingPeriod>('monthly');
 
   // Counted like the database enforces it: issued (not draft) this UTC month
@@ -1233,8 +1233,15 @@ function PlanSection() {
   const upgradePlans = PLANS.filter(p => PLAN_ORDER.indexOf(p.id) > currentIdx);
 
   let renewalLine: string | null = null;
-  if (planRenewsAt) renewalLine = `Renouvellement le ${fmtDate(planRenewsAt)}`;
-  else if (trialEndsAt) renewalLine = `Essai gratuit jusqu'au ${fmtDate(trialEndsAt)}`;
+  // Past its date a paid plan counts as Solo until the next payment (PRO-250)
+  const expired = plan === 'solo' && subscribedPlan !== 'solo';
+  if (planStatus === 'trialing' && trialEndsAt) {
+    renewalLine = expired ? `Essai ${PLAN_LABELS[subscribedPlan]} terminé le ${fmtDate(trialEndsAt)}` : `Essai gratuit jusqu'au ${fmtDate(trialEndsAt)}`;
+  } else if (planRenewsAt) {
+    renewalLine = expired
+      ? `Abonnement ${PLAN_LABELS[subscribedPlan]} échu le ${fmtDate(planRenewsAt)} : votre compte est en Solo jusqu'au prochain paiement`
+      : `Payé jusqu'au ${fmtDate(planRenewsAt)}`;
+  } else if (trialEndsAt && planStatus !== 'active') renewalLine = `Essai gratuit jusqu'au ${fmtDate(trialEndsAt)}`;
 
   return (
     <>

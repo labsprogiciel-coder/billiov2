@@ -11,7 +11,7 @@ import UpgradeModal from '@/components/UpgradeModal';
 import CommandBox from '@/components/CommandBox';
 import { useApp } from '@/context/AppContext';
 import { usePermissions } from '@/lib/use-permissions';
-import { ACCOUNTING_ENABLED } from '@/lib/features';
+import { useModules } from '@/lib/use-modules';
 import { PLAN_LABELS, minPlanForFeature, type Feature } from '@/lib/plans';
 import { ACCOUNTING_MENU, SALES_MENU, isLinkActive, type MenuGroup, type MenuLink } from '@/lib/nav';
 
@@ -20,6 +20,7 @@ export default function TopNav({ onLogout }: { onLogout: () => void }) {
   // The accounting area: admins and accountants (PRO-180)
   const { postable: seesAccounting } = usePermissions();
   const { pathname } = useLocation();
+  const { accounting: accountingOn } = useModules();
   const [locked, setLocked] = useState<Feature | null>(null);
 
   const overdue = useMemo(() => invoices.filter(i => i.status === 'overdue').length, [invoices]);
@@ -46,7 +47,7 @@ export default function TopNav({ onLogout }: { onLogout: () => void }) {
           />
           <NavLink to="/contacts" className={({ isActive }) => `tn-link${isActive ? ' on' : ''}`}>Contacts</NavLink>
           <NavLink to="/products" className={({ isActive }) => `tn-link${isActive || pathname === '/stock' ? ' on' : ''}`}>Produits</NavLink>
-          {ACCOUNTING_ENABLED && seesAccounting && (
+          {accountingOn && seesAccounting && (
             <AreaMenu
               label="Comptabilité" to={accountingMenu[0].links[0].to} active={pathname.startsWith('/accounting')}
               groups={accountingMenu} wide
@@ -188,7 +189,7 @@ function AreaMenu({ label, to, active, badge, groups, wide, hasFeature, onLocked
 }
 
 function AccountMenu({ onLogout }: { onLogout: () => void }) {
-  const { userLabel, userInitials, plan } = useApp();
+  const { userLabel, userInitials, plan, isPlatformAdmin } = useApp();
   const { managesOrg } = usePermissions();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -245,6 +246,12 @@ function AccountMenu({ onLogout }: { onLogout: () => void }) {
               <span className="tn-mi-label"><Icon name="layout-grid" size={15} ariaHidden /> Modèles de facture</span>
             </button>
           </>}
+          {/* Billio's own back office: platform admins only (PRO-250) */}
+          {isPlatformAdmin && (
+            <button type="button" role="menuitem" className="tn-mi" onClick={() => go('/admin')}>
+              <span className="tn-mi-label"><Icon name="building" size={15} ariaHidden /> Admin plateforme</span>
+            </button>
+          )}
           <div className="tn-sep" role="separator" />
           <button type="button" role="menuitem" className="tn-mi danger" onClick={() => { setOpen(false); onLogout(); }}>
             <span className="tn-mi-label"><Icon name="logout" size={15} ariaHidden /> Se déconnecter</span>
