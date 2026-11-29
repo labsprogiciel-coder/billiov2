@@ -15,6 +15,7 @@ import { fmt, fmtDateLong } from '@/data';
 import type { LineItem } from '@/lib/schemas';
 import { taxSummary, vatRows } from '@/lib/tax-groups';
 import { chargesVat } from '@/lib/vat';
+import { documentTerms } from '@/lib/invoice-editor';
 import Page from '@/components/Page';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -115,9 +116,9 @@ export default function QuotePage() {
         title: 'Facture Proforma',
         documentKind: 'devis',
         clientLabel: 'Adressé à',
-        paymentTerms: orgSettings.paymentTerms || 'Net 14 jours',
+        paymentTerms: documentTerms(quote, orgSettings).payment,
         paymentMethods,
-        deliveryTerms: orgSettings.deliveryTerms || 'À convenir',
+        deliveryTerms: documentTerms(quote, orgSettings).delivery,
       });
       downloadBlob(blob, `devis-${quote.id.toLowerCase()}.pdf`);
       posthog.capture('quote_pdf_downloaded', { quote_id: quote.id });
@@ -208,9 +209,9 @@ export default function QuotePage() {
                   <div className="k">Valide jusqu'au</div>
                   <div className={`v${quote.status === 'expired' ? ' due' : ''}`}>{fmtDateLong(quote.valid)}</div>
                   <div className="k">Paiement</div>
-                  <div className="v">{orgSettings.paymentTerms || 'Net 14 jours'}</div>
+                  <div className="v">{documentTerms(quote, orgSettings).payment}</div>
                   <div className="k">Livraison</div>
-                  <div className="v">{orgSettings.deliveryTerms || 'À convenir'}</div>
+                  <div className="v">{documentTerms(quote, orgSettings).delivery}</div>
                 </div>
               </div>
             </div>
@@ -232,7 +233,7 @@ export default function QuotePage() {
                   <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--color-text-tertiary)', padding: '16px 0' }}>Aucune ligne</td></tr>
                 ) : lines.map(li => (
                   <tr key={li.id}>
-                    <td><div className="li-desc">{li.desc}</div></td>
+                    <td><div className="li-desc">{li.desc}</div>{li.detail && <div className="li-detail">{li.detail}</div>}</td>
                     <td style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>{li.unit ?? 'unité'}</td>
                     <td className="r">{li.qty}</td>
                     <td className="r">{fmt(li.price)}</td>

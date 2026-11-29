@@ -15,6 +15,7 @@ import { downloadBlob } from '@/lib/download';
 import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-payment-methods';
 import Page from '@/components/Page';
 import InvoiceList from '@/components/sales/InvoiceList';
+import { documentTerms } from '@/lib/invoice-editor';
 import { useCommandIntent } from '@/lib/command-intent';
 
 /** Factures: the list (PRO-165). Invoices are written on their own page, /invoices/new (PRO-167). */
@@ -52,8 +53,8 @@ export default function InvoicesPage() {
       const blob = await originalOrCopy(invoice, () => claimOriginal(orgId, invoice.id, setInvoices), duplicate => renderInvoicePdf({
         template: invoiceTemplate,
         invoice, lines, client, biz, duplicate,
-        paymentTerms: orgSettings.paymentTerms || 'Net 14 jours',
-        deliveryTerms: orgSettings.deliveryTerms || 'À convenir',
+        paymentTerms: documentTerms(invoice, orgSettings).payment,
+        deliveryTerms: documentTerms(invoice, orgSettings).delivery,
         paymentMethods,
         paymentUrl,
       }));

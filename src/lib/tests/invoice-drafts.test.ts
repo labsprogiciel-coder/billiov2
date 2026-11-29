@@ -5,7 +5,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { rpc } }));
 
 import { DraftIssuedError, saveInvoiceDraft } from '@/lib/api/invoice-drafts';
 
-const fields = { client: 'TK', subject: '', issued: '2026-11-15', due: '2026-11-29', discountPct: 0, amount: 386180, notes: null };
+const fields = { client: 'TK', subject: '', issued: '2026-11-15', due: '2026-11-29', discountPct: 0, amount: 386180, notes: null, deliveryTerms: 'Sous 8 jours' };
 const lines = [
   { id: 'a', desc: 'Ordinateur HP', unit: 'unité', qty: 1, price: 385000, productId: 'HP', serials: ['5CD1'] },
   { id: 'e', desc: '', unit: 'unité', qty: 1, price: 0 },
@@ -23,8 +23,8 @@ describe('saveInvoiceDraft', () => {
     expect(fn).toBe('save_invoice_draft');
     expect(args).toMatchObject({
       p_org_id: 'org', p_create: true,
-      p_fields: { subject: 'Facture sans titre', client_code: 'TK', issued_at: '2026-11-15', due_at: '2026-11-29', amount: 386180, discount_pct: 0, notes: null, owner_id: 'u2' },
-      p_lines: [{ description: 'Ordinateur HP', unit: 'unité', qty: 1, price: 385000, product_id: 'HP', tax_group: null, serials: ['5CD1'] }],
+      p_fields: { subject: 'Facture sans titre', client_code: 'TK', issued_at: '2026-11-15', due_at: '2026-11-29', amount: 386180, discount_pct: 0, notes: null, payment_terms: null, delivery_terms: 'Sous 8 jours', owner_id: 'u2' },
+      p_lines: [{ description: 'Ordinateur HP', detail: null, unit: 'unité', qty: 1, price: 385000, product_id: 'HP', tax_group: null, serials: ['5CD1'] }],
     });
     expect(inv).toMatchObject({ id: args.p_id, status: 'draft', subject: 'Facture sans titre', ownerId: 'u1', ownerName: 'Awa' });
   });

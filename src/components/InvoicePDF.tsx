@@ -265,6 +265,8 @@ function makeStyles(t: PaperConfig) {
       thDesc: { flex: 1, fontSize: 7, ...bold, color: thColor, textTransform: 'uppercase', letterSpacing: 0.4 },
       thRight: { width: isSidebar ? 52 : 64, fontSize: 7, ...bold, color: thColor, textAlign: 'right', textTransform: 'uppercase', letterSpacing: 0.4 },
       tdDesc: { flex: 1, fontSize: 8.5 },
+      // The line of detail under a description (PRO-186)
+      tdDetail: { fontSize: 7, fontWeight: 400, color: '#666666' },
       tdRight: { width: isSidebar ? 52 : 64, fontSize: 8.5, textAlign: 'right', color: '#333' },
       totals: { alignItems: isReceipt ? 'stretch' : 'flex-end', marginTop: 4, marginBottom: sp(18) },
       totInner: { width: isReceipt ? '100%' : 220 },
@@ -465,7 +467,7 @@ export function InvoicePDFDocument({
         : lines.map(li => (
           <View key={li.id} style={s.rcptItem} wrap={false}>
             <View style={s.rcptRow}>
-              <Text style={[s.tdDesc, { fontWeight: 700 }]}>{li.desc}{groupOf(li)}{unitsOf(li)}</Text>
+              <Text style={[s.tdDesc, { fontWeight: 700 }]}>{li.desc}{groupOf(li)}{li.detail ? <Text style={s.tdDetail}>{`\n${li.detail}`}</Text> : null}{unitsOf(li)}</Text>
               <Text style={s.tdRight}>{pdfFmt(li.qty * li.price)}</Text>
             </View>
             <Text style={s.smallText}>Qté {li.qty} × P.U. {pdfFmt(li.price)} F CFA</Text>
@@ -486,7 +488,7 @@ export function InvoicePDFDocument({
         </View>
       ) : lines.map(li => (
         <View key={li.id} style={s.tableRow} wrap={false}>
-          <Text style={s.tdDesc}>{li.desc}{groupOf(li)}{unitsOf(li)}</Text>
+          <Text style={s.tdDesc}>{li.desc}{groupOf(li)}{li.detail ? <Text style={s.tdDetail}>{`\n${li.detail}`}</Text> : null}{unitsOf(li)}</Text>
           <Text style={s.tdRight}>{li.qty}</Text>
           <Text style={s.tdRight}>{pdfFmt(li.price)}</Text>
           <Text style={s.tdRight}>{pdfFmt(li.qty * li.price)}</Text>

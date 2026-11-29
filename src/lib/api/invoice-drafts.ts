@@ -32,6 +32,9 @@ export interface DraftFields {
   amount: number;
   /** Notes and conditions, already cleaned; null for none */
   notes: RichDoc | null;
+  /** This invoice's own terms (PRO-186); empty: those of Paramètres */
+  paymentTerms?: string;
+  deliveryTerms?: string;
 }
 
 /**
@@ -50,7 +53,8 @@ export async function saveInvoiceDraft(orgId: string, opts: {
   const subject = fields.subject.trim() || 'Facture sans titre';
   const lines = filledLines(opts.lines);
   const id = opts.id ?? newDraftId();
-  const draft: Invoice = { id, subject, client: fields.client, issued: fields.issued, due: fields.due, amount: fields.amount, status: 'draft', discountPct: fields.discountPct, notes: fields.notes ?? undefined };
+  const draft: Invoice = { id, subject, client: fields.client, issued: fields.issued, due: fields.due, amount: fields.amount, status: 'draft', discountPct: fields.discountPct, notes: fields.notes ?? undefined,
+    paymentTerms: fields.paymentTerms?.trim() || undefined, deliveryTerms: fields.deliveryTerms?.trim() || undefined };
   if (MOCK) {
     // Demo mode has no database: a new draft only gets its « Responsable »
     if (opts.id) return draft;
@@ -64,6 +68,7 @@ export async function saveInvoiceDraft(orgId: string, opts: {
     p_fields: {
       subject, client_code: fields.client, issued_at: fields.issued, due_at: fields.due,
       amount: fields.amount, discount_pct: fields.discountPct, notes: fields.notes,
+      payment_terms: draft.paymentTerms ?? null, delivery_terms: draft.deliveryTerms ?? null,
       ...(!opts.id && opts.ownerId ? { owner_id: opts.ownerId } : {}),
     },
     p_lines: lines.map(lineRow),

@@ -23,6 +23,8 @@ export function dbToInvoice(row: Record<string, unknown>): Invoice {
     ownerId:     row.owner_id ? String(row.owner_id) : undefined,
     ownerName:   row.owner_name ? String(row.owner_name) : undefined,
     notes:       cleanRichText(row.notes) ?? undefined,
+    paymentTerms:  row.payment_terms ? String(row.payment_terms) : undefined,
+    deliveryTerms: row.delivery_terms ? String(row.delivery_terms) : undefined,
   };
 }
 
@@ -45,7 +47,7 @@ export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
 
 export async function createInvoice(
   orgId: string,
-  payload: Pick<Invoice, 'id' | 'subject' | 'client' | 'issued' | 'due' | 'amount' | 'status' | 'discountPct'> & Pick<Invoice, 'ownerId' | 'notes'>,
+  payload: Pick<Invoice, 'id' | 'subject' | 'client' | 'issued' | 'due' | 'amount' | 'status' | 'discountPct'> & Pick<Invoice, 'ownerId' | 'notes' | 'paymentTerms' | 'deliveryTerms'>,
 ): Promise<Invoice> {
   if (MOCK) return { ...payload, number: payload.status === 'draft' ? undefined : mockNumber(), ...mockOwner(payload.ownerId) };
   const { data: { user } } = await supabase.auth.getUser();
@@ -62,6 +64,8 @@ export async function createInvoice(
       status:       payload.status,
       discount_pct: payload.discountPct ?? 0,
       ...(payload.notes ? { notes: payload.notes } : {}),
+      ...(payload.paymentTerms ? { payment_terms: payload.paymentTerms } : {}),
+      ...(payload.deliveryTerms ? { delivery_terms: payload.deliveryTerms } : {}),
       created_by:   user?.id ?? null,
       // The database makes the creator the owner unless this names another
       // member (an invoice made from a quote keeps the quote's owner)

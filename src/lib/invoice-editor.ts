@@ -54,3 +54,54 @@ export function issueProblem(client: string, issued: string, due: string, lines:
   if (Object.keys(lineProblems(lines)).length > 0) return 'Une ligne a un montant nul : corrigez-la avant d’émettre.';
   return null;
 }
+
+// ── Lines and terms in the editor (PRO-186) ──────────────────────────────────
+
+/** The lines with the one at `from` moved to `to`; unchanged when either is out of range. */
+export function moveLine<T>(lines: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= lines.length || to >= lines.length) return lines;
+  const out = [...lines];
+  const [moved] = out.splice(from, 1);
+  out.splice(to, 0, moved);
+  return out;
+}
+
+/**
+ * The lines with a copy of line `id` right after it, under `newId`. The copy names no unit: a
+ * serial number is sold once.
+ */
+export function duplicateLine(lines: LineItem[], id: string, newId: string): LineItem[] {
+  const i = lines.findIndex(l => l.id === id);
+  if (i < 0) return lines;
+  const copy: LineItem = { ...lines[i], id: newId };
+  delete copy.serials;
+  return [...lines.slice(0, i + 1), copy, ...lines.slice(i + 1)];
+}
+
+export type DueShortcut = '+14' | '+30' | 'eom';
+export const DUE_SHORTCUTS: readonly { key: DueShortcut; label: string; hint: string }[] = [
+  { key: '+14', label: '+14 j', hint: '14 jours après la date du document' },
+  { key: '+30', label: '+30 j', hint: '30 jours après la date du document' },
+  { key: 'eom', label: 'Fin de mois', hint: 'Dernier jour du mois du document' },
+];
+
+/** The date a shortcut gives, counted from the document's date (ISO days, no time zone). */
+export function dueFrom(issued: string, shortcut: DueShortcut): string {
+  const [y, m, d] = issued.split('-').map(Number);
+  if (!y || !m || !d) return issued;
+  const date = shortcut === 'eom'
+    ? new Date(Date.UTC(y, m, 0))
+    : new Date(Date.UTC(y, m - 1, d + (shortcut === '+14' ? 14 : 30)));
+  return date.toISOString().slice(0, 10);
+}
+
+/** A document's payment and delivery terms: its own, else the organisation's, else the usual ones. */
+export function documentTerms(
+  doc: { paymentTerms?: string; deliveryTerms?: string } | null | undefined,
+  org: { paymentTerms?: string; deliveryTerms?: string },
+): { payment: string; delivery: string } {
+  return {
+    payment: doc?.paymentTerms?.trim() || org.paymentTerms || 'Net 14 jours',
+    delivery: doc?.deliveryTerms?.trim() || org.deliveryTerms || 'À convenir',
+  };
+}

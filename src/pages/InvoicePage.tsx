@@ -43,6 +43,7 @@ import { invoiceBadge, fmtDateTime } from '@/lib/invoice-view';
 import { invoiceTotalMention } from '@/lib/amount-in-words';
 import { formatCadastralRef } from '@/lib/cadastral';
 import { serialsNote } from '@/lib/stock';
+import { documentTerms } from '@/lib/invoice-editor';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
 
 const BillioLogoSvg = () => (
@@ -244,8 +245,8 @@ export default function InvoicePage() {
         client: parties.client,
         biz: parties.biz,
         duplicate,
-        paymentTerms: orgSettings.paymentTerms || 'Net 14 jours',
-        deliveryTerms: orgSettings.deliveryTerms || 'À convenir',
+        paymentTerms: documentTerms(invoice, orgSettings).payment,
+        deliveryTerms: documentTerms(invoice, orgSettings).delivery,
         paymentMethods,
         paymentUrl,
       }));
@@ -465,9 +466,9 @@ export default function InvoicePage() {
                   <div className="k">Échéance</div>
                   <div className={`v${isOverdue ? ' due' : ''}`}>{fmtDateLong(invoice.due)}</div>
                   <div className="k">Paiement</div>
-                  <div className="v">{orgSettings.paymentTerms || 'Net 14 jours'}</div>
+                  <div className="v">{documentTerms(invoice, orgSettings).payment}</div>
                   <div className="k">Livraison</div>
-                  <div className="v">{orgSettings.deliveryTerms || 'À convenir'}</div>
+                  <div className="v">{documentTerms(invoice, orgSettings).delivery}</div>
                 </div>
               </div>
             </div>
@@ -494,7 +495,7 @@ export default function InvoicePage() {
                   <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--color-text-tertiary)', padding: '16px 0' }}>Aucune ligne</td></tr>
                 ) : lines.map(li => (
                   <tr key={li.id}>
-                    <td><div className="li-desc">{li.desc}</div>{serialsNote(li) && <div className="li-units">{serialsNote(li)}</div>}</td>
+                    <td><div className="li-desc">{li.desc}</div>{li.detail && <div className="li-detail">{li.detail}</div>}{serialsNote(li) && <div className="li-units">{serialsNote(li)}</div>}</td>
                     <td style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>{li.unit ?? 'unité'}</td>
                     <td className="r">{li.qty}</td>
                     <td className="r">{fmt(li.price)}</td>
@@ -550,7 +551,7 @@ export default function InvoicePage() {
                 {invoice.notes
                   ? <RichTextView doc={invoice.notes} className="pp-note rich-text" />
                   : <div className="pp-note">
-                      Merci pour votre confiance. Conditions de paiement : {orgSettings.paymentTerms || 'Net 14 jours'}.
+                      Merci pour votre confiance. Conditions de paiement : {documentTerms(invoice, orgSettings).payment}.
                     </div>}
               </div>
             </div>

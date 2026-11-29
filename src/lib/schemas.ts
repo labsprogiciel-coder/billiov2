@@ -28,11 +28,16 @@ export const lineItemSchema = z.object({
   productId: z.string().optional(),
   /** DGI tax group (PRO-138); none on older lines, which are taxed as B (or H without VAT) */
   taxGroup:  z.enum(TAX_GROUP_CODES).optional(),
+  /** A second line under the description, printed small (PRO-186) */
+  detail:    z.string().optional(),
   /** The units this line sells, for a product followed by serial number (PRO-247): one per unit */
   serials:   z.array(z.string()).optional(),
 });
 
 export const invoiceSchema = z.object({
+  /** This document's own payment and delivery terms (PRO-186); none: those of Paramètres */
+  paymentTerms:  z.string().optional(),
+  deliveryTerms: z.string().optional(),
   id:          z.string(),
   subject:     z.string(),
   client:      z.string(),
@@ -180,6 +185,9 @@ export const creditNoteSchema = z.object({
 });
 
 export const quoteSchema = z.object({
+  /** This document's own payment and delivery terms (PRO-186); none: those of Paramètres */
+  paymentTerms:  z.string().optional(),
+  deliveryTerms: z.string().optional(),
   id:      z.string(),
   subject: z.string(),
   client:  z.string(),

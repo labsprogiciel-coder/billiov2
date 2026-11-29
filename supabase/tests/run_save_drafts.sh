@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks supabase/migrations/20261204_save_drafts.sql on a throwaway
+# Checks supabase/migrations/20261204_save_drafts.sql and 20261205_invoice_editor_lines.sql on a throwaway
 # Postgres cluster. Usage: supabase/tests/run_save_drafts.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
