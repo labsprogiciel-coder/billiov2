@@ -31,6 +31,19 @@ export async function fetchLineItems(
   return (data ?? []).map(r => dbToLineItem(r as Record<string, unknown>));
 }
 
+/** A line as the draft-saving database functions take it (PRO-183). */
+export function lineRow(l: LineItem): Record<string, unknown> {
+  return {
+    description: l.desc,
+    unit:        l.unit ?? 'unité',
+    qty:         l.qty,
+    price:       l.price,
+    product_id:  l.productId ?? null,
+    tax_group:   l.taxGroup ?? null,
+    serials:     l.serials?.length ? l.serials : null,
+  };
+}
+
 export async function saveLineItems(
   orgId: string,
   lines: LineItem[],
