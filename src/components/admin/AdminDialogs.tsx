@@ -75,6 +75,18 @@ function Choice<T extends string | number>({ label, options, value, onChange }: 
   );
 }
 
+/** A drop-down list with its label. */
+function Picker<T extends string | number>({ id, label, options, value, onChange }: { id: string; label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="form-group">
+      <label className="form-label" htmlFor={id}>{label}</label>
+      <select id={id} className="form-input" value={String(value)} onChange={e => onChange(options.find(o => String(o.value) === e.target.value)!.value)}>
+        {options.map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
 const subOf = (org: AdminOrg) => {
   const end = subscriptionEnd(org);
   return `${org.name} · ${PLAN_LABELS[org.plan]}${end ? `, ${org.planStatus === 'trialing' ? 'essai' : 'payé'} jusqu’au ${fmtDay(end)}` : ''}`;
@@ -114,8 +126,10 @@ export function PaymentDialog({ org, onClose, onSaved }: Props) {
         });
         return `Paiement enregistré. ${PLAN_LABELS[plan]} payé jusqu’au ${fmtDay(paidUntil)}.`;
       })}>
-      <Choice label="Plan payé" options={planOptions(PAID_PLANS)} value={plan} onChange={setPlan} />
-      <Choice label="Moyen de paiement" options={METHODS.map(m => ({ value: m, label: METHOD_LABEL[m] }))} value={method} onChange={setMethod} />
+      <div className="form-row">
+        <Picker id={`${id}-plan`} label="Plan payé" options={planOptions(PAID_PLANS)} value={plan} onChange={setPlan} />
+        <Picker id={`${id}-method`} label="Moyen de paiement" options={METHODS.map(m => ({ value: m, label: METHOD_LABEL[m] }))} value={method} onChange={setMethod} />
+      </div>
       <div className="form-row">
         <div className="form-group">
           <label className="form-label" htmlFor={`${id}-amount`}>Montant reçu (F CFA)</label>
@@ -140,14 +154,16 @@ export function PaymentDialog({ org, onClose, onSaved }: Props) {
           </div>
         </div>
       )}
-      <Choice<Length> label="Ce paiement couvre" value={length} onChange={setLength}
-        options={[{ value: 1, label: '1 mois' }, { value: 3, label: '3 mois' }, { value: 6, label: '6 mois' }, { value: 12, label: '12 mois' }, { value: 'date', label: 'Jusqu’à une date' }]} />
-      {length === 'date' && (
-        <div className="form-group">
-          <label className="form-label" htmlFor={`${id}-until`}>Payé jusqu’au</label>
-          <input id={`${id}-until`} className="form-input" type="date" min={today} value={until} onChange={e => setUntil(e.target.value)} />
-        </div>
-      )}
+      <div className="form-row">
+        <Picker<Length> id={`${id}-length`} label="Ce paiement couvre" value={length} onChange={setLength}
+          options={[{ value: 1, label: '1 mois' }, { value: 3, label: '3 mois' }, { value: 6, label: '6 mois' }, { value: 12, label: '12 mois' }, { value: 'date', label: 'Jusqu’à une date' }]} />
+        {length === 'date' && (
+          <div className="form-group">
+            <label className="form-label" htmlFor={`${id}-until`}>Payé jusqu’au</label>
+            <input id={`${id}-until`} className="form-input" type="date" min={today} value={until} onChange={e => setUntil(e.target.value)} />
+          </div>
+        )}
+      </div>
       {period ? (
         <p className="adm-result" role="status">
           <b>{PLAN_LABELS[plan]} sera payé jusqu’au {fmtDay(period.to)}.</b>{' '}
