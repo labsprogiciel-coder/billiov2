@@ -23,6 +23,8 @@ export function dbToProduct(row: Record<string, unknown>): Product {
     createdById:   row.created_by ? String(row.created_by) : undefined,
     trackStock:    row.track_stock === true,
     stockAlert:    row.stock_alert == null ? undefined : Number(row.stock_alert),
+    trackSerials:  row.track_serials === true,
+    serialLabel:   row.serial_label === 'IMEI' ? 'IMEI' : 'N° de série',
   };
 }
 
@@ -63,6 +65,8 @@ export async function createProduct(
       color:   payload.color,
       track_stock: payload.type === 'product' && payload.trackStock === true,
       stock_alert: payload.stockAlert ?? null,
+      track_serials: payload.type === 'product' && payload.trackStock === true && payload.trackSerials === true,
+      serial_label: payload.serialLabel ?? 'N° de série',
     })
     .select()
     .single();
@@ -74,10 +78,12 @@ export async function createProduct(
 export async function updateProduct(id: string, patch: Partial<Product>): Promise<Pick<Product, 'updatedAt' | 'updatedByName'>> {
   if (MOCK) return mockChange();
   // Column names differ from the fields for the stock options (PRO-247)
-  const { trackStock, stockAlert, ...rest } = patch;
+  const { trackStock, stockAlert, trackSerials, serialLabel, ...rest } = patch;
   const dbPatch: Record<string, unknown> = { ...rest };
   if ('trackStock' in patch) dbPatch.track_stock = trackStock === true;
   if ('stockAlert' in patch) dbPatch.stock_alert = stockAlert ?? null;
+  if ('trackSerials' in patch) dbPatch.track_serials = trackSerials === true;
+  if (serialLabel) dbPatch.serial_label = serialLabel;
   const { data, error } = await supabase.from('products').update(dbPatch).eq('id', id).select('updated_at, updated_by_name').single();
   if (error) throw error;
   const row = data as Record<string, unknown>;

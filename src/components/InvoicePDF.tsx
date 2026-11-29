@@ -16,6 +16,10 @@ import type { PaymentMethodLine } from '@/lib/payment-methods';
 import { chargesVat, documentHasVat } from '@/lib/vat';
 import { DEFAULT_CONFIG, accentDark, accentTint, densityScale, normalizeConfig, paperBands, paymentQrTarget, pdfFont } from '@/lib/invoice-template';
 import { registerPdfFonts } from '@/lib/pdf-fonts';
+import { serialsNote } from '@/lib/stock';
+
+// The units of a line (PRO-247), on their own line under the description
+const unitsOf = (li: { serials?: string[]; units?: { serial: string }[] }) => { const n = serialsNote(li); return n ? `\n${n}` : ''; };
 import { qrMatrix, qrRuns, type InvoiceCertification } from '@/lib/certification';
 
 /** A react-pdf style (the package doesn't export the type itself). */
@@ -461,7 +465,7 @@ export function InvoicePDFDocument({
         : lines.map(li => (
           <View key={li.id} style={s.rcptItem} wrap={false}>
             <View style={s.rcptRow}>
-              <Text style={[s.tdDesc, { fontWeight: 700 }]}>{li.desc}{groupOf(li)}</Text>
+              <Text style={[s.tdDesc, { fontWeight: 700 }]}>{li.desc}{groupOf(li)}{unitsOf(li)}</Text>
               <Text style={s.tdRight}>{pdfFmt(li.qty * li.price)}</Text>
             </View>
             <Text style={s.smallText}>Qté {li.qty} × P.U. {pdfFmt(li.price)} F CFA</Text>
@@ -482,7 +486,7 @@ export function InvoicePDFDocument({
         </View>
       ) : lines.map(li => (
         <View key={li.id} style={s.tableRow} wrap={false}>
-          <Text style={s.tdDesc}>{li.desc}{groupOf(li)}</Text>
+          <Text style={s.tdDesc}>{li.desc}{groupOf(li)}{unitsOf(li)}</Text>
           <Text style={s.tdRight}>{li.qty}</Text>
           <Text style={s.tdRight}>{pdfFmt(li.price)}</Text>
           <Text style={s.tdRight}>{pdfFmt(li.qty * li.price)}</Text>

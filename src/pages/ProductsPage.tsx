@@ -44,13 +44,15 @@ export default function ProductsPage() {
   const [fTrack,   setFTrack]   = useState(false);
   const [fAlert,   setFAlert]   = useState('');
   const [fOpening, setFOpening] = useState('');
+  const [fSerials, setFSerials] = useState(false);
+  const [fSerialLabel, setFSerialLabel] = useState<'N° de série' | 'IMEI'>('N° de série');
   const { levels, reload: reloadStock } = useStockLevels(products.some(p => p.trackStock));
 
   const openPanel = () => {
     setEditId(null);
     setFType('service'); setFName(''); setFSku('');
     setFDesc(''); setFPrice(50_000); setFUnit('heure'); setFTax(18);
-    setFTrack(false); setFAlert(''); setFOpening('');
+    setFTrack(false); setFAlert(''); setFOpening(''); setFSerials(false); setFSerialLabel('N° de série');
     setPanelOpen(true);
   };
 
@@ -59,6 +61,7 @@ export default function ProductsPage() {
     setFType(p.type); setFName(p.name); setFSku(p.sku === '—' ? '' : p.sku);
     setFDesc(''); setFPrice(p.price); setFUnit(p.unit); setFTax(p.tax);
     setFTrack(p.trackStock === true); setFAlert(p.stockAlert !== undefined ? String(p.stockAlert) : ''); setFOpening('');
+    setFSerials(p.trackSerials === true); setFSerialLabel(p.serialLabel ?? 'N° de série');
     setPanelOpen(true);
   };
 
@@ -84,8 +87,10 @@ export default function ProductsPage() {
   // The stock a product starts with, asked once: afterwards it only changes by a movement
   const hasMovements = (id: string | null) => !!id && !!levels && id in levels;
   /** False when the opening stock could not be saved (a warning is then already shown). */
-  const saveOpening = async (productId: string, tracked: boolean): Promise<boolean> => {
-    mockSetTracked(productId, tracked);
+  const saveOpening = async (productId: string, tracked: boolean, serials: boolean): Promise<boolean> => {
+    mockSetTracked(productId, tracked, serials);
+    // Units followed one by one come in by a goods receipt, each with its number
+    if (serials) return true;
     const opening = Number(fOpening.replace(',', '.'));
     if (!tracked || hasMovements(productId) || !(opening > 0)) return true;
     try {
@@ -104,8 +109,9 @@ export default function ProductsPage() {
     const trackStock = fType === 'product' && fTrack;
     const alertNum = Number(fAlert.replace(',', '.'));
     const stockAlert = trackStock && fAlert.trim() !== '' && alertNum >= 0 ? alertNum : undefined;
+    const trackSerials = trackStock && fSerials;
     if (editId) {
-      const patch = { name: fName.trim(), sku: fSku.trim() || '—', type: fType, unit: fUnit, price: fPrice, tax: fTax, ico: fType === 'service' ? 'briefcase' : 'tag', color: fType === 'service' ? 'ico-blue' : 'ico-green', trackStock, stockAlert };
+      const patch = { name: fName.trim(), sku: fSku.trim() || '—', type: fType, unit: fUnit, price: fPrice, tax: fTax, ico: fType === 'service' ? 'briefcase' : 'tag', color: fType === 'service' ? 'ico-blue' : 'ico-green', trackStock, stockAlert, trackSerials, serialLabel: fSerialLabel };
       const previous = products.find(p => p.id === editId);
       setProducts(prev => prev.map(p => p.id === editId ? { ...p, ...patch } : p));
       try {
@@ -114,10 +120,10 @@ export default function ProductsPage() {
       } catch (err) {
         console.error('[updateProduct] failed:', err);
         if (previous) setProducts(prev => prev.map(p => p.id === editId ? previous : p));
-        showToast('Erreur lors de la mise à jour. Veuillez réessayer.', true);
+        showToast(stockError(err) ?? 'Erreur lors de la mise à jour. Veuillez réessayer.', true);
         return;
       }
-      const openingSaved = await saveOpening(editId, trackStock);
+      const openingSaved = await saveOpening(editId, trackStock, trackSerials);
       setPanelOpen(false);
       setEditId(null);
       if (openingSaved) showToast(`"${patch.name}" mis à jour`);
@@ -133,7 +139,7 @@ export default function ProductsPage() {
         used:  0,
         ico:   fType === 'service' ? 'briefcase' : 'tag',
         color: fType === 'service' ? 'ico-blue' : 'ico-green',
-        trackStock, stockAlert,
+        trackStock, stockAlert, trackSerials, serialLabel: fSerialLabel,
       };
       setProducts(prev => [item, ...prev]);
       try {
@@ -145,7 +151,7 @@ export default function ProductsPage() {
         showToast('Erreur lors de l\'enregistrement de l\'article. Veuillez réessayer.', true);
         return;
       }
-      const openingSaved = await saveOpening(item.id, trackStock);
+      const openingSaved = await saveOpening(item.id, trackStock, trackSerials);
       posthog.capture('product_created', { type: fType, unit: fUnit, track_stock: trackStock });
       setPanelOpen(false);
       if (openingSaved) showToast(`"${item.name}" ajouté au catalogue`);
@@ -268,7 +274,7 @@ export default function ProductsPage() {
               {fTrack && (
                 <>
                   <div className="form-row">
-                    {hasMovements(editId) ? (
+                    {fSerials ? null : hasMovements(editId) ? (
                       <div className="form-group">
                         <span className="form-label">En stock</span>
                         <div className="stk-current">{fmtQty(levels?.[editId ?? '']?.qty ?? 0)} {fUnit}</div>
@@ -290,8 +296,23 @@ export default function ProductsPage() {
                       </div>
                     </div>
                   </div>
+                  <label className="stk-option stk-serial">
+                    <input type="checkbox" checked={fSerials} disabled={hasMovements(editId)} onChange={e => setFSerials(e.target.checked)} />
+                    <span>Suivre par numéro de série<small>Pour les ordinateurs, téléphones… Chaque unité a son numéro, demandé à l’entrée et à la vente.</small></span>
+                  </label>
+                  {fSerials && (
+                    <div className="form-group stk-serial-label">
+                      <label className="form-label" htmlFor="prd-serial-label">Nom du numéro</label>
+                      <select id="prd-serial-label" className="form-input" value={fSerialLabel} onChange={e => setFSerialLabel(e.target.value === 'IMEI' ? 'IMEI' : 'N° de série')}>
+                        <option>N° de série</option>
+                        <option>IMEI</option>
+                      </select>
+                    </div>
+                  )}
                   <p>
-                    {hasMovements(editId)
+                    {fSerials
+                      ? <>Les unités entrent en stock par une entrée de marchandise, chacune avec son numéro. <Link to="/stock">Voir le stock</Link>{hasMovements(editId) ? ' Ce choix ne peut plus changer : le produit a déjà des mouvements.' : ''}</>
+                      : hasMovements(editId)
                       ? <>Le stock ne se tape pas ici : il change par une entrée de marchandise, une vente, un retour ou une correction. <Link to="/stock">Voir le stock</Link></>
                       : 'Ce qu’il y a en magasin aujourd’hui. Ensuite, Billio compte les ventes pour vous.'}
                   </p>

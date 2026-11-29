@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LineItem, Product } from '@/lib/schemas';
-import { correctionDelta, fmtDelta, fmtQty, isTracked, linesStock, runningStock, shortLines, stockCsvRows, stockFigures, stockState, type StockMovement } from '@/lib/stock';
+import { serialsNote, duplicateSerials, parseSerials, serialProblems, correctionDelta, fmtDelta, fmtQty, isTracked, linesStock, runningStock, shortLines, stockCsvRows, stockFigures, stockState, type StockMovement } from '@/lib/stock';
 
 const good = (id: string, over: Partial<Product> = {}): Product =>
   ({ id, name: id, sku: id.toUpperCase(), type: 'product', unit: 'sac', price: 100, tax: 18, used: 0, ico: '', color: '', trackStock: true, ...over });
@@ -55,6 +55,38 @@ describe('linesStock', () => {
 
   it('counts a product without any movement as empty', () => {
     expect(linesStock([line('1', 'cim', 1)], products, {})['1']).toEqual({ stock: 0, after: -1, level: 'out' });
+  });
+});
+
+describe('serial numbers', () => {
+  const products = [good('hp', { trackSerials: true }), good('sam', { trackSerials: true, serialLabel: 'IMEI' }), good('cim')];
+  const sold = (id: string, productId: string, qty: number, serials?: string[]): LineItem => ({ ...line(id, productId, qty), serials });
+
+  it('reads the numbers typed or scanned, one per line, without duplicates', () => {
+    expect(parseSerials(' 5cd1 \n5CD2,5cd1;\n\n3501 2')).toEqual(['5CD1', '5CD2', '3501 2']);
+    expect(parseSerials('')).toEqual([]);
+  });
+
+  it('asks for one number per unit sold, once', () => {
+    expect(serialProblems([sold('1', 'hp', 2, ['5CD1', '5CD2']), sold('2', 'cim', 5)], products)).toEqual({});
+    expect(serialProblems([sold('1', 'hp', 2, ['5CD1'])], products)).toEqual({ '1': 'Indiquez le numéro de série de chaque unité (1 sur 2).' });
+    expect(serialProblems([sold('1', 'sam', 1)], products)).toEqual({ '1': 'Indiquez l’IMEI de chaque unité (0 sur 1).' });
+    expect(serialProblems([sold('1', 'hp', 1.5, ['5CD1'])], products)['1']).toMatch(/entier/);
+  });
+
+  it('prints the units under a line, as IMEI when they all are', () => {
+    expect(serialsNote({ serials: ['5cd1', '5CD2'] })).toBe('N° de série : 5CD1, 5CD2');
+    expect(serialsNote({ serials: ['350123456789012'] })).toBe('IMEI : 350123456789012');
+    expect(serialsNote({ units: [{ serial: '5CD1' }] })).toBe('N° de série : 5CD1');
+    expect(serialsNote({})).toBe('');
+  });
+
+  it('refuses the same unit twice, on one line or two', () => {
+    expect(serialProblems([sold('1', 'hp', 2, ['5cd1', '5CD1 '])], products)['1']).toBe('L’unité 5CD1 est indiquée deux fois.');
+    const two = serialProblems([sold('1', 'hp', 1, ['5CD1']), sold('2', 'hp', 1, ['5cd1'])], products);
+    expect(Object.keys(two)).toEqual(['1', '2']);
+    // The same number on two different products is two different units
+    expect(duplicateSerials([sold('1', 'hp', 1, ['X1']), sold('2', 'sam', 1, ['X1'])])).toEqual([]);
   });
 });
 

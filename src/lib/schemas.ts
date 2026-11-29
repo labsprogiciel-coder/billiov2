@@ -28,6 +28,8 @@ export const lineItemSchema = z.object({
   productId: z.string().optional(),
   /** DGI tax group (PRO-138); none on older lines, which are taxed as B (or H without VAT) */
   taxGroup:  z.enum(TAX_GROUP_CODES).optional(),
+  /** The units this line sells, for a product followed by serial number (PRO-247): one per unit */
+  serials:   z.array(z.string()).optional(),
 });
 
 export const invoiceSchema = z.object({
@@ -144,6 +146,9 @@ export const productSchema = z.object({
   trackStock:    z.boolean().optional(),
   /** Under this quantity the product is « Stock bas » */
   stockAlert:    z.number().min(0).optional(),
+  /** Each unit has its own number (laptops, phones); the number's name is serialLabel */
+  trackSerials:  z.boolean().optional(),
+  serialLabel:   z.enum(['N° de série', 'IMEI']).optional(),
 });
 
 export const creditNoteSchema = z.object({
@@ -162,7 +167,11 @@ export const creditNoteSchema = z.object({
   nature:    z.enum(['COR', 'RAN', 'RAM', 'RRR']).optional(),
   /** The credited lines; `sourceId` is the invoice line each one credits. Empty on older credit notes */
   /** restock false: the goods did not come back (broken, lost); the stock is left as it is (PRO-247) */
-  lines:     z.array(lineItemSchema.extend({ sourceId: z.string().optional(), restock: z.boolean().optional() })).default([]),
+  lines:     z.array(lineItemSchema.extend({
+    sourceId: z.string().optional(), restock: z.boolean().optional(),
+    /** The units credited, for a product followed by serial number; restock false: that unit did not come back */
+    units: z.array(z.object({ serial: z.string(), restock: z.boolean().optional() })).optional(),
+  })).default([]),
   /** The original invoice's discount, applied to these lines */
   discountPct: z.number().min(0).max(100).default(0),
   /** When and by whom it was issued, set by the database */

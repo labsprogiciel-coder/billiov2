@@ -41,6 +41,7 @@ import { paperBands } from '@/lib/invoice-template';
 import { invoiceBadge, fmtDateTime } from '@/lib/invoice-view';
 import { invoiceTotalMention } from '@/lib/amount-in-words';
 import { formatCadastralRef } from '@/lib/cadastral';
+import { serialsNote } from '@/lib/stock';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
 
 const BillioLogoSvg = () => (
@@ -495,7 +496,7 @@ export default function InvoicePage() {
                   <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--color-text-tertiary)', padding: '16px 0' }}>Aucune ligne</td></tr>
                 ) : lines.map(li => (
                   <tr key={li.id}>
-                    <td><div className="li-desc">{li.desc}</div></td>
+                    <td><div className="li-desc">{li.desc}</div>{serialsNote(li) && <div className="li-units">{serialsNote(li)}</div>}</td>
                     <td style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>{li.unit ?? 'unité'}</td>
                     <td className="r">{li.qty}</td>
                     <td className="r">{fmt(li.price)}</td>
