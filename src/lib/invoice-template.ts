@@ -6,7 +6,7 @@
 
 import type { PaperConfig, PaperLayout, PaperDensity, TableStyle, TotalStyle } from '@/components/InvoicePaper';
 
-export const LAYOUTS: readonly PaperLayout[] = ['classic', 'band', 'minimal', 'sidebar', 'receipt'];
+export const LAYOUTS: readonly PaperLayout[] = ['letterhead', 'classic', 'band', 'minimal', 'sidebar', 'receipt'];
 const DENSITIES: readonly PaperDensity[] = ['compact', 'cozy', 'spacious'];
 const TABLE_STYLES: readonly TableStyle[] = ['plain', 'tinted', 'band-h'];
 const TOTAL_STYLES: readonly TotalStyle[] = ['plain', 'filled', 'ruled'];
@@ -18,13 +18,25 @@ export const FONT_FAMILIES = {
   plex:    '"IBM Plex Mono", "Courier New", monospace',
 } as const;
 
-export const DEFAULT_CONFIG: PaperConfig = {
+/** What the built-in presets other than « Papier à en-tête » start from. */
+const BASE_CONFIG: PaperConfig = {
   layout: 'classic', color: '#185FA5',
   fontFamily: FONT_FAMILIES.jakarta,
   density: 'cozy', tableStyle: 'tinted', totalStyle: 'filled',
   showQty: true, showTax: true, showDiscount: false,
   showSignature: false, showPaymentQr: true, showPayment: true, footer: '',
-  bands: true, bandColor: '#F3F4F6',
+  bands: true, bandColor: '#F3F4F6', clientBox: false,
+};
+
+/**
+ * The template of an organisation that has not chosen one: « Papier à en-tête », the layout of the
+ * invoices merchants here already use (letterhead, ruled table with its totals inside, the
+ * amount in words, signature on the right, legal details at the foot of the page).
+ */
+export const DEFAULT_CONFIG: PaperConfig = {
+  ...BASE_CONFIG,
+  layout: 'letterhead', color: '#1A1A1A', fontFamily: FONT_FAMILIES.lora,
+  tableStyle: 'plain', totalStyle: 'plain', showSignature: true,
 };
 
 /** Light tints for the header and footer bands: dark text stays readable on each. */
@@ -52,35 +64,46 @@ export interface TemplatePreset {
 }
 
 export const PRESETS: readonly TemplatePreset[] = [
+  // First: the template selected until the organisation picks another
+  {
+    key: 'letterhead', name: 'Papier à en-tête', purpose: 'Le format habituel : en-tête, tableau quadrillé, mentions en pied de page',
+    chips: ['Papier à en-tête', 'Sobre'],
+    config: DEFAULT_CONFIG,
+  },
+  {
+    key: 'letterhead-color', name: 'Papier à en-tête couleur', purpose: 'Le même, à la couleur de l’entreprise, client encadré',
+    chips: ['Papier à en-tête', 'Couleur'],
+    config: { ...DEFAULT_CONFIG, color: '#185FA5', fontFamily: FONT_FAMILIES.jakarta, tableStyle: 'band-h', totalStyle: 'filled', clientBox: true },
+  },
   {
     key: 'classic-blue', name: 'Classique Billio', purpose: 'Facture standard tout usage',
     chips: ['Classique', 'Tout usage'],
-    config: { ...DEFAULT_CONFIG, layout: 'classic', color: '#185FA5', tableStyle: 'tinted', totalStyle: 'filled' },
+    config: { ...BASE_CONFIG, layout: 'classic', color: '#185FA5', tableStyle: 'tinted', totalStyle: 'filled' },
   },
   {
     key: 'band-green', name: 'Bandeau Vert', purpose: 'En-tête coloré percutant',
     chips: ['Bandeau', 'Moderne'],
-    config: { ...DEFAULT_CONFIG, layout: 'band', color: '#1A7A47', fontFamily: FONT_FAMILIES.grotesk, tableStyle: 'band-h', totalStyle: 'ruled', showSignature: true },
+    config: { ...BASE_CONFIG, layout: 'band', color: '#1A7A47', fontFamily: FONT_FAMILIES.grotesk, tableStyle: 'band-h', totalStyle: 'ruled', showSignature: true },
   },
   {
     key: 'minimal-serif', name: 'Minimal Serif', purpose: 'Épuré, idéal pour agences créatives',
     chips: ['Minimal', 'Serif'],
-    config: { ...DEFAULT_CONFIG, layout: 'minimal', color: '#334155', fontFamily: FONT_FAMILIES.lora, density: 'spacious', tableStyle: 'plain', totalStyle: 'ruled' },
+    config: { ...BASE_CONFIG, layout: 'minimal', color: '#334155', fontFamily: FONT_FAMILIES.lora, density: 'spacious', tableStyle: 'plain', totalStyle: 'ruled' },
   },
   {
     key: 'sidebar-violet', name: 'Colonne Violette', purpose: 'Mise en page en deux colonnes',
     chips: ['Colonne', 'Élégant'],
-    config: { ...DEFAULT_CONFIG, layout: 'sidebar', color: '#5B2D8E', tableStyle: 'tinted', totalStyle: 'plain' },
+    config: { ...BASE_CONFIG, layout: 'sidebar', color: '#5B2D8E', tableStyle: 'tinted', totalStyle: 'plain' },
   },
   {
     key: 'receipt-teal', name: 'Reçu Teal', purpose: 'Format reçu compact pour petites transactions',
     chips: ['Reçu', 'Compact'],
-    config: { ...DEFAULT_CONFIG, layout: 'receipt', color: '#0D7B7B', fontFamily: FONT_FAMILIES.plex, density: 'compact', tableStyle: 'plain', totalStyle: 'plain' },
+    config: { ...BASE_CONFIG, layout: 'receipt', color: '#0D7B7B', fontFamily: FONT_FAMILIES.plex, density: 'compact', tableStyle: 'plain', totalStyle: 'plain' },
   },
   {
     key: 'band-orange', name: 'Orange Moderne', purpose: 'Bandeau audacieux pour prestataires',
     chips: ['Bandeau', 'Audacieux'],
-    config: { ...DEFAULT_CONFIG, layout: 'band', color: '#C4540A', fontFamily: FONT_FAMILIES.grotesk, tableStyle: 'band-h', totalStyle: 'filled' },
+    config: { ...BASE_CONFIG, layout: 'band', color: '#C4540A', fontFamily: FONT_FAMILIES.grotesk, tableStyle: 'band-h', totalStyle: 'filled' },
   },
 ];
 
@@ -114,6 +137,7 @@ export function normalizeConfig(raw: unknown): PaperConfig {
     // Templates saved before the bands existed get them (the new default look)
     bands:         bool(r.bands, d.bands),
     bandColor:     typeof r.bandColor === 'string' && BAND_COLORS.some(c => c.value === r.bandColor) ? r.bandColor : d.bandColor,
+    clientBox:     bool(r.clientBox, d.clientBox),
   };
 }
 

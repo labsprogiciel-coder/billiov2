@@ -6,7 +6,7 @@ import { AppProvider, useApp } from '@/context/AppContext';
 import { ToastProvider } from '@/context/ToastContext';
 import AppShell from '@/components/AppShell';
 import Toast from '@/components/Toast';
-import { ACCOUNTING_ENABLED } from '@/lib/features';
+import { useModules } from '@/lib/use-modules';
 import FeatureGuard from '@/components/FeatureGuard';
 import type { Feature } from '@/lib/plans';
 
@@ -43,6 +43,10 @@ const FixedAssetsPage        = lazy(() => import('./pages/accounting/FixedAssets
 const TaxPage                = lazy(() => import('./pages/accounting/TaxPage'));
 const PeriodClosingPage      = lazy(() => import('./pages/accounting/PeriodClosingPage'));
 const OpeningBalancesPage    = lazy(() => import('./pages/accounting/OpeningBalancesPage'));
+// Billio's own back office (PRO-250): its shell and pages load only for platform admins
+const AdminShell             = lazy(() => import('./components/admin/AdminShell'));
+const AdminOrgsPage          = lazy(() => import('./pages/admin/AdminOrgsPage'));
+const AdminOrgPage           = lazy(() => import('./pages/admin/AdminOrgPage'));
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
 
@@ -113,6 +117,12 @@ export default function App() {
           path="/onboarding"
           element={resolving ? null : authed ? <><OnboardingPage onLogout={onLogout} /><Toast /></> : <Navigate to="/login" replace />}
         />
+        {/* Platform admin: outside the app's shell, so it also opens when the admin's own
+            organisation is suspended or not set up */}
+        <Route element={resolving ? null : authed ? <AdminShell onLogout={onLogout} /> : <Navigate to="/login" replace />}>
+          <Route path="/admin" element={<AdminOrgsPage />} />
+          <Route path="/admin/:orgId" element={<AdminOrgPage />} />
+        </Route>
         <Route
           element={resolving ? null : authed ? <AppShell onLogout={onLogout} /> : <Navigate to="/login" replace />}
         >
@@ -131,8 +141,10 @@ export default function App() {
             <Route path="/contacts" element={<ContactsPage />} />
             <Route path="/clients"  element={<Navigate to="/contacts" replace />} />
             <Route path="/products" element={<ProductsPage />} />
-            <Route path="/stock" element={<StockPage />} />
-            {ACCOUNTING_ENABLED ? (<>
+            <Route element={<ModuleGuard module="stock" to="/products" />}>
+              <Route path="/stock" element={<StockPage />} />
+            </Route>
+            <Route element={<ModuleGuard module="accounting" to="/dashboard" />}>
               <Route path="/accounting/chart-of-accounts"    element={<Gated feature="accounting_syscohada" title="Plan comptable"><ChartOfAccountsPage /></Gated>} />
               <Route path="/accounting/journals"             element={<Gated feature="accounting_syscohada" title="Journaux"><JournalsPage /></Gated>} />
               <Route path="/accounting/trial-balance"        element={<Gated feature="accounting_syscohada" title="Balance générale"><TrialBalancePage /></Gated>} />
@@ -142,9 +154,8 @@ export default function App() {
               <Route path="/accounting/tax"                  element={<Gated feature="accounting_syscohada" title="Fiscalité"><TaxPage /></Gated>} />
               <Route path="/accounting/period-closing"       element={<Gated feature="period_closing" title="Clôture"><PeriodClosingPage /></Gated>} />
               <Route path="/accounting/opening-balances"     element={<Gated feature="accounting_syscohada" title="Ouverture"><OpeningBalancesPage /></Gated>} />
-            </>) : (
               <Route path="/accounting/*" element={<Navigate to="/dashboard" replace />} />
-            )}
+            </Route>
             {/* Reports aren't built yet; old links land on the dashboard */}
             <Route path="/reports"  element={<Navigate to="/dashboard" replace />} />
             {/* In the ERP look Devis and Paiements are pages of their own (PRO-165) */}
@@ -174,6 +185,14 @@ function Gated({ feature, title, children }: { feature: Feature; title: string; 
       <div className="content"><FeatureGuard feature={feature}>{null}</FeatureGuard></div>
     </div>
   );
+}
+
+// A module switched off for the organisation (or not built): its pages go back to `to`
+function ModuleGuard({ module, to }: { module: 'stock' | 'accounting'; to: string }) {
+  const { loading } = useApp();
+  const modules = useModules();
+  if (loading) return null;
+  return modules[module] ? <Outlet /> : <Navigate to={to} replace />;
 }
 
 function OnboardingGuard() {

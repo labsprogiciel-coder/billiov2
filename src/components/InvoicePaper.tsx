@@ -7,7 +7,7 @@ import { paperBands } from '@/lib/invoice-template';
 import { qrMatrix, qrRuns } from '@/lib/certification';
 import type { PaymentMethodLine } from '@/lib/payment-methods';
 
-export type PaperLayout   = 'classic' | 'band' | 'minimal' | 'sidebar' | 'receipt';
+export type PaperLayout   = 'letterhead' | 'classic' | 'band' | 'minimal' | 'sidebar' | 'receipt';
 export type PaperDensity  = 'compact' | 'cozy' | 'spacious';
 export type TableStyle    = 'plain' | 'tinted' | 'band-h';
 export type TotalStyle    = 'plain' | 'filled' | 'ruled';
@@ -35,6 +35,8 @@ export interface PaperConfig {
   bands:         boolean;
   /** The bands' tint, one of BAND_COLORS */
   bandColor:     string;
+  /** « Papier à en-tête » only: the client in a frame on the right, instead of « DOIT : » under the title */
+  clientBox:     boolean;
 }
 
 export interface BizInfo {
@@ -451,6 +453,101 @@ function ReceiptBody({ cfg }: { cfg: PaperConfig }) {
   );
 }
 
+/**
+ * « Papier à en-tête »: the letterhead invoice merchants here already use. Seller at the top,
+ * a ruled table with its totals inside, the amount in words, the signature on the right and the
+ * seller's legal details at the foot of the page.
+ */
+function LetterheadBody({ cfg }: { cfg: PaperConfig }) {
+  const { biz, paymentTerms, payLines, showVat, tax, total } = usePaper();
+  const inv = sampleInvoice();
+  const { addr, contact, compliance } = bizLines(biz);
+  const bank = payLines.find(m => /virement|banc|bank|compte/i.test(m.label));
+  const client = (
+    <>
+      <div className="tp-lh-client-name">{CLI.name.toUpperCase()}</div>
+      <div>{CLI.city}</div>
+      <div>RCCM : {CLI.rccm} · IFU : {CLI.ifu}</div>
+      <div>{CLI.taxRegime} · {CLI.fiscalDivision}</div>
+    </>
+  );
+  return (
+    <div className={`tp-lh tp-lh-${cfg.tableStyle} tp-lh-tot-${cfg.totalStyle}`}>
+      <div className="tp-lh-head">
+        <div className="tp-lh-logo">{bizInitials(biz.name)}</div>
+        <div className="tp-lh-ident">
+          <div className="tp-lh-name">{biz.name}</div>
+          {addr && <div>{addr}</div>}
+          {contact && <div>{contact}</div>}
+        </div>
+      </div>
+      <div className="tp-lh-rule" />
+
+      <div className="tp-lh-top">
+        <div className="tp-lh-top-left">
+          <div className="tp-lh-title">FACTURE N° {inv.id}</div>
+          {!cfg.clientBox && <div className="tp-lh-doit"><div><u><b>DOIT</b></u> :</div><div>{client}</div></div>}
+          <div className="tp-lh-subject"><u><b>Objet</b></u> : {inv.subject}</div>
+        </div>
+        <div className="tp-lh-top-right">
+          <div>{biz.city || 'Ouagadougou'}, le {inv.issued}</div>
+          <div className="tp-lh-issued">Émise le {inv.issued} à 10 h 42 par l’opérateur</div>
+          {cfg.clientBox && <div className="tp-lh-box"><div className="tp-lh-box-label">Client</div>{client}</div>}
+        </div>
+      </div>
+
+      <table className="tp-lh-table">
+        <thead>
+          <tr><th>Désignation</th><th>Unité</th><th>Qté</th><th>Prix unitaire</th><th>Prix total</th></tr>
+        </thead>
+        <tbody>
+          {LINES.map((l, i) => (
+            <tr key={i}>
+              <td>{l.desc}<div className="tp-lh-detail">{l.note}</div></td>
+              <td className="c">unité</td>
+              <td className="c">{l.qty}</td>
+              <td className="r">{fmt(l.price)}</td>
+              <td className="r">{fmt(l.qty * l.price)}</td>
+            </tr>
+          ))}
+          <tr><td colSpan={4} className="tp-lh-tot-label">Total HTVA</td><td className="r">{fmt(SUB)}</td></tr>
+          {showVat && <tr><td colSpan={4} className="tp-lh-tot-label">{VAT_LABEL}</td><td className="r">{fmt(tax)}</td></tr>}
+          <tr className="tp-lh-grand"><td colSpan={4} className="tp-lh-tot-label">MONTANT TOTAL {showVat ? 'TTC' : ''}</td><td className="r">{fmt(total)}</td></tr>
+        </tbody>
+      </table>
+
+      <p className="tp-lh-words">Arrêtée la présente facture à la somme de : <b>le montant en toutes lettres ({fmt(total)}) francs CFA.</b></p>
+
+      <CertArea />
+
+      <div className="tp-lh-bottom">
+        <div className="tp-lh-terms">
+          <div><b>Paiement</b> : {paymentTerms}, échéance le {inv.due}</div>
+          <div><b>Livraison</b> : À convenir</div>
+          {payLines.length > 0
+            ? payLines.map(m => <div key={m.label}>{m.label} : {m.value}</div>)
+            : <div>Contactez-nous pour les modalités de paiement.</div>}
+          {cfg.showPaymentQr && <PayQr />}
+        </div>
+        {cfg.showSignature && (
+          <div className="tp-lh-sign">
+            <u>Le Responsable</u>
+            <div className="tp-lh-sign-space" />
+            <b>Nom du signataire</b>
+          </div>
+        )}
+      </div>
+
+      <div className="tp-lh-foot">
+        <b>{biz.name}</b>
+        {[addr, contact].filter(Boolean).length > 0 && <div>{[addr, contact].filter(Boolean).join(' · ')}</div>}
+        {(compliance || bank) && <div>{[compliance, bank && `${bank.label} : ${bank.value}`].filter(Boolean).join(' · ')}</div>}
+        {cfg.footer.trim() && <div>{cfg.footer.trim()}</div>}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Main export
 // ---------------------------------------------------------------------------
@@ -486,6 +583,7 @@ export default function InvoicePaper({ config, biz, paymentMethods, paymentTerms
         data-bands={band ? 'on' : undefined}
         style={paperStyle}
       >
+        {config.layout === 'letterhead' && <LetterheadBody cfg={config} />}
         {config.layout === 'classic'  && <ClassicBody  cfg={config} />}
         {config.layout === 'band'     && <BandBody     cfg={config} />}
         {config.layout === 'minimal'  && <MinimalBody  cfg={config} />}

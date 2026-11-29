@@ -26,6 +26,10 @@ vi.mock('@/lib/render-pdf', async () => {
 import { registerPdfFonts } from '@/lib/pdf-fonts';
 import { renderCreditNotePdf } from '@/lib/credit-note-pdf';
 import type { CreditNote, Invoice } from '@/lib/schemas';
+import { PRESETS } from '@/lib/invoice-template';
+
+// These checks read the texts of the « Classique » layout; the default one is checked at the end
+const CLASSIC = PRESETS.find(p => p.key === 'classic-blue')!.config;
 
 const mod = (path: string) => decodeURIComponent(new URL(`../../../node_modules/${path}`, import.meta.url).pathname);
 const file = (pkg: string, w: number, style = 'normal') => mod(`@fontsource/${pkg}/files/${pkg}-latin-${w}-${style}.woff`);
@@ -45,7 +49,7 @@ describe('credit note PDF', () => {
       creditNote: cn, invoice, chargedVat: true,
       client: { name: 'TechKonsult', city: 'Ouagadougou' },
       biz: { name: 'Studio Wend', country: 'Burkina Faso', taxRegime: 'RNI' } as never,
-      template: undefined,
+      template: CLASSIC,
     });
     expect(blob.size).toBeGreaterThan(1000);
     const t = printed.texts;
@@ -67,7 +71,7 @@ describe('credit note PDF', () => {
       creditNote: { id: 'AV-3', invoiceId: 'F-2', subject: 'Annulation', client: 'TK', issued: '2026-11-20', amount: 168_000, reason: 'Erreur', status: 'issued', nature: 'COR', discountPct: 0, number: 'AV-2026-0003',
         lines: [{ id: 'l1', desc: 'Conseil', unit: 'jour', qty: 1, price: 100_000, taxGroup: 'B' }, { id: 'l2', desc: 'Formation', unit: 'jour', qty: 1, price: 50_000, taxGroup: 'A' }] },
       invoice, chargedVat: true, client: { name: 'TechKonsult', city: 'Ouagadougou' },
-      biz: { name: 'Studio Wend', country: 'Burkina Faso', taxRegime: 'RNI' } as never, template: undefined,
+      biz: { name: 'Studio Wend', country: 'Burkina Faso', taxRegime: 'RNI' } as never, template: CLASSIC,
     });
     const t = printed.texts.join(' | ');
     expect(t).toContain('Conseil (B)');
@@ -82,7 +86,7 @@ describe('credit note PDF', () => {
     const render = (nature: CreditNote['nature']) => renderCreditNotePdf({
       creditNote: { id: 'AV-2', invoiceId: 'F-1', subject: 'Remise', client: 'TK', issued: '2026-11-20', amount: 5_000, reason: 'Geste commercial', status: 'issued', nature, lines: [], discountPct: 0, number: 'AV-2026-0002' },
       invoice, chargedVat: false, client: { name: 'TechKonsult', city: 'Ouagadougou' },
-      biz: { name: 'Studio Wend', country: 'Burkina Faso', taxRegime: 'RNI' } as never, template: undefined,
+      biz: { name: 'Studio Wend', country: 'Burkina Faso', taxRegime: 'RNI' } as never, template: CLASSIC,
     }).then(() => printed.texts.join(' '));
     const ram = await render('RAM');
     expect(ram).toContain('RAM · Avoir suite reprise');
@@ -92,6 +96,46 @@ describe('credit note PDF', () => {
     // the balance is still reduced on the invoice it was given against
     expect(rrr).toContain('FACT-2026-0001');
   }, 60000);
+  // The default template (« Papier à en-tête »): the same mentions, with the totals in the table
+  it('prints the same amounts and mentions in the default template', async () => {
+    const invoice: Invoice = { id: 'F-1', number: 'FACT-2026-0001', subject: 'Audit', client: 'TK', issued: '2026-11-10', due: '2026-11-24', amount: 118_000, status: 'pending', discountPct: 0 };
+    const base = { invoice, client: { name: 'TechKonsult', city: 'Ouagadougou' }, biz: { name: 'Studio Wend', country: 'Burkina Faso', taxRegime: 'RNI' } as never, template: undefined };
+    await renderCreditNotePdf({
+      ...base, chargedVat: true,
+      creditNote: { id: 'AV-1', invoiceId: 'F-1', subject: 'Avoir', client: 'TK', issued: '2026-11-20', amount: 10_000, reason: 'Erreur de prix', status: 'issued', nature: 'COR', lines: [], discountPct: 0, number: 'AV-2026-0001' },
+    });
+    let t = printed.texts;
+    expect(t[t.indexOf('Total HTVA') + 1]).toBe('8 475');
+    expect(t[t.indexOf('TVA (18 %)') + 1]).toBe('1 525');
+    expect(t[t.findIndex(x => x.toLowerCase() === 'total de l’avoir') + 1]).toBe('10 000');
+    expect(t).toContain('Arrêté le présent avoir à la somme de dix mille francs CFA.');
+    expect(t.join(' ')).not.toMatch(/10 001|dix mille un/);
+    expect(t.join(' ')).toContain('Nature : COR · Correction');
+    expect(t.join(' ')).toContain('Facture d’origine : FACT-2026-0001 du');
+    expect(t.join(' ')).toContain('Motif : Erreur de prix');
+
+    await renderCreditNotePdf({
+      ...base, chargedVat: true,
+      creditNote: { id: 'AV-3', invoiceId: 'F-1', subject: 'Annulation', client: 'TK', issued: '2026-11-20', amount: 168_000, reason: 'Erreur', status: 'issued', nature: 'COR', discountPct: 0, number: 'AV-2026-0003',
+        lines: [{ id: 'l1', desc: 'Conseil', unit: 'jour', qty: 1, price: 100_000, taxGroup: 'B' }, { id: 'l2', desc: 'Formation', unit: 'jour', qty: 1, price: 50_000, taxGroup: 'A' }] },
+    });
+    const joined = printed.texts.join(' | ');
+    expect(joined).toContain('Conseil (B)');
+    expect(joined).toContain('Formation (A)');
+    expect(joined).toMatch(/Exonéré · A \| 0/);
+    expect(joined).toMatch(/TVA 18 % · B \| 18 000/);
+    expect(joined).toMatch(/jour \| 1 \| 100 000 \| 100 000/);
+
+    await renderCreditNotePdf({
+      ...base, chargedVat: false,
+      creditNote: { id: 'AV-2', invoiceId: 'F-1', subject: 'Remise', client: 'TK', issued: '2026-11-20', amount: 5_000, reason: 'Geste commercial', status: 'issued', nature: 'RRR', lines: [], discountPct: 0, number: 'AV-2026-0002' },
+    });
+    t = printed.texts;
+    expect(t.join(' ')).toContain('Facture d’origine : RRR');
+    expect(t.join(' ')).not.toContain('FACT-2026-0001 du');
+    expect(t.join(' ')).toContain('FACT-2026-0001');
+  }, 90000);
+
   it('prints « DUPLICATA » on a copy of an issued invoice, with the original number (PRO-144)', async () => {
     const { renderInvoicePdf } = await import('@/lib/render-pdf');
     const invoice: Invoice = { id: 'F-9', number: 'FACT-2026-0009', subject: 'Audit', client: 'TK', issued: '2026-11-10', due: '2026-11-24', amount: 118_000, status: 'pending', discountPct: 0 };
