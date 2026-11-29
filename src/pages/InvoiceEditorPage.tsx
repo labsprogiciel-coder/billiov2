@@ -41,9 +41,9 @@ import { createActivity } from '@/lib/api/activities';
 import { fetchClientDocuments } from '@/lib/api/client-documents';
 import { fetchPaymentSettings, type PaymentSettings } from '@/lib/api/payment-settings';
 import { DraftIssuedError, issueSavedDraft, saveInvoiceDraft } from '@/lib/api/invoice-drafts';
-import { mockStockSale } from '@/lib/api/stock';
+import { fetchUnits, mockStockSale, stockError } from '@/lib/api/stock';
 import { useStockLevels } from '@/lib/use-stock';
-import { fmtQty, isTracked, linesStock } from '@/lib/stock';
+import { fmtQty, isSerialTracked, isTracked, linesStock, normSerial, parseSerials, serialProblems, type StockUnit } from '@/lib/stock';
 import { draftProblem, editorTotals, issueProblem, lineProblems } from '@/lib/invoice-editor';
 import { clientIssues, sellerIssues } from '@/lib/invoice-compliance';
 import { cleanRichText, type RichDoc } from '@/lib/rich-text';
@@ -67,7 +67,7 @@ import type { Activity, Invoice, LineItem, Product, Quote } from '@/lib/schemas'
 const UNITS = ['unité', 'heure', 'jour', 'mois', 'an', 'projet', 'article', 'licence'];
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 /** What a line is, without its id: to tell unsaved changes */
-const lineKey = (ls: LineItem[]) => filledLines(ls).map(l => [l.desc, l.unit, l.qty, l.price, l.productId ?? '', l.taxGroup ?? '']);
+const lineKey = (ls: LineItem[]) => filledLines(ls).map(l => [l.desc, l.unit, l.qty, l.price, l.productId ?? '', l.taxGroup ?? '', (l.serials ?? []).join(',')]);
 const timeOf = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 /** A saved draft saves itself this long after the last change */
 const AUTOSAVE_MS = 3000;
@@ -208,7 +208,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
         navigate(`/quotes/${quote.id}`, { replace: true });
       });
     } else if (copy) {
-      start({ ...copy, issued, due, lines: copy.lines.map(l => ({ ...l, id: crypto.randomUUID() })), notes: copy.notes ?? null }, false);
+      start({ ...copy, issued, due, lines: copy.lines.map(l => ({ ...l, id: crypto.randomUUID(), serials: undefined })), notes: copy.notes ?? null }, false);
     } else {
       const c = params.get('client');
       start({ client: c && clientsMap[c] ? c : '', issued, due, subject: '', discountPct: 0, lines: [], notes: null }, true);
@@ -258,7 +258,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   const pickProduct = (lid: string, pid: string) => {
     const p = products.find(x => x.id === pid);
     if (!p) return;
-    setLines(prev => prev.map(l => l.id !== lid ? l : { ...l, desc: p.name, price: p.price, unit: p.unit, productId: p.id, taxGroup: productTaxGroup(p.tax, vatOn) }));
+    setLines(prev => prev.map(l => l.id !== lid ? l : { ...l, desc: p.name, price: p.price, unit: p.unit, productId: p.id, taxGroup: productTaxGroup(p.tax, vatOn), serials: undefined }));
     setCatHi(0);
   };
   const onDescKey = (l: LineItem, e: KeyboardEvent<HTMLInputElement>) => {
@@ -317,6 +317,33 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   const tracksStock = !isQuote && products.some(isTracked);
   const { levels: stockLevels } = useStockLevels(tracksStock);
   const lineStock = useMemo(() => tracksStock && stockLevels ? linesStock(lines, products, stockLevels) : {}, [tracksStock, stockLevels, lines, products]);
+  // Products followed by serial number: each unit sold is named on its line
+  const productOf = (l: LineItem) => l.productId ? products.find(p => p.id === l.productId) : undefined;
+  const serialIds = isQuote ? '' : [...new Set(lines.map(l => l.productId).filter((id): id is string => !!id && isSerialTracked(products.find(p => p.id === id))))].sort().join(',');
+  const [unitsInStock, setUnitsInStock] = useState<StockUnit[]>([]);
+  useEffect(() => {
+    if (!orgId || !serialIds) return;
+    let live = true;
+    fetchUnits(orgId, serialIds.split(','))
+      .then(u => { if (live) setUnitsInStock(u); })
+      .catch(err => console.error('[fetchUnits]', err));
+    return () => { live = false; };
+  }, [orgId, serialIds]);
+  const serialIssues = useMemo(() => isQuote ? {} : serialProblems(filledLines(lines), products), [isQuote, lines, products]);
+  const [serialDraft, setSerialDraft] = useState<Record<string, string>>({});
+  const addSerials = (lid: string, text: string) => {
+    const typed = parseSerials(text);
+    setSerialDraft(prev => ({ ...prev, [lid]: '' }));
+    if (typed.length === 0) return;
+    setLines(prev => prev.map(l => {
+      if (l.id !== lid) return l;
+      const serials = [...new Set([...(l.serials ?? []).map(normSerial), ...typed])];
+      // One more unit named than the quantity says: the quantity follows
+      return { ...l, serials, qty: Math.max(l.qty, serials.length) };
+    }));
+  };
+  const removeSerial = (lid: string, serial: string) =>
+    setLines(prev => prev.map(l => l.id !== lid ? l : { ...l, serials: (l.serials ?? []).filter(s => normSerial(s) !== serial) }));
 
   // ── Checks before issuing (the same ones « Émettre » runs) ─────────────────
   const checks = useMemo(() => {
@@ -339,14 +366,15 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     lines.forEach((l, i) => { if (problems[l.id]) out.push({ ok: false, text: `Ligne ${i + 1} : ${problems[l.id]}`, lineId: l.id }); });
     if (filledLines(lines).length === 0) out.push({ ok: false, text: 'Ajoutez au moins une ligne' });
     if (due < issued) out.push({ ok: false, text: 'L’échéance doit suivre la date de facturation' });
+    lines.forEach((l, i) => { if (serialIssues[l.id] && !problems[l.id]) out.push({ ok: false, text: `Ligne ${i + 1} : ${serialIssues[l.id]}`, lineId: l.id }); });
     // Selling more than the stock is allowed: it warns, and the stock goes negative
     lines.forEach((l, i) => {
       const st = lineStock[l.id];
-      if (st && st.level !== 'ok' && l.qty > 0) out.push({ ok: false, warn: true, text: `Ligne ${i + 1} : stock insuffisant, il passera à ${fmtQty(st.after)} (n’empêche pas l’émission)`, lineId: l.id });
+      if (st && st.level !== 'ok' && l.qty > 0 && !isSerialTracked(products.find(p => p.id === l.productId))) out.push({ ok: false, warn: true, text: `Ligne ${i + 1} : stock insuffisant, il passera à ${fmtQty(st.after)} (n’empêche pas l’émission)`, lineId: l.id });
     });
     if (kyb?.needsAttention) out.push({ ok: false, warn: true, text: `Dossier KYB : ${kybSummaryLabel(kyb)} (n’empêche pas l’émission)` });
     return out;
-  }, [isQuote, orgSettings, paySettings, clientRec, lines, problems, due, issued, kyb, lineStock]);
+  }, [isQuote, orgSettings, paySettings, clientRec, lines, problems, due, issued, kyb, lineStock, serialIssues, products]);
   const blocking = checks.filter(c => !c.ok && !c.warn).length;
 
   // ── Save, issue, preview, duplicate, delete ────────────────────────────────
@@ -536,7 +564,9 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       if (onIssuedElsewhere(err)) return;
       if (isInvoiceLimitError(err)) { compliance.showLimit(); showToast('Facture enregistrée comme brouillon.'); return; }
       console.error('[issueInvoice]', err);
-      showToast(draft
+      // A unit sold meanwhile by someone else, or named twice: the database says which
+      const unitError = stockError(err);
+      showToast(unitError ? `La facture reste en brouillon. ${unitError}` : draft
         ? 'La facture est enregistrée comme brouillon, mais n’a pas pu être émise. Réessayez.'
         : 'Une erreur est survenue. La facture n’a pas été enregistrée — réessayez.', true);
     } finally {
@@ -568,6 +598,8 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     if (isQuote) { void onFinishQuote(); return; }
     const problem = issueProblem(client, issued, due, lines);
     if (problem) { showToast(problem, true); setChecksOpen(true); return; }
+    const unit = Object.values(serialIssues)[0];
+    if (unit) { showToast(unit, true); setChecksOpen(true); return; }
     void compliance.guard(client, () => void issue(), {
       returnTo: saved ? `/invoices/${saved.id}/edit` : '/invoices/new',
       beforeLeave: async () => {
@@ -833,6 +865,39 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                           onChange={e => { updateLine(l.id, 'desc', e.target.value); setCatHi(0); }}
                           onKeyDown={e => onDescKey(l, e)} />
                         {problem && <div className="ie-err" role="alert">{problem}</div>}
+                        {!isQuote && isSerialTracked(productOf(l)) && (() => {
+                          const p = productOf(l)!;
+                          const label = p.serialLabel ?? 'N° de série';
+                          const chosen = (l.serials ?? []).map(normSerial);
+                          const taken = new Set(lines.filter(x => x.productId === l.productId).flatMap(x => (x.serials ?? []).map(normSerial)));
+                          const free = unitsInStock.filter(u => u.productId === p.id && !taken.has(u.serial));
+                          const known = new Set(unitsInStock.filter(u => u.productId === p.id).map(u => u.serial));
+                          return (
+                            <div className="ie-units">
+                              <div className="ie-units-head">{label} des unités vendues · {chosen.length} sur {fmtQty(l.qty)}</div>
+                              <div className="ie-units-row">
+                                {chosen.map(s => (
+                                  <span key={s} className={`ie-unit${known.has(s) ? '' : ' new'}`} title={known.has(s) ? undefined : 'Numéro inconnu du stock : il sera créé et vendu à l’émission'}>
+                                    {s}{!known.has(s) && <small>nouveau</small>}
+                                    <button type="button" onClick={() => removeSerial(l.id, s)} disabled={locked} aria-label={`Retirer l’unité ${s}`}>✕</button>
+                                  </span>
+                                ))}
+                                <input className="ie-field ie-unit-input" list={`units-${l.id}`} placeholder="Numéro, puis Entrée" disabled={locked}
+                                  aria-label={`${label}, ligne ${i + 1}`} value={serialDraft[l.id] ?? ''} autoCapitalize="characters" spellCheck={false}
+                                  onChange={e => {
+                                    const v = e.target.value;
+                                    // Picked from the list, or pasted with separators: taken at once
+                                    if (free.some(u => u.serial === normSerial(v)) || /[\n,;]/.test(v)) addSerials(l.id, v);
+                                    else setSerialDraft(prev => ({ ...prev, [l.id]: v }));
+                                  }}
+                                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSerials(l.id, serialDraft[l.id] ?? ''); } }}
+                                  onBlur={() => addSerials(l.id, serialDraft[l.id] ?? '')} />
+                                <datalist id={`units-${l.id}`}>{free.map(u => <option key={u.serial} value={u.serial} />)}</datalist>
+                              </div>
+                              {serialIssues[l.id] && !problem && <div className="ie-err" role="alert">{serialIssues[l.id]}</div>}
+                            </div>
+                          );
+                        })()}
                         {st && (st.level === 'ok'
                           ? <div className="stk-line"><b>{fmtQty(st.stock)}</b> en stock · il en restera {fmtQty(st.after)}</div>
                           : <div className={`stk-line ${st.level}`} role="status">

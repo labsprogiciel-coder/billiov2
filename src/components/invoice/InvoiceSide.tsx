@@ -106,10 +106,11 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   }, [orgId, invoice.id, invoice.status, creditIds, refreshKey, stockRetry]);
   const stockRows = (() => {
     if (!stock || stock === 'error') return [];
-    const by = new Map<string, { out: number; back: number }>();
+    const by = new Map<string, { out: number; back: number; units: string[]; returned: string[] }>();
     for (const m of stock.moves) {
-      const r = by.get(m.productId) ?? { out: 0, back: 0 };
-      if (m.kind === 'sale') r.out += m.qty; else r.back += m.qty;
+      const r = by.get(m.productId) ?? { out: 0, back: 0, units: [], returned: [] };
+      if (m.kind === 'sale') { r.out += m.qty; if (m.serial) r.units.push(m.serial); }
+      else { r.back += m.qty; if (m.serial) r.returned.push(m.serial); }
       by.set(m.productId, r);
     }
     return [...by].map(([id, r]) => ({ id, ...r, name: products.find(p => p.id === id)?.name ?? 'Produit supprimé', left: stockQty(stock.levels, id) }));
@@ -203,7 +204,10 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
             <thead><tr><th scope="col">Produit</th><th scope="col" className="num">Sorti</th><th scope="col" className="num">Reste</th></tr></thead>
             <tbody>{stockRows.map(r => (
               <tr key={r.id}>
-                <td>{r.name}{r.back > 0 && <small className="dt-muted"> · retour {fmtDelta(r.back)}</small>}</td>
+                <td>
+                  {r.name}{r.back > 0 && <small className="dt-muted"> · retour {fmtDelta(r.back)}</small>}
+                  {r.units.map(sn => <div key={sn} className="iv-unit"><span className="stk-sn">{sn}</span>{r.returned.includes(sn) && <small className="dt-muted"> · revenue</small>}</div>)}
+                </td>
                 <td className="num">{fmtQty(r.out)}</td>
                 <td className={`num${r.left < 0 ? ' dt-late' : ''}`}>{fmtQty(r.left)}</td>
               </tr>

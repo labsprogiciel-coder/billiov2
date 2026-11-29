@@ -13,6 +13,7 @@ function dbToLineItem(row: Record<string, unknown>): LineItem {
     price: Number(row.price),
     ...(row.product_id ? { productId: String(row.product_id) } : {}),
     ...(isTaxGroup(row.tax_group) ? { taxGroup: row.tax_group } : {}),
+    ...(Array.isArray(row.serials) && row.serials.length ? { serials: row.serials.map(String) } : {}),
   };
 }
 
@@ -46,6 +47,7 @@ export async function saveLineItems(
     qty:         l.qty,
     price:       l.price,
     tax_group:   l.taxGroup      ?? null,
+    serials:     l.serials?.length ? l.serials : null,
   }));
   const { error } = await supabase.from('line_items').insert(rows);
   if (error) throw error;

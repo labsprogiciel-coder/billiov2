@@ -17,6 +17,10 @@ import {
 } from '@/lib/commands';
 import { SALES_TAB_FEATURE } from '@/lib/nav';
 import { fmt } from '@/data';
+import { unitResults } from '@/lib/commands';
+import { findUnits } from '@/lib/api/stock';
+import { invoiceRef } from '@/lib/invoice-number';
+import type { StockUnit } from '@/lib/stock';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const SHORTCUT_LABEL = IS_MAC ? '⌘ K' : 'Ctrl K';
@@ -30,7 +34,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 export default function CommandBox() {
-  const { clients, invoices, quotes, hasFeature } = useApp();
+  const { clients, invoices, quotes, products, clientsMap, orgId, hasFeature } = useApp();
   const { writable, managesOrg } = usePermissions();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -51,7 +55,29 @@ export default function CommandBox() {
   const index = useMemo(() => open ? buildCommandIndex(clients, invoices, quotes) : null, [open, clients, invoices, quotes]);
   // Typing stays responsive: results catch up a moment later on large lists
   const deferred = useDeferredValue(query);
-  const results = useMemo(() => index ? commandResults(deferred, index, access) : [], [deferred, index, access]);
+  // Serial numbers are looked up in the database (PRO-247): there may be thousands of units
+  const [units, setUnits] = useState<{ query: string; items: StockUnit[] }>({ query: '', items: [] });
+  const tracksSerials = products.some(p => p.trackSerials);
+  useEffect(() => {
+    const q = deferred.trim();
+    if (!open || !orgId || !tracksSerials || q.length < 3) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      findUnits(orgId, q)
+        .then(items => { if (live) setUnits({ query: q, items }); })
+        .catch(err => console.error('[findUnits]', err));
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [open, orgId, tracksSerials, deferred]);
+  const results = useMemo(() => {
+    if (!index) return [];
+    const base = commandResults(deferred, index, access);
+    // Only the units found for what is typed now
+    const found = units.query === deferred.trim() ? units.items : [];
+    return [...base, ...unitResults(found,
+      id => products.find(p => p.id === id)?.name,
+      id => { const inv = invoices.find(i => i.id === id); return inv ? `${invoiceRef(inv)} · ${clientsMap[inv.client]?.name ?? inv.client}` : undefined; })];
+  }, [deferred, index, access, units, products, invoices, clientsMap]);
   useEffect(() => { setActive(0); }, [deferred]);
 
   const show = useCallback(() => {

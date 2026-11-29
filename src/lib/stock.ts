@@ -21,6 +21,8 @@ export interface StockMovement {
   reason?: string;
   note?: string;
   byName?: string;
+  /** The unit moved, for a product followed by serial number */
+  serial?: string;
 }
 
 export interface StockLevel {
@@ -47,6 +49,70 @@ export const CORRECTION_REASONS = ['Inventaire', 'Casse', 'Vol ou perte', 'Erreu
 
 /** Whether the stock of this item is followed: goods only, never a service. */
 export const isTracked = (p: Pick<Product, 'type' | 'trackStock'> | undefined): boolean => !!p && p.type === 'product' && p.trackStock === true;
+
+/** Whether each unit of this good has its own number. */
+export const isSerialTracked = (p: Pick<Product, 'type' | 'trackStock' | 'trackSerials'> | undefined): boolean => isTracked(p) && p?.trackSerials === true;
+
+/** A serial number as stored and compared: trimmed, upper case. */
+export const normSerial = (s: string): string => s.trim().toUpperCase();
+
+/** The numbers typed or scanned into a field: one per line, or separated by commas or semicolons; no duplicates. */
+export function parseSerials(text: string): string[] {
+  return [...new Set(text.split(/[\n,;]+/).map(normSerial).filter(Boolean))];
+}
+
+/**
+ * What a document prints under a line for its units: « N° de série : A, B », or « IMEI : … » when
+ * every number is one (15 digits). Empty for a line without units. Credit note lines name theirs
+ * in `units`.
+ */
+export function serialsNote(l: { serials?: string[]; units?: { serial: string }[] }): string {
+  const list = (l.serials?.length ? l.serials : (l.units ?? []).map(u => u.serial)).map(normSerial).filter(Boolean);
+  if (list.length === 0) return '';
+  return `${list.every(s => /^\d{15}$/.test(s)) ? 'IMEI' : 'N° de série'} : ${list.join(', ')}`;
+}
+
+/** One unit of a product followed by serial number. */
+export interface StockUnit {
+  productId: string;
+  serial: string;
+  inStock: boolean;
+  lastAt?: string;
+  lastKind?: StockKind;
+  /** The invoice that last sold it */
+  soldInvoiceId?: string;
+}
+
+/** The units a document's lines name more than once (a unit is sold once). */
+export function duplicateSerials(lines: Pick<LineItem, 'productId' | 'serials'>[]): string[] {
+  const seen = new Set<string>(), twice = new Set<string>();
+  for (const l of lines) for (const s of l.serials ?? []) {
+    const key = `${l.productId ?? ''}/${normSerial(s)}`;
+    if (seen.has(key)) twice.add(normSerial(s)); else seen.add(key);
+  }
+  return [...twice];
+}
+
+/**
+ * Why a document's lines can't be issued yet as far as units go, by line id: each unit sold of a
+ * product followed by serial number is named, once (the database checks the same at issue).
+ */
+export function serialProblems(lines: LineItem[], products: Product[]): Record<string, string> {
+  const byId = new Map(products.map(p => [p.id, p]));
+  const twice = new Set(duplicateSerials(lines.filter(l => isSerialTracked(byId.get(l.productId ?? '')))));
+  const out: Record<string, string> = {};
+  for (const l of lines) {
+    const p = l.productId ? byId.get(l.productId) : undefined;
+    if (!isSerialTracked(p) || !(l.qty > 0)) continue;
+    const label = p?.serialLabel === 'IMEI' ? 'l’IMEI' : 'le numéro de série';
+    const named = new Set((l.serials ?? []).map(normSerial)).size;
+    const dup = (l.serials ?? []).map(normSerial).find(s => twice.has(s));
+    if (!Number.isInteger(l.qty)) out[l.id] = 'La quantité doit être un nombre entier d’unités.';
+    else if (dup) out[l.id] = `L’unité ${dup} est indiquée deux fois.`;
+    else if (named !== l.qty) out[l.id] = `Indiquez ${label} de chaque unité (${named} sur ${l.qty}).`;
+  }
+  return out;
+}
 
 export const stockQty = (levels: StockLevels, productId: string): number => levels[productId]?.qty ?? 0;
 

@@ -1,8 +1,8 @@
 // Stock (PRO-247): what is left of each tracked good, its movements, and the two ways to change
 // it by hand: a goods receipt and a correction after a count.
 
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import Page from '@/components/Page';
 import DataTable, { SummaryStrip, type Column, type StatusFilter } from '@/components/DataTable';
@@ -28,7 +28,15 @@ export default function StockPage() {
   const { writable } = usePermissions();
   const tracked = useMemo(() => products.filter(isTracked), [products]);
   const { levels, failed, reload } = useStockLevels();
-  const [open, setOpen] = useState<{ id: string; mode: StockPanelMode } | null>(null);
+  const [open, setOpen] = useState<{ id: string; mode: StockPanelMode; unit?: string } | null>(null);
+  // From the search box: /stock?produit=…&unite=… opens that unit's history
+  const [params, setParams] = useSearchParams();
+  const wantProduct = params.get('produit'), wantUnit = params.get('unite');
+  useEffect(() => {
+    if (!wantProduct) return;
+    setOpen({ id: wantProduct, mode: 'history', unit: wantUnit ?? undefined });
+    setParams({}, { replace: true });
+  }, [wantProduct, wantUnit, setParams]);
 
   const stock = useMemo(() => levels ?? {}, [levels]);
   const figures = useMemo(() => stockFigures(products, stock), [products, stock]);
@@ -109,7 +117,7 @@ export default function StockPage() {
               onRowClick={p => setOpen({ id: p.id, mode: 'history' })}
               rowActions={writable ? () => [
                 { label: 'Entrée de marchandise', icon: 'plus', onSelect: p => setOpen({ id: p.id, mode: 'receipt' }) },
-                { label: 'Corriger le stock', icon: 'edit', onSelect: p => setOpen({ id: p.id, mode: 'correction' }) },
+                { label: 'Corriger le stock', icon: 'edit', onSelect: p => setOpen({ id: p.id, mode: p.trackSerials ? 'units' : 'correction' }) },
               ] : undefined}
               emptyMessage="Aucun produit ne correspond."
             />
@@ -128,6 +136,8 @@ export default function StockPage() {
             mode={open.mode}
             writable={writable}
             stale={failed}
+            unit={open.unit}
+            onUnit={unit => setOpen(cur => cur && cur.id === openProduct.id ? { id: cur.id, mode: 'history', unit: unit ?? undefined } : cur)}
             onMode={mode => setOpen(cur => cur && cur.id === openProduct.id ? { id: cur.id, mode } : cur)}
             onClose={close}
             onSaved={reload}

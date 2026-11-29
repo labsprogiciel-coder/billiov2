@@ -2506,3 +2506,35 @@ html[data-ui="v2"] .page-section { display: none; }
 .stk-restock input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
 .stk-restock span { margin-left: auto; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .stk-stale { margin: 0 0 12px; }
+.stk-serial { margin-top: 14px; }
+.stk-box .stk-serial-label { margin-top: 12px; max-width: 200px; }
+.stk-sn { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; font-weight: 600; }
+.stk-serials { font-family: var(--font-mono, ui-monospace, monospace); resize: vertical; line-height: 1.5; }
+.stk-units { list-style: none; margin: 0; padding: 0; }
+.stk-units li { padding: 8px 0; border-top: 1px solid var(--color-border-tertiary); }
+.stk-unit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stk-unit-remove { display: flex; gap: 8px; margin-top: 8px; }
+.stk-unit-remove .form-input { flex: 1; }
+/* The units a line sells, for a product followed by serial number */
+.ie-units { margin-top: 7px; }
+.ie-units-head { font-size: 11.5px; color: var(--color-text-secondary); margin-bottom: 4px; }
+.ie-units-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ie-unit { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 7px; border-radius: 4px; background: var(--brand-tint); color: var(--brand); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; font-weight: 600; }
+.ie-unit.new { background: var(--status-partial-tint, #FEF3C7); color: var(--status-partial, #92400E); }
+.ie-unit small { font-family: var(--font-sans); font-size: 10.5px; font-weight: 600; }
+.ie-unit button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 11px; padding: 2px 3px; line-height: 1; }
+.ie-unit-input { flex: 1 1 170px; min-width: 150px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.li-units { margin-top: 3px; font-size: 11.5px; color: var(--color-text-secondary); font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.iv-unit { margin-top: 2px; }
+/* The units a credit note line credits */
+.cn-units { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; font-size: 12px; }
+.cn-units li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 4px 9px; border: 1px solid var(--color-border-tertiary); border-radius: 6px; }
+.cn-units li.on { border-color: var(--brand); background: var(--brand-tint); }
+.cn-units label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; min-height: 26px; }
+.cn-units input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
+.cn-unit-fate { display: inline-flex; gap: 4px; }
+.cn-unit-fate button { font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 5px; border: 1px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-primary); cursor: pointer; }
+.cn-unit-fate button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.stk-unit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.stk-unit-sn { font-size: 16px; margin-right: 6px; }
+.stk-unit-sale { margin-bottom: 14px; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); }

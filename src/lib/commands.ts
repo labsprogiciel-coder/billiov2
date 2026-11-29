@@ -9,7 +9,7 @@ import { buildIndex, fold, queryWords, searchIndex, type Indexed } from '@/lib/c
 import { invoiceRef } from '@/lib/invoice-number';
 import { QUOTE_STATUS, type RowStatus } from '@/lib/sales-tables';
 
-export type CommandGroup = 'Actions' | 'Pages' | 'Clients' | 'Factures' | 'Devis';
+export type CommandGroup = 'Actions' | 'Pages' | 'Clients' | 'Factures' | 'Devis' | 'Numéros de série';
 
 export interface CommandItem {
   id: string;
@@ -129,4 +129,21 @@ export function commandResults(query: string, index: CommandIndex, a: CommandAcc
 /** The quick action for a key pressed outside text fields, if any. */
 export function actionForKey(key: string, a: CommandAccess): CommandItem | undefined {
   return quickActions(a).find(x => x.shortcut === key.toUpperCase());
+}
+
+/**
+ * The units whose serial number matches what is typed (PRO-247), found by the database: for
+ * after-sales and warranty, the number read on the device leads to the sale. `invoiceLabel`
+ * gives the number and client of the invoice that sold a unit, when known.
+ */
+export function unitResults(
+  units: { productId: string; serial: string; inStock: boolean; soldInvoiceId?: string }[],
+  productName: (id: string) => string | undefined,
+  invoiceLabel: (id: string) => string | undefined,
+): CommandItem[] {
+  return units.map(u => ({
+    id: `unit-${u.productId}-${u.serial}`, group: 'Numéros de série', title: u.serial,
+    detail: [productName(u.productId), u.inStock ? 'En stock' : u.soldInvoiceId ? `Vendu · ${invoiceLabel(u.soldInvoiceId) ?? u.soldInvoiceId}` : 'Sorti du stock'].filter(Boolean).join(' · '),
+    icon: 'package', to: `/stock?produit=${encodeURIComponent(u.productId)}&unite=${encodeURIComponent(u.serial)}`,
+  }));
 }
