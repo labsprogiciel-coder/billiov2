@@ -2456,3 +2456,52 @@ html[data-ui="v2"] .page-section { display: none; }
 .reco-btn { font: inherit; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--brand); cursor: pointer; }
 .reco-btn:hover { background: var(--brand-tint); }
 .reco-btn:disabled { opacity: .5; cursor: default; }
+
+/* Stock (PRO-247) */
+.pg-tabs { display: flex; gap: 2px; margin: 0 0 14px; border-bottom: 1px solid var(--color-border-tertiary); }
+.pg-tab { padding: 8px 14px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.pg-tab:hover { color: var(--color-text-primary); }
+.pg-tab.on { color: var(--brand); border-bottom-color: var(--brand); }
+.stk-empty { max-width: 520px; padding: 28px 0; font-size: 13.5px; color: var(--color-text-secondary); }
+.stk-empty p { margin: 0 0 6px; }
+.stk-empty b { color: var(--color-text-primary); }
+.stk-foot { margin: 10px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+.stk-seg { margin-bottom: 16px; }
+.stk-seg .seg-opt { padding: 8px; }
+.stk-help { margin: 0 0 14px; font-size: 12.5px; color: var(--color-text-secondary); }
+.stk-result { margin: 4px 0 0; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; }
+.stk-current { padding: 9px 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stk-moves { list-style: none; margin: 0; padding: 0; }
+.stk-moves li { display: flex; align-items: baseline; gap: 10px; padding: 10px 0; border-top: 1px solid var(--color-border-tertiary); font-size: 13px; }
+.stk-moves li:first-child { border-top: 0; }
+.stk-moves li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.stk-moves small { color: var(--color-text-secondary); font-size: 12px; }
+.stk-delta { width: 52px; flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--status-paid, #1E6B3A); }
+.stk-delta.out { color: var(--color-text-primary); }
+.stk-after { flex: none; font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stk-option { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.stk-option input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--brand); }
+.stk-option small { display: block; font-weight: 400; color: var(--color-text-secondary); font-size: 12px; margin-top: 2px; }
+.stk-box { margin: 0 0 15px; padding: 14px; border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); }
+.stk-box .form-row { margin-top: 14px; }
+.stk-box .form-group { margin-bottom: 0; }
+.stk-box > p { margin: 12px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+/* Under a line of the invoice editor: what is left, or a warning (never a block) */
+.stk-line { display: inline-block; margin-top: 5px; font-size: 11.5px; color: var(--color-text-secondary); }
+.stk-line b { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.stk-line.short, .stk-line.out { font-weight: 600; padding: 1px 7px; border-radius: 4px; }
+.stk-line.short { background: var(--status-partial-tint, #FEF3C7); color: var(--status-partial, #92400E); }
+.stk-line.out { background: var(--status-late-tint, #FDECEA); color: var(--status-late, #B42318); }
+.stk-line.short b, .stk-line.out b { color: inherit; }
+/* The « Stock » card beside an issued invoice */
+.iv-stock { width: 100%; border-collapse: collapse; font-size: 13px; }
+.iv-stock th { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); text-align: left; padding: 0 0 5px; border-bottom: 1px solid var(--color-border-tertiary); }
+.iv-stock td { padding: 6px 0; border-bottom: 1px solid var(--color-border-tertiary); vertical-align: top; }
+.iv-stock .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 10px; }
+.iv-stock-alert { margin: 10px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--status-late-tint, #FDECEA); color: var(--status-late, #B42318); font-size: 12px; }
+/* Under a credited line of the credit note editor: do the goods come back? */
+.stk-restock { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; padding: 4px 9px; border: 1px solid var(--color-border-tertiary); border-radius: 6px; font-size: 12px; }
+.stk-restock.on { border-color: var(--brand); background: var(--brand-tint); }
+.stk-restock label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; cursor: pointer; min-height: 26px; }
+.stk-restock input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
+.stk-restock span { margin-left: auto; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }

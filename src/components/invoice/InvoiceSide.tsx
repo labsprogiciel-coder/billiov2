@@ -19,6 +19,8 @@ import { invoiceRef } from '@/lib/invoice-number';
 import type { JournalEntry } from '@/lib/accounting-data';
 import type { CreditNote, Invoice } from '@/lib/schemas';
 import { fmt, fmtDateLong } from '@/data';
+import { fetchInvoiceMovements, fetchStockLevels } from '@/lib/api/stock';
+import { fmtDelta, fmtQty, stockQty, type StockLevels, type StockMovement } from '@/lib/stock';
 
 function Card({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
@@ -47,7 +49,7 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   /** Goes up once a payment, issue, credit note or edit has been posted: entries are read again. */
   refreshKey?: number;
 }) {
-  const { invoices, payments, quotes, orgId, activity: teamActivity, clientsMap, orgSettings, invoiceTemplate, showToast } = useApp();
+  const { invoices, payments, quotes, products, orgId, activity: teamActivity, clientsMap, orgSettings, invoiceTemplate, showToast } = useApp();
   const { postable, credits, writable } = usePermissions();
   const navigate = useNavigate();
   // null while loading; 'error' when the entries couldn't be read (not the same as none)
@@ -87,6 +89,30 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
       .catch(err => console.error('[fetchCreditNoteDrafts]', err));
     return () => { live = false; };
   }, [orgId, invoice.id, invoice.status, refreshKey]);
+  // Stock (PRO-247): what this invoice took out of the shop and what its credit notes brought back
+  const [stock, setStock] = useState<{ moves: StockMovement[]; levels: StockLevels } | null>(null);
+  useEffect(() => {
+    if (!orgId || invoice.status === 'draft') return;
+    let live = true;
+    fetchInvoiceMovements(orgId, invoice.id, creditIds ? creditIds.split(',') : [])
+      .then(async moves => {
+        const levels = moves.length ? await fetchStockLevels(orgId) : {};
+        if (live) setStock({ moves, levels });
+      })
+      .catch(err => console.error('[fetchInvoiceMovements]', err));
+    return () => { live = false; };
+  }, [orgId, invoice.id, invoice.status, creditIds, refreshKey]);
+  const stockRows = (() => {
+    if (!stock) return [];
+    const by = new Map<string, { out: number; back: number }>();
+    for (const m of stock.moves) {
+      const r = by.get(m.productId) ?? { out: 0, back: 0 };
+      if (m.kind === 'sale') r.out += m.qty; else r.back += m.qty;
+      by.set(m.productId, r);
+    }
+    return [...by].map(([id, r]) => ({ id, ...r, name: products.find(p => p.id === id)?.name ?? 'Produit supprimé', left: stockQty(stock.levels, id) }));
+  })();
+  const negative = stockRows.filter(r => r.left < 0).length;
   const [pdfFor, setPdfFor] = useState<string | null>(null);
   async function openCreditPdf(cn: CreditNote) {
     const rec = clientsMap[invoice.client];
@@ -157,6 +183,27 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {stockRows.length > 0 && (
+        <Card title="Stock" action={<button type="button" className="dt-linkcell" onClick={() => navigate('/stock')}>Voir le stock</button>}>
+          <table className="iv-stock">
+            <thead><tr><th scope="col">Produit</th><th scope="col" className="num">Sorti</th><th scope="col" className="num">Reste</th></tr></thead>
+            <tbody>{stockRows.map(r => (
+              <tr key={r.id}>
+                <td>{r.name}{r.back > 0 && <small className="dt-muted"> · retour {fmtDelta(r.back)}</small>}</td>
+                <td className="num">{fmtQty(r.out)}</td>
+                <td className={`num${r.left < 0 ? ' dt-late' : ''}`}>{fmtQty(r.left)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {negative > 0 && (
+            <p className="iv-stock-alert">
+              <b>{negative === 1 ? '1 produit en négatif.' : `${negative} produits en négatif.`}</b> Il manque une entrée de marchandise.{' '}
+              {writable && <button type="button" className="dt-linkcell" onClick={() => navigate('/stock')}>Saisir une entrée</button>}
+            </p>
+          )}
         </Card>
       )}
 

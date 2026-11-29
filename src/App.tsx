@@ -30,6 +30,7 @@ const PaymentsPage           = lazy(() => import('./pages/PaymentsPage'));
 const InvoicePage            = lazy(() => import('./pages/InvoicePage'));
 const ContactsPage           = lazy(() => import('./pages/ContactsPage'));
 const ProductsPage           = lazy(() => import('./pages/ProductsPage'));
+const StockPage              = lazy(() => import('./pages/StockPage'));
 const QuotePage              = lazy(() => import('./pages/QuotePage'));
 const TemplatesPage          = lazy(() => import('./pages/TemplatesPage'));
 const SettingsPage           = lazy(() => import('./pages/SettingsPage'));
@@ -130,6 +131,7 @@ export default function App() {
             <Route path="/contacts" element={<ContactsPage />} />
             <Route path="/clients"  element={<Navigate to="/contacts" replace />} />
             <Route path="/products" element={<ProductsPage />} />
+            <Route path="/stock" element={<StockPage />} />
             {ACCOUNTING_ENABLED ? (<>
               <Route path="/accounting/chart-of-accounts"    element={<Gated feature="accounting_syscohada" title="Plan comptable"><ChartOfAccountsPage /></Gated>} />
               <Route path="/accounting/journals"             element={<Gated feature="accounting_syscohada" title="Journaux"><JournalsPage /></Gated>} />

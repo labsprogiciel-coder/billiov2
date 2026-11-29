@@ -8,8 +8,11 @@ import { catalogueFigures } from '@/lib/catalogue';
 import { lastChangeLabel } from '@/lib/change-label';
 import { fmt, fmtCompact, fmtDate } from '@/data';
 import type { Product } from '@/lib/schemas';
+import { fmtQty, isTracked, stockQty, type StockLevels } from '@/lib/stock';
 
-export default function ProductTable({ writable, deletable, onEdit, onDelete }: {
+export default function ProductTable({ writable, deletable, onEdit, onDelete, levels }: {
+  /** Stock of the tracked goods (PRO-247); null while loading */
+  levels: StockLevels | null;
   writable: boolean;
   deletable: boolean;
   onEdit: (p: Product) => void;
@@ -34,6 +37,12 @@ export default function ProductTable({ writable, deletable, onEdit, onDelete }: 
     {
       key: 'price', header: 'Prix HT', align: 'right',
       cell: p => p.price > 0 ? fmt(p.price) : <span className="dt-status partial" title="Une ligne avec cet article vaudra 0">Sans prix</span>,
+    },
+    {
+      key: 'stock', header: 'Stock', align: 'right', width: '80px', hidden: !products.some(isTracked),
+      cell: p => !isTracked(p) ? <span className="dt-muted">—</span>
+        : !levels ? '…'
+        : <span className={stockQty(levels, p.id) <= 0 ? 'dt-late' : undefined} title="Voir la page Stock pour les mouvements">{fmtQty(stockQty(levels, p.id))}</span>,
     },
     { key: 'tax', header: 'TVA', align: 'right', width: '64px', cell: p => `${p.tax} %` },
     { key: 'used', header: 'Facturé', align: 'right', width: '80px', cell: p => p.used ? `${p.used}×` : <span className="dt-muted">—</span> },

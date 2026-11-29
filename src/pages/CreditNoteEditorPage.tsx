@@ -44,6 +44,9 @@ import { VAT_RATE, chargesVat } from '@/lib/vat';
 import { groupShort, lineGroup, vatRows } from '@/lib/tax-groups';
 import { fmt, fmtDateLong } from '@/data';
 import type { Activity, CreditNote, Invoice, LineItem } from '@/lib/schemas';
+import { mockStockReturn } from '@/lib/api/stock';
+import { useStockLevels } from '@/lib/use-stock';
+import { fmtQty, isTracked, stockQty } from '@/lib/stock';
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const timeOf = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -51,7 +54,7 @@ const timeOf = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', min
 export default function CreditNoteEditorPage() {
   const { id: invoiceParam, cnId } = useParams();
   const navigate = useNavigate();
-  const { orgId, loading, invoices, setInvoices, payments, clientsMap, orgSettings, invoiceTemplate, setActivity, showToast, userRole } = useApp();
+  const { orgId, loading, invoices, setInvoices, payments, products, clientsMap, orgSettings, invoiceTemplate, setActivity, showToast, userRole } = useApp();
   const { postable, credits } = usePermissions();
 
   // ── Load: the draft (if any), its invoice, the invoice's lines and issued credit notes ──
@@ -61,6 +64,8 @@ export default function CreditNoteEditorPage() {
   const [issuedNotes, setIssuedNotes] = useState<CreditNote[]>([]);
   const [ready, setReady] = useState(false);
   const [qty, setQty] = useState<Record<string, number>>({});
+  // Stock (PRO-247): the credited lines whose goods did not come back (broken, lost), by invoice line id
+  const [noReturn, setNoReturn] = useState<Record<string, boolean>>({});
   // An invoice without stored lines is credited by amount (TTC), as the old dialog did
   const [amt, setAmt] = useState(0);
   // Its VAT, from its sales entry (null: not found, or not readable for this role)
@@ -74,9 +79,9 @@ export default function CreditNoteEditorPage() {
   const [baseline, setBaselineState] = useState('');
   const baselineRef = useRef('');
   const setBaseline = (v: string) => { baselineRef.current = v; setBaselineState(v); };
-  const snapOf = (v: { qty: Record<string, number>; amt: number; vat: boolean | null; nature: string; reason: string; date: string }) =>
-    JSON.stringify({ qty: Object.entries(v.qty).filter(([, q]) => q > 0).sort(), amt: v.amt, vat: v.vat, nature: v.nature, reason: v.reason.trim(), date: v.date });
-  const snapshot = snapOf({ qty, amt, vat: vatChoice, nature, reason, date });
+  const snapOf = (v: { qty: Record<string, number>; amt: number; vat: boolean | null; nature: string; reason: string; date: string; noReturn: Record<string, boolean> }) =>
+    JSON.stringify({ noReturn: Object.keys(v.noReturn).filter(k => v.noReturn[k] && (v.qty[k] ?? 0) > 0).sort(), qty: Object.entries(v.qty).filter(([, q]) => q > 0).sort(), amt: v.amt, vat: v.vat, nature: v.nature, reason: v.reason.trim(), date: v.date });
+  const snapshot = snapOf({ qty, amt, vat: vatChoice, nature, reason, date, noReturn });
   const dirty = ready && snapshot !== baseline;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -136,6 +141,8 @@ export default function CreditNoteEditorPage() {
       setInvLines(filledLines(ls));
       setIssuedNotes(notes.filter(n => n.id !== cn?.id));
       setQty(q);
+      const nr = Object.fromEntries((cn?.lines ?? []).filter(l => l.sourceId && l.restock === false).map(l => [l.sourceId as string, true]));
+      setNoReturn(nr);
       setNature(cn?.nature ?? '');
       setReason(cn?.reason ?? '');
       const d = cn?.issued ?? isoDay(new Date());
@@ -144,7 +151,7 @@ export default function CreditNoteEditorPage() {
       // What the draft holds as saved; a reduced quantity counts as a change to save
       const savedQty: Record<string, number> = {};
       for (const l of cn?.lines ?? []) if (l.sourceId) savedQty[l.sourceId] = (savedQty[l.sourceId] ?? 0) + l.qty;
-      setBaseline(snapOf({ qty: savedQty, amt: a, vat: vc, nature: cn?.nature ?? '', reason: cn?.reason ?? '', date: d }));
+      setBaseline(snapOf({ qty: savedQty, amt: a, vat: vc, nature: cn?.nature ?? '', reason: cn?.reason ?? '', date: d, noReturn: nr }));
       loadedFor.current = loadKey;
       leaveOk.current = false;
       setReady(true);
@@ -162,7 +169,11 @@ export default function CreditNoteEditorPage() {
 
   // ── What can be credited, and the totals ───────────────────────────────────
   const left = useMemo(() => creditableQty(invLines, issuedNotes), [invLines, issuedNotes]);
-  const lines = useMemo(() => creditLines(invLines, qty), [invLines, qty]);
+  const lines = useMemo(
+    () => creditLines(invLines, qty).map(l => l.sourceId && noReturn[l.sourceId] && isTracked(products.find(p => p.id === l.productId)) ? { ...l, restock: false } : l),
+    [invLines, qty, noReturn, products]);
+  const tracksStock = invLines.some(l => isTracked(products.find(p => p.id === l.productId)));
+  const { levels: stockLevels } = useStockLevels(tracksStock);
   const amountOnly = invLines.length === 0;
   // Without lines, the invoice's VAT can't be read from its lines and total:
   // its sales entry says, or the user does (never today's regime alone)
@@ -251,6 +262,8 @@ export default function CreditNoteEditorPage() {
           ? await updateCreditNoteDraft(orgId, draft.id, f, true)
           : await createCreditNote(orgId, await nextCreditNoteId(orgId), f, 'issued');
         const ref = creditNoteRef(cn);
+        // Demo mode has no database to bring the goods back into stock
+        mockStockReturn(cn);
         setBaseline(snapshot);
         // The database marks the invoice paid once nothing is left to collect
         if ((invoice.status === 'pending' || invoice.status === 'overdue') && dueAfter <= 0) {
@@ -467,6 +480,19 @@ export default function CreditNoteEditorPage() {
                     <td>
                       <div className="cn-desc">{l.desc}</div>
                       <div className="cn-sub">facturé : {fmt(l.qty)} {l.unit ?? 'unité'}{room < l.qty ? ` · déjà crédité : ${fmt(l.qty - room)}` : ''}</div>
+                      {q > 0 && l.productId && isTracked(products.find(p => p.id === l.productId)) && (
+                        <div className={`stk-restock${noReturn[l.id] ? '' : ' on'}`}>
+                          <label>
+                            <input type="checkbox" checked={!noReturn[l.id]} disabled={locked} onChange={e => setNoReturn(prev => ({ ...prev, [l.id]: !e.target.checked }))} />
+                            Revient en magasin
+                          </label>
+                          {stockLevels && (
+                            <span>{noReturn[l.id]
+                              ? `Ne revient pas : stock inchangé (${fmtQty(stockQty(stockLevels, l.productId))})`
+                              : `Stock : ${fmtQty(stockQty(stockLevels, l.productId))} → ${fmtQty(stockQty(stockLevels, l.productId) + q)}`}</span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="r">
                       <input className="ie-field num ie-qty" type="number" min="0" max={room} step="any" value={q || ''} placeholder="0" disabled={locked || room === 0}
