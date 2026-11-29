@@ -45,7 +45,7 @@ export default function TopNav({ onLogout }: { onLogout: () => void }) {
             hasFeature={hasFeature} onLocked={setLocked}
           />
           <NavLink to="/contacts" className={({ isActive }) => `tn-link${isActive ? ' on' : ''}`}>Contacts</NavLink>
-          <NavLink to="/products" className={({ isActive }) => `tn-link${isActive ? ' on' : ''}`}>Produits</NavLink>
+          <NavLink to="/products" className={({ isActive }) => `tn-link${isActive || pathname === '/stock' ? ' on' : ''}`}>Produits</NavLink>
           {ACCOUNTING_ENABLED && seesAccounting && (
             <AreaMenu
               label="Comptabilité" to={accountingMenu[0].links[0].to} active={pathname.startsWith('/accounting')}

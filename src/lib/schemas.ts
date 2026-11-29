@@ -140,6 +140,10 @@ export const productSchema = z.object({
   updatedByName: z.string().optional(),
   /** Who created it (PRO-170), set by the database; none for items older than that */
   createdById:   z.string().optional(),
+  /** Stock (PRO-247): followed for this good; never for a service */
+  trackStock:    z.boolean().optional(),
+  /** Under this quantity the product is « Stock bas » */
+  stockAlert:    z.number().min(0).optional(),
 });
 
 export const creditNoteSchema = z.object({
@@ -157,7 +161,8 @@ export const creditNoteSchema = z.object({
   /** COR, RAN, RAM or RRR; none on credit notes from before PRO-168 */
   nature:    z.enum(['COR', 'RAN', 'RAM', 'RRR']).optional(),
   /** The credited lines; `sourceId` is the invoice line each one credits. Empty on older credit notes */
-  lines:     z.array(lineItemSchema.extend({ sourceId: z.string().optional() })).default([]),
+  /** restock false: the goods did not come back (broken, lost); the stock is left as it is (PRO-247) */
+  lines:     z.array(lineItemSchema.extend({ sourceId: z.string().optional(), restock: z.boolean().optional() })).default([]),
   /** The original invoice's discount, applied to these lines */
   discountPct: z.number().min(0).max(100).default(0),
   /** When and by whom it was issued, set by the database */

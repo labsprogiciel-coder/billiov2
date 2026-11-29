@@ -13,10 +13,16 @@ import { CATALOGUE_CSV_HEADER, catalogueCsvRows } from '@/lib/catalogue';
 import { csvBlob } from '@/lib/csv';
 import { downloadBlob } from '@/lib/download';
 import { todayISO } from '@/lib/invoice-status';
+import { Link } from 'react-router-dom';
+import CatalogueTabs from '@/components/products/CatalogueTabs';
+import { addStockMovement, mockSetTracked, stockError } from '@/lib/api/stock';
+import { useStockLevels } from '@/lib/use-stock';
+import { fmtQty } from '@/lib/stock';
 
 
 
-const UNITS = ['heure', 'jour', 'projet', 'mois', 'an', 'article', 'licence'];
+// Units of services, then of goods (PRO-247)
+const UNITS = ['heure', 'jour', 'projet', 'mois', 'an', 'article', 'licence', 'unité', 'pièce', 'sac', 'carton', 'kg', 'litre', 'mètre', 'barre', 'feuille'];
 
 export default function ProductsPage() {
   const { writable, deletable } = usePermissions();
@@ -34,11 +40,17 @@ export default function ProductsPage() {
   const [fPrice, setFPrice] = useState(50_000);
   const [fUnit,  setFUnit]  = useState('heure');
   const [fTax,   setFTax]   = useState(18);
+  // Stock (PRO-247): goods only
+  const [fTrack,   setFTrack]   = useState(false);
+  const [fAlert,   setFAlert]   = useState('');
+  const [fOpening, setFOpening] = useState('');
+  const { levels, reload: reloadStock } = useStockLevels(products.some(p => p.trackStock));
 
   const openPanel = () => {
     setEditId(null);
     setFType('service'); setFName(''); setFSku('');
     setFDesc(''); setFPrice(50_000); setFUnit('heure'); setFTax(18);
+    setFTrack(false); setFAlert(''); setFOpening('');
     setPanelOpen(true);
   };
 
@@ -46,6 +58,7 @@ export default function ProductsPage() {
     setEditId(p.id);
     setFType(p.type); setFName(p.name); setFSku(p.sku === '—' ? '' : p.sku);
     setFDesc(''); setFPrice(p.price); setFUnit(p.unit); setFTax(p.tax);
+    setFTrack(p.trackStock === true); setFAlert(p.stockAlert !== undefined ? String(p.stockAlert) : ''); setFOpening('');
     setPanelOpen(true);
   };
 
@@ -68,10 +81,31 @@ export default function ProductsPage() {
     }
   };
 
+  // The stock a product starts with, asked once: afterwards it only changes by a movement
+  const hasMovements = (id: string | null) => !!id && !!levels && id in levels;
+  /** False when the opening stock could not be saved (a warning is then already shown). */
+  const saveOpening = async (productId: string, tracked: boolean): Promise<boolean> => {
+    mockSetTracked(productId, tracked);
+    const opening = Number(fOpening.replace(',', '.'));
+    if (!tracked || hasMovements(productId) || !(opening > 0)) return true;
+    try {
+      await addStockMovement(orgId, { productId, kind: 'opening', qty: opening });
+      reloadStock();
+      return true;
+    } catch (err) {
+      console.error('[addStockMovement] opening failed:', err);
+      showToast(stockError(err) ?? 'L’article est enregistré, mais pas son stock de départ. Saisissez-le depuis la page Stock.', true);
+      return false;
+    }
+  };
+
   const submitItem = async () => {
     if (!fName.trim()) { showToast('Donnez un nom à cet article.', true); return; }
+    const trackStock = fType === 'product' && fTrack;
+    const alertNum = Number(fAlert.replace(',', '.'));
+    const stockAlert = trackStock && fAlert.trim() !== '' && alertNum >= 0 ? alertNum : undefined;
     if (editId) {
-      const patch = { name: fName.trim(), sku: fSku.trim() || '—', type: fType, unit: fUnit, price: fPrice, tax: fTax, ico: fType === 'service' ? 'briefcase' : 'tag', color: fType === 'service' ? 'ico-blue' : 'ico-green' };
+      const patch = { name: fName.trim(), sku: fSku.trim() || '—', type: fType, unit: fUnit, price: fPrice, tax: fTax, ico: fType === 'service' ? 'briefcase' : 'tag', color: fType === 'service' ? 'ico-blue' : 'ico-green', trackStock, stockAlert };
       const previous = products.find(p => p.id === editId);
       setProducts(prev => prev.map(p => p.id === editId ? { ...p, ...patch } : p));
       try {
@@ -83,9 +117,10 @@ export default function ProductsPage() {
         showToast('Erreur lors de la mise à jour. Veuillez réessayer.', true);
         return;
       }
+      const openingSaved = await saveOpening(editId, trackStock);
       setPanelOpen(false);
       setEditId(null);
-      showToast(`"${patch.name}" mis à jour`);
+      if (openingSaved) showToast(`"${patch.name}" mis à jour`);
     } else {
       const item: Product = {
         id:    crypto.randomUUID(),
@@ -98,6 +133,7 @@ export default function ProductsPage() {
         used:  0,
         ico:   fType === 'service' ? 'briefcase' : 'tag',
         color: fType === 'service' ? 'ico-blue' : 'ico-green',
+        trackStock, stockAlert,
       };
       setProducts(prev => [item, ...prev]);
       try {
@@ -109,9 +145,10 @@ export default function ProductsPage() {
         showToast('Erreur lors de l\'enregistrement de l\'article. Veuillez réessayer.', true);
         return;
       }
-      posthog.capture('product_created', { type: fType, unit: fUnit });
+      const openingSaved = await saveOpening(item.id, trackStock);
+      posthog.capture('product_created', { type: fType, unit: fUnit, track_stock: trackStock });
       setPanelOpen(false);
-      showToast(`"${item.name}" ajouté au catalogue`);
+      if (openingSaved) showToast(`"${item.name}" ajouté au catalogue`);
     }
   };
 
@@ -139,7 +176,9 @@ export default function ProductsPage() {
           )}
         </>}
       >
-            <ProductTable writable={writable} deletable={deletable} onEdit={openEdit} onDelete={handleDelete} />
+            <CatalogueTabs />
+            <ProductTable levels={levels}
+              writable={writable} deletable={deletable} onEdit={openEdit} onDelete={handleDelete} />
       </Page>
 
       {/* Slide-over: New item */}
@@ -205,7 +244,7 @@ export default function ProductsPage() {
             <div className="form-group">
               <label className="form-label">Par</label>
               <select className="form-input" value={fUnit} onChange={e => setFUnit(e.target.value)}>
-                {UNITS.map(u => <option key={u}>{u}</option>)}
+                {[...new Set([...UNITS, fUnit])].map(u => <option key={u}>{u}</option>)}
               </select>
             </div>
           </div>
@@ -218,6 +257,48 @@ export default function ProductsPage() {
               <span className="suffix">%</span>
             </div>
           </div>
+
+          {/* Stock (PRO-247): goods only; the quantity itself is never typed here once it has started */}
+          {fType === 'product' && (
+            <div className="stk-box">
+              <label className="stk-option">
+                <input type="checkbox" checked={fTrack} onChange={e => setFTrack(e.target.checked)} />
+                <span>Suivre le stock<small>Chaque facture émise sort ses quantités du stock.</small></span>
+              </label>
+              {fTrack && (
+                <>
+                  <div className="form-row">
+                    {hasMovements(editId) ? (
+                      <div className="form-group">
+                        <span className="form-label">En stock</span>
+                        <div className="stk-current">{fmtQty(levels?.[editId ?? '']?.qty ?? 0)} {fUnit}</div>
+                      </div>
+                    ) : (
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="prd-opening">Stock de départ</label>
+                        <div className="input-affix">
+                          <input id="prd-opening" type="number" min={0} step="any" inputMode="decimal" placeholder="0" value={fOpening} onChange={e => setFOpening(e.target.value)} />
+                          <span className="suffix">{fUnit}</span>
+                        </div>
+                      </div>
+                    )}
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="prd-alert">Seuil d’alerte · facultatif</label>
+                      <div className="input-affix">
+                        <input id="prd-alert" type="number" min={0} step="any" inputMode="decimal" value={fAlert} onChange={e => setFAlert(e.target.value)} />
+                        <span className="suffix">{fUnit}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <p>
+                    {hasMovements(editId)
+                      ? <>Le stock ne se tape pas ici : il change par une entrée de marchandise, une vente, un retour ou une correction. <Link to="/stock">Voir le stock</Link></>
+                      : 'Ce qu’il y a en magasin aujourd’hui. Ensuite, Billio compte les ventes pour vous.'}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="panel-footer">

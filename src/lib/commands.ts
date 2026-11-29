@@ -61,6 +61,7 @@ export function pageLinks(a: CommandAccess): CommandItem[] {
     ...(a.payments ? [{ id: 'go-payments', group: 'Pages' as const, title: 'Paiements', icon: 'credit-card', to: '/payments' }] : []),
     { id: 'go-contacts', group: 'Pages', title: 'Contacts', icon: 'users', to: '/contacts' },
     { id: 'go-products', group: 'Pages', title: 'Produits', icon: 'package', to: '/products' },
+    { id: 'go-stock', group: 'Pages', title: 'Stock', icon: 'package', to: '/stock' },
     { id: 'go-dashboard', group: 'Pages', title: 'Tableau de bord', icon: 'layout-dashboard', to: '/dashboard' },
     ...(a.managesOrg ? [{ id: 'go-settings', group: 'Pages' as const, title: 'Paramètres', icon: 'settings', to: '/settings' }] : []),
   ];

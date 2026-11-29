@@ -41,6 +41,9 @@ import { createActivity } from '@/lib/api/activities';
 import { fetchClientDocuments } from '@/lib/api/client-documents';
 import { fetchPaymentSettings, type PaymentSettings } from '@/lib/api/payment-settings';
 import { DraftIssuedError, issueSavedDraft, saveInvoiceDraft } from '@/lib/api/invoice-drafts';
+import { mockStockSale } from '@/lib/api/stock';
+import { useStockLevels } from '@/lib/use-stock';
+import { fmtQty, isTracked, linesStock } from '@/lib/stock';
 import { draftProblem, editorTotals, issueProblem, lineProblems } from '@/lib/invoice-editor';
 import { clientIssues, sellerIssues } from '@/lib/invoice-compliance';
 import { cleanRichText, type RichDoc } from '@/lib/rich-text';
@@ -310,6 +313,11 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   const totals = editorTotals(lines, discountPct, vatOn, clientRec?.withholdingScenario);
   const problems = lineProblems(lines);
 
+  // Stock (PRO-247): what each line of a tracked good leaves in the shop. A quote moves nothing.
+  const tracksStock = !isQuote && products.some(isTracked);
+  const { levels: stockLevels } = useStockLevels(tracksStock);
+  const lineStock = useMemo(() => tracksStock && stockLevels ? linesStock(lines, products, stockLevels) : {}, [tracksStock, stockLevels, lines, products]);
+
   // ── Checks before issuing (the same ones « Émettre » runs) ─────────────────
   const checks = useMemo(() => {
     const out: { ok: boolean; warn?: boolean; text: string; lineId?: string }[] = [];
@@ -331,9 +339,14 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     lines.forEach((l, i) => { if (problems[l.id]) out.push({ ok: false, text: `Ligne ${i + 1} : ${problems[l.id]}`, lineId: l.id }); });
     if (filledLines(lines).length === 0) out.push({ ok: false, text: 'Ajoutez au moins une ligne' });
     if (due < issued) out.push({ ok: false, text: 'L’échéance doit suivre la date de facturation' });
+    // Selling more than the stock is allowed: it warns, and the stock goes negative
+    lines.forEach((l, i) => {
+      const st = lineStock[l.id];
+      if (st && st.level !== 'ok' && l.qty > 0) out.push({ ok: false, warn: true, text: `Ligne ${i + 1} : stock insuffisant, il passera à ${fmtQty(st.after)} (n’empêche pas l’émission)`, lineId: l.id });
+    });
     if (kyb?.needsAttention) out.push({ ok: false, warn: true, text: `Dossier KYB : ${kybSummaryLabel(kyb)} (n’empêche pas l’émission)` });
     return out;
-  }, [isQuote, orgSettings, paySettings, clientRec, lines, problems, due, issued, kyb]);
+  }, [isQuote, orgSettings, paySettings, clientRec, lines, problems, due, issued, kyb, lineStock]);
   const blocking = checks.filter(c => !c.ok && !c.warn).length;
 
   // ── Save, issue, preview, duplicate, delete ────────────────────────────────
@@ -497,6 +510,8 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       const res = await issueSavedDraft(orgId, draft.id, totals.total);
       const issuedInv: Invoice = { ...draft, status: 'pending', number: res.number, firstIssuedAt: res.firstIssuedAt ?? new Date().toISOString(), issuedByName: res.issuedByName ?? userLabel };
       setInvoices(prev => prev.map(i => i.id === issuedInv.id ? issuedInv : i));
+      // Demo mode has no database to take the goods out of stock
+      mockStockSale(issuedInv.id, filledLines(lines));
       const ref = invoiceRef(issuedInv);
       // The quote it came from, also when the draft was reopened later
       const sourceQuote = quote ?? quotes.find(q => q.invoiceId === issuedInv.id);
@@ -802,6 +817,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                 {lines.map((l, i) => {
                   const problem = problems[l.id];
                   const found = catalogueFor(l);
+                  const st = lineStock[l.id];
                   return (
                     <tr key={l.id} className={problem ? 'has-err' : undefined}>
                       <td className="ie-code">
@@ -817,6 +833,12 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                           onChange={e => { updateLine(l.id, 'desc', e.target.value); setCatHi(0); }}
                           onKeyDown={e => onDescKey(l, e)} />
                         {problem && <div className="ie-err" role="alert">{problem}</div>}
+                        {st && (st.level === 'ok'
+                          ? <div className="stk-line"><b>{fmtQty(st.stock)}</b> en stock · il en restera {fmtQty(st.after)}</div>
+                          : <div className={`stk-line ${st.level}`} role="status">
+                              {st.level === 'out' ? <>Rupture : <b>{fmtQty(st.stock)}</b> en stock</> : <>Stock insuffisant : <b>{fmtQty(st.stock)}</b> en stock</>}
+                              {' '}· il passera à {fmtQty(st.after)}
+                            </div>)}
                         {found && (
                           <div className="ie-pop ie-cat" id={`cat-${l.id}`} role="listbox" aria-label="Catalogue">
                             {found.length === 0 && <div className="ie-pop-empty">Aucun produit. Échap garde « {l.desc.slice(1)} » comme description.</div>}
