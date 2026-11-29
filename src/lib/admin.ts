@@ -53,6 +53,28 @@ export interface SubscriptionPayment {
   byName: string;
 }
 
+/** A payment on /admin/paiements, with its organisation. */
+export interface AdminPayment extends SubscriptionPayment { orgId: string; orgName: string; orgIfu: string }
+
+export const PAYMENTS_CSV_HEADER = ['Reçu le', 'Entreprise', 'IFU', 'Plan', 'Moyen', 'Banque', 'Référence', 'Montant (F CFA)', 'Du', 'Au', 'Saisi par', 'Note'];
+
+/** One CSV row per payment, dates as YYYY-MM-DD, the amount as a number. */
+export function paymentsCsvRows(rows: AdminPayment[]): (string | number)[][] {
+  return rows.map(p => [p.receivedOn, p.orgName, p.orgIfu, PLAN_LABELS[p.plan] ?? p.plan, METHOD_LABEL[p.method] ?? p.method,
+    p.bank, p.reference, p.amount, p.periodFrom, p.periodTo, p.byName, p.note]);
+}
+
+/** What the payments page sums up: received this month, this year, and how many this month. */
+export function paymentFigures(rows: Pick<AdminPayment, 'amount' | 'receivedOn'>[], today: string) {
+  const month = today.slice(0, 7), year = today.slice(0, 4);
+  const inMonth = rows.filter(p => p.receivedOn.startsWith(month));
+  return {
+    month: inMonth.reduce((n, p) => n + p.amount, 0),
+    monthCount: inMonth.length,
+    year: rows.filter(p => p.receivedOn.startsWith(year)).reduce((n, p) => n + p.amount, 0),
+  };
+}
+
 export interface AdminLogEntry {
   id: string;
   at: string;

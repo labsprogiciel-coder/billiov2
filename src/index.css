@@ -2657,3 +2657,4 @@ html[data-ui="v2"] .page-section { display: none; }
 .suspended-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
 .adm-modal .inv-modal-body { max-height: calc(100dvh - 190px); overflow-y: auto; gap: 0; }
 .adm-modal .inv-modal-body > .form-group:last-child, .adm-modal .inv-modal-body > .adm-help:last-child { margin-bottom: 0; }
+.adm-cell { display: grid; gap: 1px; min-width: 0; }

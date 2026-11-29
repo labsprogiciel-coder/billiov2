@@ -3,9 +3,9 @@
 
 import { supabase } from '@/lib/supabase';
 import {
-  addDays, effectivePlan, paymentPeriod, DUE_SOON_DAYS,
+  addDays, addMonths, effectivePlan, paymentPeriod, DUE_SOON_DAYS,
   type AdminLogEntry, type AdminMember, type AdminOrg, type AdminOrgRecord, type AdminOverview,
-  type ModuleKey, type OrgModules, type OrgState, type PaymentMethod, type SubscriptionPayment,
+  type AdminPayment, type ModuleKey, type OrgModules, type OrgState, type PaymentMethod, type SubscriptionPayment,
 } from '@/lib/admin';
 import type { PlanId, PlanStatus } from '@/lib/plans';
 
@@ -103,6 +103,21 @@ const mockOrgs: MockOrg[] = MOCK ? [
   seedOrg('Garage Tampouy Auto', '00156902 R', 'solo', 'free', null, 2, 1, 21),
   seedOrg('Imprimerie du Sahel', '00122087 D', 'business', 'active', -60, 0, 2, 58, true),
 ] : [];
+// A few payments already received in the demo, so the payments page has something to show
+if (MOCK) {
+  const pay = (i: number, method: PaymentMethod, amount: number, daysAgo: number, from: string, months: number, reference = '', bank = '') => {
+    const m = mockOrgs[i];
+    m.payments.push({ id: mockId(), method, amount, receivedOn: addDays(today(), -daysAgo), reference, bank, note: '',
+      plan: m.org.plan, periodFrom: from, periodTo: addDays(addMonths(from, months), -1), byName: 'Serge W.' });
+  };
+  const end = (i: number) => mockOrgs[i].org.paidUntil ?? today();
+  pay(0, 'mobile_money', 25000, 5, addDays(addMonths(end(0), -1), 1), 1, 'PP241124.1032.B77');
+  pay(0, 'cheque', 25000, 33, addDays(addMonths(end(0), -2), 1), 1, '0045127', 'BCB');
+  pay(1, 'transfer', 180000, 12, addDays(addMonths(end(1), -6), 1), 6, 'VIR-2026-1187', 'Coris Bank');
+  pay(2, 'mobile_money', 75000, 85, addDays(addMonths(end(2), -3), 1), 3, 'MM0905-55120');
+  pay(5, 'cash', 25000, 42, addDays(addMonths(end(5), -1), 1), 1);
+  for (const m of mockOrgs) m.payments.sort((x, y) => y.receivedOn.localeCompare(x.receivedOn));
+}
 function mockFind(id: string): MockOrg {
   const m = mockOrgs.find(x => x.org.id === id);
   if (!m) throw new AdminError('org_not_found', 'org_not_found');
@@ -162,6 +177,15 @@ export async function fetchAdminOrg(id: string): Promise<AdminOrgRecord> {
     usage: { quotesMonth: Number(usage.quotes_month ?? 0), clients: Number(usage.clients ?? 0) },
     team: list('team').map(toMember), payments: list('payments').map(toPayment), log: list('log').map(toLog),
   };
+}
+
+export async function fetchAdminPayments(): Promise<AdminPayment[]> {
+  if (MOCK) {
+    return mockOrgs.flatMap(m => m.payments.map(p => ({ ...p, orgId: m.org.id, orgName: m.org.name, orgIfu: m.org.ifu })))
+      .sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
+  }
+  return (await rpc<Record<string, unknown>[]>('admin_list_payments') ?? [])
+    .map(r => ({ ...toPayment(r), orgId: str(r.org_id), orgName: str(r.org_name) || 'Sans nom', orgIfu: str(r.org_ifu) }));
 }
 
 // ── Writing ─────────────────────────────────────────────────────────────────
