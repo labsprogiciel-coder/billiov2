@@ -165,7 +165,6 @@ export default function AdminOrgPage() {
                 {org.plan !== 'solo' && <button className="btn" onClick={() => setDialog('extend')}>Prolonger</button>}
                 <button className="btn" onClick={() => setDialog('trial')}>Accorder un essai</button>
               </div>
-              <p className="adm-help">À l’échéance, le compte repasse en Solo. Rien n’est supprimé.</p>
             </section>
 
             <section className="adm-card" aria-labelledby="adm-mod">
