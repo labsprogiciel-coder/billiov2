@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import { useApp } from '@/context/AppContext';
-import { MOVEMENTS_LIMIT, addStockMovement, addUnits, fetchProductMovements, fetchUnitHistory, fetchUnits, stockError } from '@/lib/api/stock';
+import { MOVEMENTS_LIMIT, addStockMovement, addUnits, fetchProductMovements, fetchStockLevels, fetchUnitHistory, fetchUnits, stockError } from '@/lib/api/stock';
 import { CORRECTION_REASONS, STOCK_KIND_LABEL, correctionDelta, fmtDelta, fmtQty, isSerialTracked, parseSerials, runningStock, type StockMovement, type StockUnit } from '@/lib/stock';
 import { invoiceRef } from '@/lib/invoice-number';
 import { todayISO } from '@/lib/invoice-status';
@@ -17,12 +17,10 @@ export type StockPanelMode = 'history' | 'receipt' | 'correction' | 'units';
 
 const num = (s: string): number => s.trim() === '' ? NaN : Number(s.replace(',', '.'));
 
-export default function StockPanel({ product, qty: pageQty, stale, unit, onUnit, mode, writable, onMode, onClose, onSaved }: {
+export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, writable, onMode, onClose, onSaved }: {
   product: Product;
   /** In stock as the page last read it */
   qty: number;
-  /** The page's figure may be out of date (its last refresh failed) */
-  stale: boolean;
   /** One unit's history instead of the product's (a product followed by serial number) */
   unit?: string;
   onUnit: (serial: string | null) => void;
@@ -36,6 +34,7 @@ export default function StockPanel({ product, qty: pageQty, stale, unit, onUnit,
   const { orgId, invoices, clientsMap, showToast } = useApp();
   const [movements, setMovements] = useState<StockMovement[] | 'error' | null>(null);
   // The unit looked at: its own movements, read whole (the product's list may be cut)
+  const [freshQty, setFreshQty] = useState<number | null>(null);
   const [unitMoves, setUnitMoves] = useState<StockMovement[] | 'error' | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -104,8 +103,14 @@ export default function StockPanel({ product, qty: pageQty, stale, unit, onUnit,
     if (!orgId) return;
     let live = true;
     setMovements(null);
+    setFreshQty(null);
     fetchProductMovements(orgId, product.id)
-      .then(m => { if (live) setMovements(m); })
+      .then(async m => {
+        // A history too long to add up: the stock is read again now, with the movements, so the
+        // two describe the same moment (the page's own figure may be older)
+        const fresh = m.length < MOVEMENTS_LIMIT ? null : (await fetchStockLevels(orgId))[product.id]?.qty ?? 0;
+        if (live) { setMovements(m); setFreshQty(fresh); }
+      })
       .catch(err => { console.error('[fetchProductMovements]', err); if (live) setMovements('error'); });
     return () => { live = false; };
   }, [orgId, product.id, tick]);
@@ -114,9 +119,9 @@ export default function StockPanel({ product, qty: pageQty, stale, unit, onUnit,
   // page's own figure is read separately and may lag, or be stale after a failed refresh). Only a
   // history too long to be read whole falls back on the page's figure.
   const whole = Array.isArray(movements) && movements.length < MOVEMENTS_LIMIT;
-  const qty = whole ? (movements as StockMovement[]).reduce((s, m) => s + m.qty, 0) : pageQty;
+  const qty = whole ? (movements as StockMovement[]).reduce((s, m) => s + m.qty, 0) : freshQty ?? pageQty;
   // A correction is a difference with the current stock: it needs a figure known to be current
-  const sure = whole || (Array.isArray(movements) && !stale);
+  const sure = whole || (Array.isArray(movements) && freshQty !== null);
   useEffect(() => {
     if (!orgId || !unit) return;
     let live = true;
