@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays, addMonths, adminErrorMessage, daysBetween, effectivePlan, isAccountingFeature, logText, moduleOn,
-  paymentPeriod, stateText, subscriptionEnd,
+  paymentFigures, paymentPeriod, paymentsCsvRows, stateText, subscriptionEnd, type AdminPayment,
 } from '@/lib/admin';
 import { fmtAgo, fmtDay } from '@/lib/admin-format';
 
@@ -155,5 +155,24 @@ describe('modules and errors', () => {
     expect(adminErrorMessage('not_platform_admin')).toMatch(/équipe Billio/);
     expect(adminErrorMessage('invalid_period')).toMatch(/période/);
     expect(adminErrorMessage(undefined)).toMatch(/Réessayez/);
+  });
+});
+
+describe('payments page', () => {
+  const p = (receivedOn: string, amount: number, extra: Partial<AdminPayment> = {}): AdminPayment => ({
+    id: receivedOn, method: 'cheque', amount, receivedOn, reference: '0045893', bank: 'Coris Bank', note: '', plan: 'business',
+    periodFrom: '2027-01-01', periodTo: '2027-03-31', byName: 'Serge', orgId: 'o1', orgName: 'Kadiogo', orgIfu: '00180457 Z', ...extra,
+  });
+
+  it('sums the month and the year', () => {
+    const rows = [p('2026-11-29', 75000), p('2026-11-02', 25000), p('2026-10-30', 25000), p('2025-12-30', 99000)];
+    expect(paymentFigures(rows, TODAY)).toEqual({ month: 100000, monthCount: 2, year: 125000 });
+    expect(paymentFigures([], TODAY)).toEqual({ month: 0, monthCount: 0, year: 0 });
+  });
+
+  it('exports one row per payment, the amount as a number', () => {
+    expect(paymentsCsvRows([p('2026-11-29', 75000, { method: 'mobile_money', bank: '' })])).toEqual([
+      ['2026-11-29', 'Kadiogo', '00180457 Z', 'Business', 'Mobile money', '', '0045893', 75000, '2027-01-01', '2027-03-31', 'Serge', ''],
+    ]);
   });
 });

@@ -47,6 +47,7 @@ const OpeningBalancesPage    = lazy(() => import('./pages/accounting/OpeningBala
 const AdminShell             = lazy(() => import('./components/admin/AdminShell'));
 const AdminOrgsPage          = lazy(() => import('./pages/admin/AdminOrgsPage'));
 const AdminOrgPage           = lazy(() => import('./pages/admin/AdminOrgPage'));
+const AdminPaymentsPage      = lazy(() => import('./pages/admin/AdminPaymentsPage'));
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
 
@@ -121,6 +122,7 @@ export default function App() {
             organisation is suspended or not set up */}
         <Route element={resolving ? null : authed ? <AdminShell onLogout={onLogout} /> : <Navigate to="/login" replace />}>
           <Route path="/admin" element={<AdminOrgsPage />} />
+          <Route path="/admin/paiements" element={<AdminPaymentsPage />} />
           <Route path="/admin/:orgId" element={<AdminOrgPage />} />
         </Route>
         <Route

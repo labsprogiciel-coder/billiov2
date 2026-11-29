@@ -39,6 +39,7 @@ grant select, insert, update on organizations, invoices to authenticated;
 
 \i ../migrations/20261111_solo_limit_and_plan_protection.sql
 \i ../migrations/20261206_platform_admin.sql
+\i ../migrations/20261207_admin_payments.sql
 -- Twice: safe to run again
 \i ../migrations/20261206_platform_admin.sql
 
@@ -70,7 +71,8 @@ begin
     format('select admin_extend(%L, current_date + 30)', a),
     format('select admin_record_payment(%L, ''business'', ''cheque'', 25000, current_date, 1)', a),
     format('select admin_set_suspended(%L, true, ''x'')', b),
-    format('select admin_set_module(%L, ''stock'', true)', a)
+    format('select admin_set_module(%L, ''stock'', true)', a),
+    'select admin_list_payments()'
   ] loop
     begin
       execute call;
@@ -166,6 +168,13 @@ begin
     exception when sqlstate 'BL006' then null; end;
   end loop;
   if jsonb_array_length(admin_get_org(a) -> 'payments') + jsonb_array_length(admin_get_org(b) -> 'payments') <> 3 then failures := failures + 1; raise warning 'a refused payment was kept'; end if;
+
+  -- Every payment, newest first, with its organisation
+  j := admin_list_payments();
+  if jsonb_array_length(j) <> 3 or j #>> '{0,org_name}' is null or j #>> '{0,org_ifu}' is null
+     or (j #>> '{0,received_on}')::date < (j #>> '{2,received_on}')::date then
+    failures := failures + 1; raise warning 'payments list: %', j;
+  end if;
 
   -- ── 4. Past its date, an organisation counts as Solo ──
   reset role;
