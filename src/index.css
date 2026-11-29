@@ -2505,3 +2505,4 @@ html[data-ui="v2"] .page-section { display: none; }
 .stk-restock label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; cursor: pointer; min-height: 26px; }
 .stk-restock input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
 .stk-restock span { margin-left: auto; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.stk-stale { margin: 0 0 12px; }

@@ -55,10 +55,17 @@ function mockLevels(): StockLevels {
 /** What is left of each product that has movements, and its last movement. */
 export async function fetchStockLevels(orgId: string): Promise<StockLevels> {
   if (MOCK) return mockLevels();
-  const { data, error } = await supabase.from('product_stock').select('*').eq('org_id', orgId);
-  if (error) throw error;
+  // Every page: past the API's row cap a missing product would read as an empty stock
+  const PAGE = 1000;
+  const rows: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from('product_stock').select('*').eq('org_id', orgId).order('product_id').range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as Record<string, unknown>[]));
+    if (!data || data.length < PAGE) break;
+  }
   const out: StockLevels = {};
-  for (const r of (data ?? []) as Record<string, unknown>[]) {
+  for (const r of rows) {
     out[String(r.product_id)] = {
       qty: Number(r.qty),
       lastAt: r.last_at ? String(r.last_at) : undefined,
@@ -71,7 +78,8 @@ export async function fetchStockLevels(orgId: string): Promise<StockLevels> {
 }
 
 /** A product's movements, newest first. */
-export async function fetchProductMovements(orgId: string, productId: string, limit = 200): Promise<StockMovement[]> {
+export const MOVEMENTS_LIMIT = 200;
+export async function fetchProductMovements(orgId: string, productId: string, limit = MOVEMENTS_LIMIT): Promise<StockMovement[]> {
   if (MOCK) return mockMovements.filter(m => m.productId === productId);
   const { data, error } = await supabase.from('stock_movements').select('*')
     .eq('org_id', orgId).eq('product_id', productId)

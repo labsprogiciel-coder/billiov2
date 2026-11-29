@@ -83,16 +83,19 @@ export default function ProductsPage() {
 
   // The stock a product starts with, asked once: afterwards it only changes by a movement
   const hasMovements = (id: string | null) => !!id && !!levels && id in levels;
-  const saveOpening = async (productId: string, tracked: boolean) => {
+  /** False when the opening stock could not be saved (a warning is then already shown). */
+  const saveOpening = async (productId: string, tracked: boolean): Promise<boolean> => {
     mockSetTracked(productId, tracked);
     const opening = Number(fOpening.replace(',', '.'));
-    if (!tracked || hasMovements(productId) || !(opening > 0)) return;
+    if (!tracked || hasMovements(productId) || !(opening > 0)) return true;
     try {
       await addStockMovement(orgId, { productId, kind: 'opening', qty: opening });
       reloadStock();
+      return true;
     } catch (err) {
       console.error('[addStockMovement] opening failed:', err);
       showToast(stockError(err) ?? 'L’article est enregistré, mais pas son stock de départ. Saisissez-le depuis la page Stock.', true);
+      return false;
     }
   };
 
@@ -114,10 +117,10 @@ export default function ProductsPage() {
         showToast('Erreur lors de la mise à jour. Veuillez réessayer.', true);
         return;
       }
-      await saveOpening(editId, trackStock);
+      const openingSaved = await saveOpening(editId, trackStock);
       setPanelOpen(false);
       setEditId(null);
-      showToast(`"${patch.name}" mis à jour`);
+      if (openingSaved) showToast(`"${patch.name}" mis à jour`);
     } else {
       const item: Product = {
         id:    crypto.randomUUID(),
@@ -142,10 +145,10 @@ export default function ProductsPage() {
         showToast('Erreur lors de l\'enregistrement de l\'article. Veuillez réessayer.', true);
         return;
       }
-      await saveOpening(item.id, trackStock);
+      const openingSaved = await saveOpening(item.id, trackStock);
       posthog.capture('product_created', { type: fType, unit: fUnit, track_stock: trackStock });
       setPanelOpen(false);
-      showToast(`"${item.name}" ajouté au catalogue`);
+      if (openingSaved) showToast(`"${item.name}" ajouté au catalogue`);
     }
   };
 

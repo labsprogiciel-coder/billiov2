@@ -174,6 +174,12 @@ export default function CreditNoteEditorPage() {
     [invLines, qty, noReturn, products]);
   const tracksStock = invLines.some(l => isTracked(products.find(p => p.id === l.productId)));
   const { levels: stockLevels } = useStockLevels(tracksStock);
+  // What comes back per product, over all its lines: two lines of one product share its stock
+  const returning = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const l of invLines) if (l.productId && !noReturn[l.id]) out[l.productId] = (out[l.productId] ?? 0) + (qty[l.id] ?? 0);
+    return out;
+  }, [invLines, qty, noReturn]);
   const amountOnly = invLines.length === 0;
   // Without lines, the invoice's VAT can't be read from its lines and total:
   // its sales entry says, or the user does (never today's regime alone)
@@ -489,7 +495,7 @@ export default function CreditNoteEditorPage() {
                           {stockLevels && (
                             <span>{noReturn[l.id]
                               ? `Ne revient pas : stock inchangé (${fmtQty(stockQty(stockLevels, l.productId))})`
-                              : `Stock : ${fmtQty(stockQty(stockLevels, l.productId))} → ${fmtQty(stockQty(stockLevels, l.productId) + q)}`}</span>
+                              : `Stock : ${fmtQty(stockQty(stockLevels, l.productId))} → ${fmtQty(stockQty(stockLevels, l.productId) + (returning[l.productId] ?? 0))}`}</span>
                           )}
                         </div>
                       )}

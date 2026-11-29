@@ -90,7 +90,8 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
     return () => { live = false; };
   }, [orgId, invoice.id, invoice.status, refreshKey]);
   // Stock (PRO-247): what this invoice took out of the shop and what its credit notes brought back
-  const [stock, setStock] = useState<{ moves: StockMovement[]; levels: StockLevels } | null>(null);
+  const [stock, setStock] = useState<{ moves: StockMovement[]; levels: StockLevels } | 'error' | null>(null);
+  const [stockRetry, setStockRetry] = useState(0);
   useEffect(() => {
     if (!orgId || invoice.status === 'draft') return;
     let live = true;
@@ -99,11 +100,12 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
         const levels = moves.length ? await fetchStockLevels(orgId) : {};
         if (live) setStock({ moves, levels });
       })
-      .catch(err => console.error('[fetchInvoiceMovements]', err));
+      // Never leave the previous figures up after a failed refresh: they would pass for current
+      .catch(err => { console.error('[fetchInvoiceMovements]', err); if (live) setStock('error'); });
     return () => { live = false; };
-  }, [orgId, invoice.id, invoice.status, creditIds, refreshKey]);
+  }, [orgId, invoice.id, invoice.status, creditIds, refreshKey, stockRetry]);
   const stockRows = (() => {
-    if (!stock) return [];
+    if (!stock || stock === 'error') return [];
     const by = new Map<string, { out: number; back: number }>();
     for (const m of stock.moves) {
       const r = by.get(m.productId) ?? { out: 0, back: 0 };
@@ -183,6 +185,15 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {stock === 'error' && (
+        <Card title="Stock">
+          <p className="dt-muted iv-note">
+            Le stock de cette facture n’a pas pu être chargé.{' '}
+            <button type="button" className="dt-linkcell" onClick={() => { setStock(null); setStockRetry(r => r + 1); }}>Réessayer</button>
+          </p>
         </Card>
       )}
 

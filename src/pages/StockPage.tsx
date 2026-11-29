@@ -40,7 +40,8 @@ export default function StockPage() {
   ], [stock]);
   const search = useMemo(() => ({ placeholder: 'Code ou nom…', text: (p: Product) => `${p.sku} ${p.name}` }), []);
 
-  if (loading) return <PageSkeleton title="Stock" subtitle={SUBTITLE} variant="table-only" rows={6} />;
+  // Also while the stock is read: until then a quantity would show as 0, and be exported as 0
+  if (loading || (!levels && !failed && tracked.length > 0)) return <PageSkeleton title="Stock" subtitle={SUBTITLE} variant="table-only" rows={6} />;
 
   const last = (l?: StockLevel) => {
     if (!l?.lastKind || !l.lastAt) return <span className="dt-muted">—</span>;
@@ -60,6 +61,7 @@ export default function StockPage() {
 
   const exportStock = () => {
     if (tracked.length === 0) { showToast('Aucun produit suivi à exporter.', true); return; }
+    if (!levels || failed) { showToast('Le stock n’est pas à jour : réessayez avant d’exporter.', true); return; }
     downloadBlob(csvBlob(STOCK_CSV_HEADER, stockCsvRows(products, stock)), `stock-${todayISO()}.csv`);
   };
 
@@ -83,6 +85,12 @@ export default function StockPage() {
           </div>
         ) : (
           <>
+            {failed && (
+              <p className="iv-stock-alert stk-stale" role="alert">
+                Le stock n’a pas pu être actualisé : les quantités affichées peuvent être anciennes.{' '}
+                <button type="button" className="dt-linkcell" onClick={reload}>Réessayer</button>
+              </p>
+            )}
             <SummaryStrip items={[
               { label: 'Produits suivis', value: figures.tracked },
               { label: 'Sous le seuil', value: figures.low, note: figures.low ? 'à réapprovisionner' : 'aucun', tone: figures.low ? 'late' : 'good' },
@@ -119,7 +127,8 @@ export default function StockPage() {
             qty={stockQty(stock, openProduct.id)}
             mode={open.mode}
             writable={writable}
-            onMode={mode => setOpen({ id: openProduct.id, mode })}
+            stale={failed}
+            onMode={mode => setOpen(cur => cur && cur.id === openProduct.id ? { id: cur.id, mode } : cur)}
             onClose={close}
             onSaved={reload}
           />

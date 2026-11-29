@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import { useApp } from '@/context/AppContext';
-import { addStockMovement, fetchProductMovements, stockError } from '@/lib/api/stock';
+import { MOVEMENTS_LIMIT, addStockMovement, fetchProductMovements, stockError } from '@/lib/api/stock';
 import { CORRECTION_REASONS, STOCK_KIND_LABEL, correctionDelta, fmtDelta, fmtQty, runningStock, type StockMovement } from '@/lib/stock';
 import { invoiceRef } from '@/lib/invoice-number';
 import { todayISO } from '@/lib/invoice-status';
@@ -16,10 +16,12 @@ export type StockPanelMode = 'history' | 'receipt' | 'correction';
 
 const num = (s: string): number => s.trim() === '' ? NaN : Number(s.replace(',', '.'));
 
-export default function StockPanel({ product, qty, mode, writable, onMode, onClose, onSaved }: {
+export default function StockPanel({ product, qty: pageQty, stale, mode, writable, onMode, onClose, onSaved }: {
   product: Product;
-  /** In stock now */
+  /** In stock as the page last read it */
   qty: number;
+  /** The page's figure may be out of date (its last refresh failed) */
+  stale: boolean;
   mode: StockPanelMode;
   writable: boolean;
   onMode: (m: StockPanelMode) => void;
@@ -50,6 +52,13 @@ export default function StockPanel({ product, qty, mode, writable, onMode, onClo
     return () => { live = false; };
   }, [orgId, product.id, tick]);
 
+  // The stock shown here is the sum of the movements shown here, so the two always agree (the
+  // page's own figure is read separately and may lag, or be stale after a failed refresh). Only a
+  // history too long to be read whole falls back on the page's figure.
+  const whole = Array.isArray(movements) && movements.length < MOVEMENTS_LIMIT;
+  const qty = whole ? (movements as StockMovement[]).reduce((s, m) => s + m.qty, 0) : pageQty;
+  // A correction is a difference with the current stock: it needs a figure known to be current
+  const sure = whole || (Array.isArray(movements) && !stale);
   const receivedQty = num(received);
   const delta = correctionDelta(qty, num(counted));
 
@@ -57,6 +66,7 @@ export default function StockPanel({ product, qty, mode, writable, onMode, onClo
     if (busy) return;
     const amount = kind === 'receipt' ? receivedQty : delta;
     if (kind === 'receipt' && !(receivedQty > 0)) { showToast('Indiquez la quantité reçue.', true); return; }
+    if (kind === 'correction' && !sure) { showToast('Le stock actuel n’a pas pu être lu : rechargez la page avant de corriger.', true); return; }
     if (kind === 'correction' && delta === null) { showToast('Indiquez le stock compté, différent du stock actuel.', true); return; }
     setBusy(true);
     try {
@@ -158,6 +168,7 @@ export default function StockPanel({ product, qty, mode, writable, onMode, onClo
         {mode === 'correction' && writable && (
           <>
             <p className="stk-help">Après un comptage : indiquez ce qu’il y a vraiment en magasin. Billio enregistre l’écart, avec son motif.</p>
+            {!sure && <p className="iv-stock-alert" role="alert">{movements === null ? 'Lecture du stock actuel…' : 'Le stock actuel n’a pas pu être lu. Rechargez la page avant de corriger.'}</p>}
             <div className="form-row">
               <div className="form-group">
                 <span className="form-label">Stock dans Billio</span>
@@ -189,7 +200,7 @@ export default function StockPanel({ product, qty, mode, writable, onMode, onClo
       {mode !== 'history' && writable && (
         <div className="panel-footer">
           <button className="btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => onMode('history')}>Annuler</button>
-          <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={busy} onClick={() => void save(mode)}>
+          <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={busy || (mode === 'correction' && !sure)} onClick={() => void save(mode)}>
             <Icon name="check" ariaHidden /> {mode === 'receipt' ? 'Enregistrer l’entrée' : 'Enregistrer la correction'}
           </button>
         </div>
