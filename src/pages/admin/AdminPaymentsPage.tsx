@@ -42,9 +42,10 @@ export default function AdminPaymentsPage() {
     { key: 'date', header: 'Reçu le', width: '120px', cell: p => fmtDay(p.receivedOn) },
     { key: 'org', header: 'Entreprise', cell: p => <b className="dt-clip">{p.orgName}</b> },
     { key: 'ifu', header: 'IFU', width: '120px', cell: p => p.orgIfu ? <span className="dt-ref">{p.orgIfu}</span> : <span className="dt-muted">—</span> },
+    { key: 'plan', header: 'Plan', width: '100px', cell: p => PLAN_LABELS[p.plan] ?? p.plan },
     { key: 'method', header: 'Moyen', width: '190px', cell: p => <span className="adm-cell">{METHOD_LABEL[p.method] ?? p.method}{(p.bank || p.reference) && <span className="dt-sub">{[p.bank, p.reference].filter(Boolean).join(' · ')}</span>}</span> },
     { key: 'amount', header: 'Montant (F CFA)', align: 'right', width: '140px', cell: p => <b>{fcfa(p.amount)}</b> },
-    { key: 'period', header: 'Période payée', width: '250px', cell: p => <span className="adm-cell">{PLAN_LABELS[p.plan] ?? p.plan}<span className="dt-sub">du {fmtDay(p.periodFrom)} au {fmtDay(p.periodTo)}</span></span> },
+    { key: 'period', header: 'Période payée', width: '220px', cell: p => <>du {fmtDay(p.periodFrom)} au {fmtDay(p.periodTo)}</> },
     { key: 'by', header: 'Saisi par', width: '120px', cell: p => p.byName || <span className="dt-muted">—</span> },
   ], []);
 
