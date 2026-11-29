@@ -1,13 +1,20 @@
-// Saving and issuing from the full-page editor (PRO-167). Same order as the
-// side panel before it (PRO-141): the draft and its lines are saved first,
-// then the invoice is issued and the database gives the legal number, so a
-// failure before that uses up no number.
+// Saving and issuing from the full-page editor (PRO-167). The draft and its
+// lines are saved first, then the invoice is issued and the database gives the
+// legal number, so a failure before that uses up no number.
+//
+// A save is one database transaction (PRO-183, save_invoice_draft): the draft
+// and its lines are written together or not at all, under the invoice's lock,
+// and only while it is still a draft. Two people saving at once can't mix
+// their lines, and an invoice issued meanwhile keeps the lines it was issued with.
 
-import { createInvoice, fetchInvoiceIssue, newDraftId, removeInvoice, updateInvoice } from '@/lib/api/invoices';
-import { deleteLineItems, saveLineItems } from '@/lib/api/line-items';
+import { supabase } from '@/lib/supabase';
+import { createInvoice, dbToInvoice, fetchInvoiceIssue, newDraftId, updateInvoice } from '@/lib/api/invoices';
+import { lineRow } from '@/lib/api/line-items';
 import { filledLines } from '@/lib/line-validation';
 import type { Invoice, LineItem } from '@/lib/schemas';
 import type { RichDoc } from '@/lib/rich-text';
+
+const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
 
 /** The draft was issued meanwhile (elsewhere): the editor's changes were not saved. */
 export class DraftIssuedError extends Error {
@@ -28,9 +35,9 @@ export interface DraftFields {
 }
 
 /**
- * Creates the draft (no `id`) or updates it, and replaces its lines. A new
- * draft whose lines fail to save is removed again, so a retry doesn't leave a
- * draft without lines behind. Returns the draft as stored.
+ * Creates the draft (no `id`) or updates it, with its lines, in one
+ * transaction. Returns the draft as stored. Throws DraftIssuedError when the
+ * invoice is no longer a draft: nothing was written.
  */
 export async function saveInvoiceDraft(orgId: string, opts: {
   id?: string;
@@ -42,36 +49,31 @@ export async function saveInvoiceDraft(orgId: string, opts: {
   const { fields } = opts;
   const subject = fields.subject.trim() || 'Facture sans titre';
   const lines = filledLines(opts.lines);
-  if (!opts.id) {
-    const id = newDraftId();
-    const draft: Invoice = { id, subject, client: fields.client, issued: fields.issued, due: fields.due, amount: fields.amount, status: 'draft', discountPct: fields.discountPct, notes: fields.notes ?? undefined };
+  const id = opts.id ?? newDraftId();
+  const draft: Invoice = { id, subject, client: fields.client, issued: fields.issued, due: fields.due, amount: fields.amount, status: 'draft', discountPct: fields.discountPct, notes: fields.notes ?? undefined };
+  if (MOCK) {
+    // Demo mode has no database: a new draft only gets its « Responsable »
+    if (opts.id) return draft;
     const stored = await createInvoice(orgId, { ...draft, ownerId: opts.ownerId });
-    try {
-      await saveLineItems(orgId, lines, { invoiceId: id });
-    } catch (err) {
-      await removeInvoice(orgId, id).catch(e => console.error('[rollback] removeInvoice failed:', e));
-      throw err;
-    }
     return { ...draft, ownerId: stored.ownerId, ownerName: stored.ownerName };
   }
-  // Only while it is still a draft: issued meanwhile (another tab or person), nothing is written
-  try {
-    await updateInvoice(orgId, opts.id, { subject, client: fields.client, issued: fields.issued, due: fields.due, amount: fields.amount, discountPct: fields.discountPct, notes: fields.notes }, { onlyDraft: true });
-  } catch (err) {
-    const stored = await fetchInvoiceIssue(orgId, opts.id).catch(() => null);
-    if (stored && stored.status !== 'draft') throw new DraftIssuedError(opts.id);
-    throw err;
+  const { data, error } = await supabase.rpc('save_invoice_draft', {
+    p_org_id: orgId,
+    p_id: id,
+    p_create: !opts.id,
+    p_fields: {
+      subject, client_code: fields.client, issued_at: fields.issued, due_at: fields.due,
+      amount: fields.amount, discount_pct: fields.discountPct, notes: fields.notes,
+      ...(!opts.id && opts.ownerId ? { owner_id: opts.ownerId } : {}),
+    },
+    p_lines: lines.map(lineRow),
+  });
+  if (error) {
+    if ((error as { hint?: string }).hint === 'not_a_draft') throw new DraftIssuedError(id);
+    throw error;
   }
-  // Issued meanwhile between the header and the lines: the database refuses the lines, say so plainly
-  try {
-    await deleteLineItems(orgId, { invoiceId: opts.id });
-    await saveLineItems(orgId, lines, { invoiceId: opts.id });
-  } catch (err) {
-    const stored = await fetchInvoiceIssue(orgId, opts.id).catch(() => null);
-    if (stored && stored.status !== 'draft') throw new DraftIssuedError(opts.id);
-    throw err;
-  }
-  return { id: opts.id, subject, client: fields.client, issued: fields.issued, due: fields.due, amount: fields.amount, status: 'draft', discountPct: fields.discountPct, notes: fields.notes ?? undefined };
+  const stored = dbToInvoice(data as Record<string, unknown>);
+  return { ...draft, ownerId: stored.ownerId, ownerName: stored.ownerName };
 }
 
 /**

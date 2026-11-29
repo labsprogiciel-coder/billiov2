@@ -6,11 +6,12 @@ import ConfirmModal from '@/components/ConfirmModal';
 import SendDocumentDialog from '@/components/SendDocumentDialog';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
-import { createQuote, removeQuote, nextQuoteId } from '@/lib/api/quotes';
+import { removeQuote } from '@/lib/api/quotes';
+import { saveQuoteDraft } from '@/lib/api/quote-drafts';
 import { quoteMessage } from '@/lib/document-messages';
 import { createActivity } from '@/lib/api/activities';
 import { contactValue } from '@/lib/share-links';
-import { saveLineItems, fetchLineItems } from '@/lib/api/line-items';
+import { fetchLineItems } from '@/lib/api/line-items';
 import type { Activity } from '@/lib/schemas';
 import Page from '@/components/Page';
 import QuoteList from '@/components/sales/QuoteList';
@@ -48,14 +49,12 @@ export default function QuotesPage() {
       const validDays = Math.max(1, Math.round((Date.parse(quote.valid) - Date.parse(quote.issued)) / 86_400_000)) || 14;
       const issued = new Date().toISOString().slice(0, 10);
       const valid = new Date(Date.now() + validDays * 86_400_000).toISOString().slice(0, 10);
-      const newId = await nextQuoteId(orgId);
-      const created = await createQuote(orgId, { id: newId, subject: quote.subject, client: quote.client, issued, valid, amount: quote.amount, status: 'draft', discountPct: quote.discountPct, notes: quote.notes });
-      try {
-        await saveLineItems(orgId, lines, { quoteId: newId });
-      } catch (err) {
-        await removeQuote(orgId, newId).catch(e2 => console.error('[rollback] removeQuote failed:', e2));
-        throw err;
-      }
+      // The copy and its lines are created together (PRO-183)
+      const created = await saveQuoteDraft(orgId, {
+        fields: { client: quote.client, subject: quote.subject, issued, valid, discountPct: quote.discountPct ?? 0, amount: quote.amount, notes: quote.notes ?? null },
+        lines,
+      });
+      const newId = created.id;
       setQuotes(prev => prev.some(q => q.id === newId) ? prev : [created, ...prev]);
       showToast(`Brouillon ${newId} créé à partir de ${id}`);
       navigate(`/quotes/${newId}`);
