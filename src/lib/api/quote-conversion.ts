@@ -44,6 +44,8 @@ export async function convertQuoteToInvoice(
     id: invId, subject: quote.subject, client: quote.client, issued: today, due: dueDate,
     // The quote's discount and notes go with it (PRO-185)
     amount: quote.amount, status: 'draft', discountPct: quote.discountPct ?? 0, notes: quote.notes,
+    // And its own terms, if it has any (PRO-186)
+    paymentTerms: quote.paymentTerms, deliveryTerms: quote.deliveryTerms,
   };
 
   // The invoice keeps the quote's « Responsable » (PRO-172), if they are still

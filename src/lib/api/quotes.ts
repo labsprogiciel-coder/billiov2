@@ -20,6 +20,8 @@ export function dbToQuote(row: Record<string, unknown>): Quote {
     invoiceId: row.invoice_id ? String(row.invoice_id) : undefined,
     discountPct: Number(row.discount_pct ?? 0),
     notes: cleanRichText(row.notes) ?? undefined,
+    paymentTerms:  row.payment_terms ? String(row.payment_terms) : undefined,
+    deliveryTerms: row.delivery_terms ? String(row.delivery_terms) : undefined,
     ownerId:     row.owner_id ? String(row.owner_id) : undefined,
     ownerName:   row.owner_name ? String(row.owner_name) : undefined,
   };

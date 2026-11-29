@@ -42,6 +42,9 @@ end $$;
 \i ../migrations/20261204_save_drafts.sql
 -- Twice: safe to run again
 \i ../migrations/20261204_save_drafts.sql
+-- The editor's later additions (PRO-186): everything below also holds with them
+\i ../migrations/20261205_invoice_editor_lines.sql
+\i ../migrations/20261205_invoice_editor_lines.sql
 
 do $$
 declare
@@ -112,6 +115,25 @@ begin
   -- The lines of a quote and of an invoice with the same id don't mix
   perform save_invoice_draft(a, 'QUO-1', true, f, two);
   if (select count(*) from line_items where quote_id = 'QUO-1') <> 1 or (select count(*) from line_items where invoice_id = 'QUO-1') <> 2 then failures := failures + 1; raise warning 'lines mixed'; end if;
+
+  -- PRO-186: the order of the lines, their detail, and the document's own terms
+  r := save_invoice_draft(a, 'BR-T', true, f || '{"payment_terms":" Comptant ","delivery_terms":""}',
+    '[{"description":"B","qty":1,"price":1,"detail":" livré sur chantier "},{"description":"A","qty":1,"price":1},{"description":"C","qty":1,"price":1,"detail":" "}]');
+  if (r ->> 'payment_terms', r ->> 'delivery_terms') is distinct from ('Comptant', null) then failures := failures + 1; raise warning 'terms: %', r; end if;
+  if (select array_agg(description || ':' || coalesce(detail, '-') order by position) from line_items where invoice_id = 'BR-T') is distinct from array['B:livré sur chantier', 'A:-', 'C:-'] then
+    failures := failures + 1; raise warning 'order or detail: %', (select array_agg(description || position order by position) from line_items where invoice_id = 'BR-T');
+  end if;
+  perform save_invoice_draft(a, 'BR-T', false, f || '{"payment_terms":"30 jours fin de mois"}', '[{"description":"C","qty":1,"price":1},{"description":"B","qty":1,"price":1}]');
+  if (select array_agg(description order by position) from line_items where invoice_id = 'BR-T') is distinct from array['C', 'B'] then failures := failures + 1; raise warning 'reorder'; end if;
+  r := save_quote_draft(a, 'QUO-T', true, qf || '{"payment_terms":"50 % à la commande","delivery_terms":"Sous 8 jours"}', two);
+  if (r ->> 'payment_terms', r ->> 'delivery_terms') is distinct from ('50 % à la commande', 'Sous 8 jours') then failures := failures + 1; raise warning 'quote terms: %', r; end if;
+  -- Once issued, the terms no longer change
+  update invoices set status = 'pending' where id = 'BR-T';
+  begin update invoices set payment_terms = 'Autre' where id = 'BR-T'; failures := failures + 1; raise warning 'terms changed after issue';
+  exception when sqlstate 'BL002' then null; end;
+  begin update invoices set delivery_terms = 'Autre' where id = 'BR-T'; failures := failures + 1; raise warning 'delivery changed after issue';
+  exception when sqlstate 'BL002' then null; end;
+  update invoices set status = 'paid' where id = 'BR-T';
 
   -- With the caller's rights: an observer and another organisation save nothing
   perform save_invoice_draft(a, 'BR-3', true, f, two);

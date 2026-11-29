@@ -44,7 +44,7 @@ import { DraftIssuedError, issueSavedDraft, saveInvoiceDraft } from '@/lib/api/i
 import { fetchUnits, mockStockSale, stockError } from '@/lib/api/stock';
 import { useStockLevels } from '@/lib/use-stock';
 import { fmtQty, isSerialTracked, isTracked, linesStock, normSerial, parseSerials, serialProblems, type StockUnit } from '@/lib/stock';
-import { draftProblem, editorTotals, issueProblem, lineProblems } from '@/lib/invoice-editor';
+import { DUE_SHORTCUTS, documentTerms, draftProblem, dueFrom, duplicateLine, editorTotals, issueProblem, lineProblems, moveLine } from '@/lib/invoice-editor';
 import { clientIssues, sellerIssues } from '@/lib/invoice-compliance';
 import { cleanRichText, type RichDoc } from '@/lib/rich-text';
 import { notesExtensions, NOTES_MAX_CHARS, NOTES_MAX_BYTES, notesStoredSize } from '@/lib/notes-editor';
@@ -67,7 +67,7 @@ import type { Activity, Invoice, LineItem, Product, Quote } from '@/lib/schemas'
 const UNITS = ['unité', 'heure', 'jour', 'mois', 'an', 'projet', 'article', 'licence'];
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 /** What a line is, without its id: to tell unsaved changes */
-const lineKey = (ls: LineItem[]) => filledLines(ls).map(l => [l.desc, l.unit, l.qty, l.price, l.productId ?? '', l.taxGroup ?? '', (l.serials ?? []).join(',')]);
+const lineKey = (ls: LineItem[]) => filledLines(ls).map(l => [l.desc, l.unit, l.qty, l.price, l.productId ?? '', l.taxGroup ?? '', (l.serials ?? []).join(','), (l.detail ?? '').trim()]);
 const timeOf = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 /** A saved draft saves itself this long after the last change */
 const AUTOSAVE_MS = 3000;
@@ -106,6 +106,9 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   const [lines, setLines] = useState<LineItem[]>([newLineItem()]);
   const [discountPct, setDiscountPct] = useState(0);
   const [notes, setNotes] = useState<RichDoc | null>(null);
+  // This document's own terms (PRO-186); empty: those of Paramètres
+  const [paymentTerms, setPaymentTerms] = useState('');
+  const [deliveryTerms, setDeliveryTerms] = useState('');
   const [busy, setBusy] = useState<'save' | 'issue' | 'pdf' | 'delete' | null>(null);
   const busyRef = useRef(false);
   // What was last saved (or loaded), to tell unsaved changes
@@ -113,9 +116,9 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   // The same, readable at once (the leave guard runs between renders)
   const baselineRef = useRef('');
   const setBaseline = (v: string) => { baselineRef.current = v; setBaselineState(v); };
-  const snapshotOf = (v: { client: string; issued: string; due: string; subject: string; discountPct: number; lines: LineItem[]; notes: RichDoc | null }) =>
-    JSON.stringify({ ...v, lines: lineKey(v.lines) });
-  const snapshot = snapshotOf({ client, issued, due, subject, discountPct, lines, notes });
+  const snapshotOf = (v: { client: string; issued: string; due: string; subject: string; discountPct: number; lines: LineItem[]; notes: RichDoc | null; paymentTerms?: string; deliveryTerms?: string }) =>
+    JSON.stringify({ ...v, paymentTerms: (v.paymentTerms ?? '').trim(), deliveryTerms: (v.deliveryTerms ?? '').trim(), lines: lineKey(v.lines) });
+  const snapshot = snapshotOf({ client, issued, due, subject, discountPct, lines, notes, paymentTerms, deliveryTerms });
   const dirty = ready && snapshot !== baseline;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -149,10 +152,11 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     let live = true;
     // Another draft or a new invoice: don't show (or save into) the previous one meanwhile
     setReady(false);
-    const start = (v: { client: string; issued: string; due: string; subject: string; discountPct: number; lines: LineItem[]; notes: RichDoc | null }, isBaseline: boolean) => {
+    const start = (v: { client: string; issued: string; due: string; subject: string; discountPct: number; lines: LineItem[]; notes: RichDoc | null; paymentTerms?: string; deliveryTerms?: string }, isBaseline: boolean) => {
       if (!live) return;
       setClient(v.client); setIssued(v.issued); setDue(v.due); setSubject(v.subject); setDiscountPct(v.discountPct);
       setLines(v.lines.length ? v.lines : [newLineItem()]); setNotes(v.notes);
+      setPaymentTerms(v.paymentTerms ?? ''); setDeliveryTerms(v.deliveryTerms ?? '');
       // A new invoice or a copy has no saved identity: its first save creates it
       if (!routeId) { setSaved(null); setSavedAt(null); }
       setNotesSeed(seed => ({ key: seed.key + 1, doc: v.notes }));
@@ -170,7 +174,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       fetchLineItems(orgId, { quoteId: q.id }).then(ls => {
         if (!live) return;
         setSaved(q);
-        start({ client: q.client, issued: q.issued, due: q.valid, subject: q.subject, discountPct: q.discountPct ?? 0, lines: ls, notes: q.notes ?? null }, true);
+        start({ client: q.client, issued: q.issued, due: q.valid, subject: q.subject, discountPct: q.discountPct ?? 0, lines: ls, notes: q.notes ?? null, paymentTerms: q.paymentTerms, deliveryTerms: q.deliveryTerms }, true);
       }).catch(err => {
         if (!live) return;
         console.error('[fetchLineItems]', err);
@@ -185,7 +189,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       fetchLineItems(orgId, { invoiceId: inv.id }).then(ls => {
         if (!live) return;
         setSaved(inv);
-        start({ client: inv.client, issued: inv.issued, due: inv.due, subject: inv.subject, discountPct: inv.discountPct ?? 0, lines: ls, notes: inv.notes ?? null }, true);
+        start({ client: inv.client, issued: inv.issued, due: inv.due, subject: inv.subject, discountPct: inv.discountPct ?? 0, lines: ls, notes: inv.notes ?? null, paymentTerms: inv.paymentTerms, deliveryTerms: inv.deliveryTerms }, true);
       }).catch(err => {
         if (!live) return;
         console.error('[fetchLineItems]', err);
@@ -200,7 +204,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       fetchLineItems(orgId, { quoteId: quote.id }).then(ls => {
         // Fresh ids: these lines become the invoice's own
         // The quote's discount and notes go with it (PRO-185)
-        start({ client: quote.client, issued, due, subject: quote.subject, discountPct: quote.discountPct ?? 0, lines: ls.map(l => ({ ...l, id: crypto.randomUUID() })), notes: quote.notes ?? null }, false);
+        start({ client: quote.client, issued, due, subject: quote.subject, discountPct: quote.discountPct ?? 0, lines: ls.map(l => ({ ...l, id: crypto.randomUUID() })), notes: quote.notes ?? null, paymentTerms: quote.paymentTerms, deliveryTerms: quote.deliveryTerms }, false);
       }).catch(err => {
         if (!live) return;
         console.error('[fetchLineItems]', err);
@@ -248,6 +252,28 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     const l = { ...newLineItem(), desc, taxGroup: defaultTaxGroup(vatOn) };
     setLines(prev => [...prev.filter(x => filledLines([x]).length > 0 || x.desc.startsWith('/')), l]);
     focusLine(l.id);
+  };
+  // PRO-186: duplicate, move and drag lines; Enter on the price goes to the next line or adds one
+  const duplicate = (lid: string) => { const id = crypto.randomUUID(); setLines(prev => duplicateLine(prev, lid, id)); focusLine(id); };
+  const move = (lid: string, by: number) => {
+    setLines(prev => { const i = prev.findIndex(l => l.id === lid); return moveLine(prev, i, i + by); });
+    focusLine(lid);
+  };
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropId, setDropId] = useState<string | null>(null);
+  const dropOn = (targetId: string) => {
+    if (dragId && dragId !== targetId) setLines(prev => moveLine(prev, prev.findIndex(l => l.id === dragId), prev.findIndex(l => l.id === targetId)));
+    setDragId(null); setDropId(null);
+  };
+  const onRowKey = (l: LineItem, i: number, e: KeyboardEvent<HTMLTableRowElement>) => {
+    if (e.defaultPrevented || lockedNow) return;
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'd') { e.preventDefault(); duplicate(l.id); return; }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(l.id, e.key === 'ArrowUp' ? -1 : 1); return; }
+    if (e.key === 'Enter' && (e.target as HTMLElement).dataset.cell === 'price') {
+      e.preventDefault();
+      if (i === lines.length - 1) addLine(); else focusLine(lines[i + 1].id);
+    }
   };
   const [catHi, setCatHi] = useState(0);
   const catalogueFor = (l: LineItem) => {
@@ -311,6 +337,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   };
 
   const totals = editorTotals(lines, discountPct, vatOn, clientRec?.withholdingScenario);
+  const terms = documentTerms({ paymentTerms, deliveryTerms }, orgSettings);
   const problems = lineProblems(lines);
 
   // Stock (PRO-247): what each line of a tracked good leaves in the shop. A quote moves nothing.
@@ -378,7 +405,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   const blocking = checks.filter(c => !c.ok && !c.warn).length;
 
   // ── Save, issue, preview, duplicate, delete ────────────────────────────────
-  const fields = { client, subject, issued, due, discountPct, amount: totals.total, notes };
+  const fields = { client, subject, issued, due, discountPct, amount: totals.total, notes, paymentTerms, deliveryTerms };
   const clientName = clientRec?.name ?? client;
 
   /** Why the draft can't be saved as it is, or null */
@@ -393,7 +420,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     const prev = saved as Quote | null;
     const stored = await saveQuoteDraft(orgId, {
       id: prev?.id, status: prev?.status,
-      fields: { client, subject, issued, valid: due, discountPct, amount: totals.total, notes }, lines,
+      fields: { client, subject, issued, valid: due, discountPct, amount: totals.total, notes, paymentTerms, deliveryTerms }, lines,
     });
     const merged: Quote = { ...prev, ...stored, ownerId: stored.ownerId ?? prev?.ownerId, ownerName: stored.ownerName ?? prev?.ownerName, invoiceId: prev?.invoiceId };
     setQuotes(list => list.some(q => q.id === merged.id) ? list.map(q => q.id === merged.id ? { ...q, ...merged } : q) : [merged, ...list]);
@@ -619,7 +646,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       const inv: Invoice = { id: saved?.id ?? 'brouillon', subject: subject.trim() || (isQuote ? 'Devis sans titre' : 'Facture sans titre'), client, issued, due, amount: totals.total, status: isQuote ? 'pending' : 'draft', discountPct, notes: notes ?? undefined };
       const blob = await renderInvoicePdf({
         template: invoiceTemplate, invoice: inv, lines: filledLines(lines), client: clientRec, biz: orgSettings,
-        paymentTerms: orgSettings.paymentTerms || 'Net 14 jours', deliveryTerms: orgSettings.deliveryTerms || 'À convenir', paymentMethods,
+        paymentTerms: terms.payment, deliveryTerms: terms.delivery, paymentMethods,
         // As the quote's own page prints it
         ...(isQuote ? { title: 'Facture Proforma', documentKind: 'devis' as const, clientLabel: 'Adressé à' } : {}),
       });
@@ -816,13 +843,25 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                   <label className="k" htmlFor="ie-issued">{isQuote ? 'Date du devis' : 'Date de facturation'}</label>
                   <div className="v"><input id="ie-issued" type="date" className="ie-field" value={issued} disabled={locked} onChange={e => setIssued(e.target.value)} /></div>
                   <label className="k" htmlFor="ie-due">{isQuote ? 'Valable jusqu’au' : 'Échéance'}</label>
-                  <div className="v"><input id="ie-due" type="date" className={`ie-field${due < issued ? ' bad' : ''}`} value={due} disabled={locked} onChange={e => setDue(e.target.value)} /></div>
+                  <div className="v">
+                    <input id="ie-due" type="date" className={`ie-field${due < issued ? ' bad' : ''}`} value={due} disabled={locked} onChange={e => setDue(e.target.value)} />
+                    <div className="ie-due-shortcuts" role="group" aria-label={isQuote ? 'Raccourcis de validité' : 'Raccourcis d’échéance'}>
+                      {DUE_SHORTCUTS.map(sc => (
+                        <button type="button" key={sc.key} className={`ie-chip${due === dueFrom(issued, sc.key) ? ' on' : ''}`} title={sc.hint} disabled={locked}
+                          aria-pressed={due === dueFrom(issued, sc.key)} onClick={() => setDue(dueFrom(issued, sc.key))}>{sc.label}</button>
+                      ))}
+                    </div>
+                  </div>
                   {!isQuote && <>
                     <div className="k">Émise le</div>
                     <div className="v ie-later">date, heure et opérateur à l’émission</div>
                   </>}
-                  <div className="k">Paiement</div>
-                  <div className="v">{orgSettings.paymentTerms || 'Net 14 jours'}</div>
+                  <label className="k" htmlFor="ie-pay-terms">Paiement</label>
+                  <div className="v"><input id="ie-pay-terms" className="ie-field ie-terms" maxLength={120} value={paymentTerms} disabled={locked}
+                    placeholder={documentTerms(null, orgSettings).payment} title="Vide : les conditions de Paramètres" onChange={e => setPaymentTerms(e.target.value)} /></div>
+                  <label className="k" htmlFor="ie-del-terms">Livraison</label>
+                  <div className="v"><input id="ie-del-terms" className="ie-field ie-terms" maxLength={120} value={deliveryTerms} disabled={locked}
+                    placeholder={documentTerms(null, orgSettings).delivery} title="Vide : les conditions de Paramètres" onChange={e => setDeliveryTerms(e.target.value)} /></div>
                 </div>
               </div>
             </div>
@@ -835,6 +874,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
             <table className="li-table ie-lines">
               <thead>
                 <tr>
+                  <th className="ie-grip-col"><span className="sr-only">Déplacer</span></th>
                   <th className="ie-code">Code</th>
                   <th>Description</th>
                   <th className="r">Qté</th>
@@ -851,7 +891,17 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                   const found = catalogueFor(l);
                   const st = lineStock[l.id];
                   return (
-                    <tr key={l.id} className={problem ? 'has-err' : undefined}>
+                    <tr key={l.id} className={[problem ? 'has-err' : '', dropId === l.id && dragId !== l.id ? 'ie-drop' : '', dragId === l.id ? 'ie-dragging' : ''].filter(Boolean).join(' ') || undefined}
+                      onKeyDown={e => onRowKey(l, i, e)}
+                      onDragOver={dragId ? e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dropId !== l.id) setDropId(l.id); } : undefined}
+                      onDrop={dragId ? e => { e.preventDefault(); dropOn(l.id); } : undefined}>
+                      <td className="ie-grip-col">
+                        {lines.length > 1 && !locked && (
+                          <span className="ie-grip" draggable aria-hidden="true" title="Glisser pour déplacer la ligne (ou Alt + ↑ / ↓)"
+                            onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', l.id); setDragId(l.id); }}
+                            onDragEnd={() => { setDragId(null); setDropId(null); }}>⠿</span>
+                        )}
+                      </td>
                       <td className="ie-code">
                         {canCatalogue(l)
                           ? <button type="button" className="ie-link ie-catalogue-add" onClick={() => void addToCatalogue(l)} disabled={locked || cataloguing !== null}
@@ -864,6 +914,13 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                           aria-expanded={found ? true : undefined} aria-controls={found ? `cat-${l.id}` : undefined}
                           onChange={e => { updateLine(l.id, 'desc', e.target.value); setCatHi(0); }}
                           onKeyDown={e => onDescKey(l, e)} />
+                        {l.detail !== undefined
+                          ? <input className="ie-field ie-grow ie-detail" placeholder="Détail, imprimé en petit sous la description" maxLength={300} value={l.detail} disabled={locked}
+                              aria-label={`Détail, ligne ${i + 1}`} onChange={e => setLines(prev => prev.map(x => x.id === l.id ? { ...x, detail: e.target.value } : x))}
+                              onBlur={e => { if (e.target.value.trim() === '') setLines(prev => prev.map(x => { if (x.id !== l.id) return x; const y = { ...x }; delete y.detail; return y; })); }} />
+                          : l.desc.trim() !== '' && !l.desc.startsWith('/') && !locked && (
+                            <button type="button" className="ie-link ie-detail-add" onClick={() => { setLines(prev => prev.map(x => x.id === l.id ? { ...x, detail: '' } : x)); requestAnimationFrame(() => sheetRef.current?.querySelector<HTMLInputElement>(`[aria-label="Détail, ligne ${i + 1}"]`)?.focus()); }}>+ détail</button>
+                          )}
                         {problem && <div className="ie-err" role="alert">{problem}</div>}
                         {!isQuote && isSerialTracked(productOf(l)) && (() => {
                           const p = productOf(l)!;
@@ -925,13 +982,16 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
                         </select>
                       </td>
                       <td className="r"><input className="ie-field num ie-price" type="number" min="0" step="any" value={l.price || ''} placeholder="0" disabled={locked}
-                        aria-label={`Prix unitaire HT, ligne ${i + 1}`} onChange={e => updateLine(l.id, 'price', e.target.value)} /></td>
+                        data-cell="price" aria-label={`Prix unitaire HT, ligne ${i + 1}`} onChange={e => updateLine(l.id, 'price', e.target.value)} /></td>
                       <td className="r ie-muted">{vatOn
                         ? <TaxGroupSelect value={lineGroup(l, vatOn)} onChange={g => setLineGroup(l.id, g)} disabled={locked} label={`Groupe de taxe, ligne ${i + 1}`} />
                         : '—'}</td>
                       <td className="r ie-amt">{fmt(l.qty * l.price)}</td>
                       <td>
-                        <button type="button" className="li-del" onClick={() => removeLine(l.id)} disabled={locked} aria-label={`Supprimer la ligne ${i + 1}`}>✕</button>
+                        <span className="ie-row-actions">
+                          <button type="button" className="li-del ie-dup" onClick={() => duplicate(l.id)} disabled={locked} title="Dupliquer la ligne (Ctrl + D)" aria-label={`Dupliquer la ligne ${i + 1}`}>⧉</button>
+                          <button type="button" className="li-del" onClick={() => removeLine(l.id)} disabled={locked} aria-label={`Supprimer la ligne ${i + 1}`}>✕</button>
+                        </span>
                       </td>
                     </tr>
                   );
@@ -941,6 +1001,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
             <div className="ie-line-actions">
               <button type="button" className="ie-link" onClick={() => addLine()} disabled={locked}>+ Ajouter une ligne</button>
               {products.length > 0 && <button type="button" className="ie-link" onClick={() => addLine('/')} disabled={locked}>Depuis le catalogue</button>}
+              <span className="ie-keys">Entrée sur le prix : ligne suivante · Ctrl + D : dupliquer · Alt + ↑ ↓ : déplacer</span>
             </div>
 
             <div className="pp-totals">

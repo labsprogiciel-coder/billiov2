@@ -6,9 +6,9 @@ vi.mock('@/lib/supabase', () => ({ supabase: { rpc } }));
 import { saveQuoteDraft } from '@/lib/api/quote-drafts';
 import { QuoteLockedError } from '@/lib/api/quotes';
 
-const fields = { client: 'TK', subject: ' Audit ', issued: '2026-11-15', valid: '2026-11-29', discountPct: 5, amount: 1000, notes: null };
+const fields = { client: 'TK', subject: ' Audit ', issued: '2026-11-15', valid: '2026-11-29', discountPct: 5, amount: 1000, notes: null, paymentTerms: ' 50 % à la commande ', deliveryTerms: ' ' };
 const lines = [
-  { id: 'l', desc: 'Audit', unit: 'jour', qty: 1, price: 1000, productId: 'P1', taxGroup: 'B' as const },
+  { id: 'l', desc: 'Audit', detail: ' Sur site ', unit: 'jour', qty: 1, price: 1000, productId: 'P1', taxGroup: 'B' as const },
   // Untouched blank row: not saved
   { id: 'e', desc: '', unit: 'unité', qty: 1, price: 0 },
 ];
@@ -23,8 +23,8 @@ describe('saveQuoteDraft', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('save_quote_draft', {
       p_org_id: 'org', p_id: 'QUO-1', p_create: false,
-      p_fields: { subject: 'Audit', client_code: 'TK', issued_at: '2026-11-15', valid_until: '2026-11-29', amount: 1000, discount_pct: 5, notes: null },
-      p_lines: [{ description: 'Audit', unit: 'jour', qty: 1, price: 1000, product_id: 'P1', tax_group: 'B', serials: null }],
+      p_fields: { subject: 'Audit', client_code: 'TK', issued_at: '2026-11-15', valid_until: '2026-11-29', amount: 1000, discount_pct: 5, notes: null, payment_terms: '50 % à la commande', delivery_terms: null },
+      p_lines: [{ description: 'Audit', detail: 'Sur site', unit: 'jour', qty: 1, price: 1000, product_id: 'P1', tax_group: 'B', serials: null }],
     });
     expect(q).toMatchObject({ id: 'QUO-1', status: 'sent', subject: 'Audit', amount: 1000, ownerName: 'Awa' });
   });

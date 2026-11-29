@@ -23,6 +23,9 @@ export interface QuoteFields {
   amount: number;
   /** Notes and conditions, already cleaned; null for none */
   notes: RichDoc | null;
+  /** This quote's own terms (PRO-186); empty: those of Paramètres */
+  paymentTerms?: string;
+  deliveryTerms?: string;
 }
 
 /**
@@ -35,7 +38,8 @@ export async function saveQuoteDraft(orgId: string, opts: { id?: string; status?
   const subject = fields.subject.trim() || 'Devis sans titre';
   const lines = filledLines(opts.lines);
   const daysLeft = (new Date(fields.valid).getTime() - Date.now()) / 86_400_000;
-  const base = { subject, client: fields.client, issued: fields.issued, valid: fields.valid, amount: fields.amount, discountPct: fields.discountPct, notes: fields.notes ?? undefined };
+  const base = { subject, client: fields.client, issued: fields.issued, valid: fields.valid, amount: fields.amount, discountPct: fields.discountPct, notes: fields.notes ?? undefined,
+    paymentTerms: fields.paymentTerms?.trim() || undefined, deliveryTerms: fields.deliveryTerms?.trim() || undefined };
   const id = opts.id ?? await nextQuoteId(orgId);
   if (MOCK) {
     // Demo mode has no database
@@ -46,7 +50,7 @@ export async function saveQuoteDraft(orgId: string, opts: { id?: string; status?
     p_org_id: orgId,
     p_id: id,
     p_create: !opts.id,
-    p_fields: { subject, client_code: fields.client, issued_at: fields.issued, valid_until: fields.valid, amount: fields.amount, discount_pct: fields.discountPct, notes: fields.notes },
+    p_fields: { subject, client_code: fields.client, issued_at: fields.issued, valid_until: fields.valid, amount: fields.amount, discount_pct: fields.discountPct, notes: fields.notes, payment_terms: base.paymentTerms ?? null, delivery_terms: base.deliveryTerms ?? null },
     p_lines: lines.map(lineRow),
   });
   if (error) {

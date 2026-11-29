@@ -2538,3 +2538,20 @@ html[data-ui="v2"] .page-section { display: none; }
 .stk-unit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .stk-unit-sn { font-size: 16px; margin-right: 6px; }
 .stk-unit-sale { margin-bottom: 14px; padding: 10px 12px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); }
+/* Invoice editor (PRO-186): due date shortcuts, terms, drag handle, detail line */
+.ie-due-shortcuts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 5px; }
+.ie-chip { font: inherit; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-secondary); cursor: pointer; }
+.ie-chip:hover { color: var(--color-text-primary); }
+.ie-chip.on { border-color: var(--brand); background: var(--brand-tint); color: var(--brand); }
+.ie-terms { width: 100%; max-width: 220px; text-align: right; }
+.ie-grip-col { width: 16px; padding-left: 0 !important; padding-right: 0 !important; }
+.ie-grip { cursor: grab; color: var(--color-text-tertiary); font-size: 14px; line-height: 1; user-select: none; opacity: 0; display: inline-block; padding: 4px 1px; }
+.ie-lines tr:hover .ie-grip, .ie-lines tr:focus-within .ie-grip { opacity: 1; }
+.ie-lines tr.ie-dragging { opacity: .45; }
+.ie-lines tr.ie-drop > td { box-shadow: inset 0 2px 0 var(--brand); }
+.ie-detail { display: block; margin-top: 4px; font-size: 11.5px; color: var(--color-text-secondary); }
+.ie-detail-add { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; opacity: 0; }
+.ie-lines tr:hover .ie-detail-add, .ie-lines tr:focus-within .ie-detail-add, .ie-detail-add:focus { opacity: 1; }
+.ie-row-actions { display: inline-flex; gap: 2px; }
+.ie-keys { margin-left: auto; font-size: 11px; color: var(--color-text-tertiary); }
+.li-detail { margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--color-text-secondary); }
