@@ -58,6 +58,29 @@ describe('accent colours', () => {
   });
 });
 
+describe('default template (« Papier à en-tête »)', () => {
+  it('is the letterhead, first in the gallery, and what a missing or broken template falls back to', () => {
+    expect(DEFAULT_CONFIG.layout).toBe('letterhead');
+    expect(PRESETS[0].key).toBe('letterhead');
+    expect(PRESETS[0].config).toEqual(DEFAULT_CONFIG);
+    expect(normalizeConfig(undefined).layout).toBe('letterhead');
+  });
+
+  it('leaves the earlier presets and saved templates as they were', () => {
+    const classic = PRESETS.find(p => p.key === 'classic-blue')!.config;
+    expect(classic).toMatchObject({ layout: 'classic', color: '#185FA5', fontFamily: FONT_FAMILIES.jakarta, tableStyle: 'tinted', totalStyle: 'filled', showSignature: false, clientBox: false });
+    // Saved before the option existed: no frame around the client, everything else kept
+    const saved = { layout: 'band', color: '#1A7A47', fontFamily: FONT_FAMILIES.grotesk, density: 'cozy', tableStyle: 'band-h', totalStyle: 'ruled', showSignature: true };
+    expect(normalizeConfig(saved)).toMatchObject({ ...saved, clientBox: false });
+  });
+
+  it('has a colour variant with the client in a frame', () => {
+    const colour = PRESETS.find(p => p.key === 'letterhead-color')!.config;
+    expect(colour).toMatchObject({ layout: 'letterhead', clientBox: true, tableStyle: 'band-h' });
+    expect(normalizeConfig(colour)).toEqual(colour);
+  });
+});
+
 describe('QR code', () => {
   it('encodes text as a square matrix with finder patterns', () => {
     const m = qrMatrix('https://example.invalid/verify?c=TX-1');
@@ -144,7 +167,7 @@ describe('invoice PDF', () => {
 
   // Bands change the drawing (a filled header and footer), on every page
   it('draws the bands only when they are on', async () => {
-    const classic = PRESETS[0].config;
+    const classic = PRESETS.find(p => p.key === 'classic-blue')!.config;
     const on = await renderToBuffer(createElement(InvoicePDFDocument, { ...props, template: classic }) as Parameters<typeof renderToBuffer>[0]);
     const off = await renderToBuffer(createElement(InvoicePDFDocument, { ...props, template: { ...classic, bands: false } }) as Parameters<typeof renderToBuffer>[0]);
     expect(on.subarray(0, 5).toString()).toBe('%PDF-');

@@ -35,6 +35,7 @@ const FONTS: { label: string; desc: string; family: string; sample: string }[] =
 ];
 
 const LAYOUTS: { key: PaperLayout; label: string }[] = [
+  { key: 'letterhead', label: 'Papier à en-tête' },
   { key: 'classic', label: 'Classique' },
   { key: 'band',    label: 'Bandeau' },
   { key: 'minimal', label: 'Minimal' },
@@ -93,6 +94,17 @@ function galleryTemplates(saved: SavedTemplate[]): Template[] {
 // Layout mini-diagrams (SVG-like using absolute divs)
 // ---------------------------------------------------------------------------
 const LAYOUT_DIAGRAMS: Record<PaperLayout, React.ReactNode> = {
+  letterhead: (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <div className="lm acc" style={{ top: 4, left: 4, width: 8, height: 8, borderRadius: 1 }} />
+      <div className="lm" style={{ top: 6, left: '30%', width: '45%', height: 3 }} />
+      <div className="lm acc" style={{ top: 15, left: 4, right: 4, height: 1.5 }} />
+      <div className="lm" style={{ top: 21, left: 4, right: 4, height: 2 }} />
+      <div className="lm" style={{ top: 25, left: 4, right: 4, height: 2 }} />
+      <div className="lm" style={{ top: 29, left: 4, right: 4, height: 2 }} />
+      <div className="lm acc" style={{ top: 37, left: 4, right: 4, height: 1.5 }} />
+    </div>
+  ),
   classic: (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <div className="lm acc" style={{ top: 4, left: 4, right: 4, height: 8, borderRadius: 2 }} />
@@ -318,6 +330,20 @@ function EditorControls({ cfg, onChange, locked = false }: { cfg: PaperConfig; o
           </div>
         ))}
       </div>}
+
+      {/* « Papier à en-tête »: where the client goes */}
+      {cfg.layout === 'letterhead' && (
+        <div className="ed-group">
+          <div className="ed-group-title"><Icon name="layout-grid" size={14} ariaHidden />Client</div>
+          <div className="tog-row">
+            <div className="row-label">
+              Client encadré
+              <small>Dans un cadre à droite, au lieu de « DOIT : » sous le titre</small>
+            </div>
+            <button className={`tp-toggle${cfg.clientBox ? ' on' : ''}`} onClick={() => set('clientBox', !cfg.clientBox)} aria-pressed={cfg.clientBox} aria-label="Client encadré" />
+          </div>
+        </div>
+      )}
 
       {/* Header and footer bands (Classique, Minimal) */}
       {BANDED_LAYOUTS.includes(cfg.layout) && (

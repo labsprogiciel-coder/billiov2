@@ -157,6 +157,10 @@ const PAD = 42;
 const PAGE_TOP = 50;
 const PAGE_BOTTOM = 68;
 const HEADER_TOP = 28;
+// « Papier à en-tête »: the foot of the page holds the seller's legal details, on several lines
+const LETTER_BOTTOM = 104;
+const LETTER_FOOT = 24;
+const INK = '#1a1a1a';
 const FOOTER_BOTTOM = 30;
 const SIDEBAR_W = 150;
 const RECEIPT_W = 300;
@@ -180,6 +184,7 @@ function makeStyles(t: PaperConfig) {
   const sp = (n: number) => Math.round(n * k * 10) / 10;
   const isSidebar = t.layout === 'sidebar';
   const isReceipt = t.layout === 'receipt';
+  const isLetter = t.layout === 'letterhead';
   const left  = isSidebar ? SIDEBAR_W + 28 : isReceipt ? (A4_W - RECEIPT_W) / 2 : PAD;
   const right = isReceipt ? (A4_W - RECEIPT_W) / 2 : PAD;
   const bold = { fontWeight: 700 as const };
@@ -204,7 +209,7 @@ function makeStyles(t: PaperConfig) {
     s: StyleSheet.create({
       page: {
         fontFamily: font, fontSize: 9, color: '#1a1a1a', backgroundColor: '#ffffff',
-        paddingLeft: left, paddingRight: right, paddingTop: PAGE_TOP, paddingBottom: PAGE_BOTTOM,
+        paddingLeft: left, paddingRight: right, paddingTop: PAGE_TOP, paddingBottom: isLetter ? LETTER_BOTTOM : PAGE_BOTTOM,
       },
       // Header (classic)
       header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: sp(20) },
@@ -321,6 +326,51 @@ function makeStyles(t: PaperConfig) {
         paddingTop: 10, paddingBottom: FOOTER_BOTTOM, paddingLeft: left, paddingRight: right,
         backgroundColor: band ?? '#ffffff', borderTopWidth: 1, borderTopColor: '#E2E5EA',
       },
+      // « Papier à en-tête »
+      lhHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+      lhLogo: { width: 44, height: 44, borderWidth: 1.2, borderColor: acc, alignItems: 'center', justifyContent: 'center' },
+      lhLogoText: { fontSize: 15, ...bold, color: acc },
+      lhIdent: { flex: 1, alignItems: 'center' },
+      lhName: { fontSize: 17, ...bold, color: acc, textTransform: 'uppercase', textAlign: 'center', letterSpacing: 0.3 },
+      lhMeta: { fontSize: 8.5, textAlign: 'center', lineHeight: 1.4 },
+      lhRule: { borderBottomWidth: 2, borderBottomColor: acc, marginTop: 8 },
+      lhRuleThin: { borderBottomWidth: 0.7, borderBottomColor: acc, marginTop: 1.5, marginBottom: sp(14) },
+      lhTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, marginBottom: sp(12) },
+      lhTitle: { fontSize: 11.5, ...bold, textDecoration: 'underline' },
+      lhText: { fontSize: 9, lineHeight: 1.45 },
+      lhSmall: { fontSize: 7.5, color: '#444444', lineHeight: 1.4 },
+      lhLabel: { ...bold, textDecoration: 'underline' },
+      lhBox: { borderWidth: 0.8, borderColor: INK, paddingVertical: 6, paddingHorizontal: 8, marginTop: 8 },
+      lhBoxLabel: { fontSize: 7, ...bold, color: '#555555', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 2 },
+      lhGrid: { borderTopWidth: 0.8, borderLeftWidth: 0.8, borderColor: INK, marginTop: sp(4) },
+      lhRow: { flexDirection: 'row', borderBottomWidth: 0.8, borderBottomColor: INK },
+      lhHeadRow: {
+        flexDirection: 'row', borderBottomWidth: 0.8, borderBottomColor: INK,
+        ...(t.tableStyle === 'band-h' ? { backgroundColor: acc } : t.tableStyle === 'tinted' ? { backgroundColor: tint } : {}),
+      },
+      lhTh: { fontSize: 8.5, ...bold, textAlign: 'center', color: t.tableStyle === 'band-h' ? '#ffffff' : t.tableStyle === 'tinted' ? dark : INK },
+      lhCell: { paddingVertical: sp(5), paddingHorizontal: 6, borderRightWidth: 0.8, borderRightColor: INK, fontSize: 8.5 },
+      lhDesc: { flex: 1 },
+      lhUnit: { width: 50, textAlign: 'center' },
+      lhQty: { width: 42, textAlign: 'center' },
+      lhPrice: { width: 74, textAlign: 'right' },
+      lhAmount: { width: 82, textAlign: 'right' },
+      lhTotLabel: { flex: 1, textAlign: t.tableStyle === 'plain' ? 'center' : 'right' },
+      lhGrandRow: {
+        flexDirection: 'row', borderBottomWidth: 0.8, borderBottomColor: INK,
+        ...(t.totalStyle === 'filled' ? { backgroundColor: tint } : {}),
+      },
+      lhWords: { fontSize: 9, lineHeight: 1.45, marginTop: sp(10), marginBottom: 2 },
+      lhBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 20, marginTop: sp(16) },
+      lhSign: { width: 170, alignItems: 'center' },
+      lhSignSpace: { height: 46 },
+      lhNotes: { marginTop: sp(12) },
+      lhFoot: {
+        position: 'absolute', bottom: LETTER_FOOT, left, right, alignItems: 'center',
+        borderTopWidth: 1.2, borderTopColor: acc, paddingTop: 5,
+      },
+      lhFootText: { fontSize: 7, textAlign: 'center', lineHeight: 1.45 },
+      lhFootPage: { fontSize: 6.5, color: '#666666', textAlign: 'center', marginTop: 2 },
       footerSide:   { fontSize: 7, color: '#767676' },
       footerCenter: { fontSize: 7, color: '#767676', flex: 1, textAlign: 'center' },
     }),
@@ -611,9 +661,169 @@ export function InvoicePDFDocument({
     </View>
   ) : null;
 
+  // ── « Papier à en-tête »: the same content, laid out as merchants here print their invoices ──
+  const isLetter = t.layout === 'letterhead';
+  const grandLabel = creditNote ? 'Total de l’avoir' : netAPayer !== null && !isPaid ? 'Net à payer' : isPaid ? 'Reste dû' : showVat ? 'Montant total TTC' : 'Montant total';
+  const bank = paymentMethods.find(m => /virement|banc|bank|compte|iban/i.test(m.label));
+  const lhInitials = (() => { const w = bizName.trim().split(/\s+/); return ((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase() || '—'; })();
+  const lhClient = (
+    <>
+      <Text style={[s.lhText, { fontWeight: 700 }]}>{client.name.toUpperCase()}</Text>
+      <Text style={s.lhText}>{clientTypeDef(clientTypeOf(client)).mention}{client.city ? ` · ${client.city}` : ''}</Text>
+      {[client.contact && `Contact : ${client.contact}`, client.phone && `Tél : ${client.phone}`, client.email].filter(Boolean).length > 0
+        ? <Text style={s.lhText}>{[client.contact && `Contact : ${client.contact}`, client.phone && `Tél : ${client.phone}`, client.email].filter(Boolean).join(' · ')}</Text> : null}
+      {clientCompliance ? <Text style={s.lhText}>{clientCompliance}</Text> : null}
+    </>
+  );
+  const lhTotRow = (label: string, value: string, key: string) => (
+    <View key={key} style={s.lhRow} wrap={false}>
+      <Text style={[s.lhCell, s.lhTotLabel]}>{label}</Text>
+      <Text style={[s.lhCell, s.lhAmount]}>{value}</Text>
+    </View>
+  );
+  const letter = !isLetter ? null : {
+    top: (
+      <>
+        <View style={s.lhHead}>
+          <View style={s.lhLogo}><Text style={s.lhLogoText}>{lhInitials}</Text></View>
+          <View style={s.lhIdent}>
+            <Text style={s.lhName}>{bizName}</Text>
+            {bizAddr ? <Text style={s.lhMeta}>{bizAddr}</Text> : null}
+            {bizContact ? <Text style={s.lhMeta}>{bizContact}</Text> : null}
+          </View>
+        </View>
+        <View style={s.lhRule} />
+        <View style={s.lhRuleThin} />
+        <View style={s.lhTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.lhTitle}>{title.toUpperCase()} N° {invoiceRef(invoice)}</Text>
+            {creditNote ? (
+              <View style={{ marginTop: 4 }}>
+                <Text style={s.lhText}>Nature : {creditNote.nature}</Text>
+                <Text style={s.lhText}>Facture d’origine : {creditNote.originalRef === 'RRR' ? 'RRR' : `${creditNote.originalRef} du ${pdfFmtDate(creditNote.originalIssued)}`}</Text>
+              </View>
+            ) : null}
+            {!t.clientBox && (
+              <View style={{ flexDirection: 'row', gap: 4, marginTop: 8 }}>
+                <Text style={s.lhText}><Text style={s.lhLabel}>{clientLabel === 'Facturé à' ? 'DOIT' : clientLabel.toUpperCase()}</Text> :</Text>
+                <View style={{ flex: 1 }}>{lhClient}</View>
+              </View>
+            )}
+          </View>
+          <View style={{ width: t.clientBox ? 230 : 190 }}>
+            <Text style={[s.lhText, { textAlign: 'right' }]}>{biz.city ? `${biz.city}, le ` : 'Le '}{pdfFmtDate(invoice.issued)}</Text>
+            {/* DGI mentions w and y: when the invoice was issued, and by whom */}
+            {invoice.firstIssuedAt
+              ? <Text style={[s.lhSmall, { textAlign: 'right' }]}>{creditNote ? 'Émis' : 'Émise'} le {pdfFmtDateTime(invoice.firstIssuedAt)}{invoice.issuedByName ? ` par ${invoice.issuedByName}` : ''}</Text>
+              : null}
+            {t.clientBox && (
+              <View style={s.lhBox}>
+                <Text style={s.lhBoxLabel}>{clientLabel === 'Facturé à' ? 'Client' : clientLabel}</Text>
+                {lhClient}
+              </View>
+            )}
+          </View>
+        </View>
+      </>
+    ),
+    subject: subjectText
+      ? <Text style={[s.lhText, { marginBottom: 5 }]}><Text style={s.lhLabel}>{creditNote ? 'Motif' : 'Objet'}</Text> : {subjectText}</Text>
+      : null,
+    table: (
+      <View style={s.lhGrid}>
+        <View style={s.lhHeadRow} fixed>
+          <Text style={[s.lhCell, s.lhDesc, s.lhTh]}>Désignation</Text>
+          <Text style={[s.lhCell, s.lhUnit, s.lhTh]}>Unité</Text>
+          <Text style={[s.lhCell, s.lhQty, s.lhTh]}>Qté</Text>
+          <Text style={[s.lhCell, s.lhPrice, s.lhTh]}>Prix unitaire</Text>
+          <Text style={[s.lhCell, s.lhAmount, s.lhTh]}>Prix total</Text>
+        </View>
+        {lines.length === 0 ? (
+          <View style={s.lhRow}><Text style={[s.lhCell, s.lhDesc, { color: '#767676' }]}>Aucune ligne</Text></View>
+        ) : lines.map(li => (
+          <View key={li.id} style={s.lhRow} wrap={false}>
+            <Text style={[s.lhCell, s.lhDesc]}>{li.desc}{groupOf(li)}{li.detail ? <Text style={s.tdDetail}>{`\n${li.detail}`}</Text> : null}{unitsOf(li)}</Text>
+            <Text style={[s.lhCell, s.lhUnit]}>{li.unit ?? 'unité'}</Text>
+            <Text style={[s.lhCell, s.lhQty]}>{li.qty}</Text>
+            <Text style={[s.lhCell, s.lhPrice]}>{pdfFmt(li.price)}</Text>
+            <Text style={[s.lhCell, s.lhAmount]}>{pdfFmt(li.qty * li.price)}</Text>
+          </View>
+        ))}
+        {/* The totals are rows of the table, as on a hand-made invoice */}
+        {lhTotRow(showVat ? 'Total HTVA' : 'Total', pdfFmt(subtotal), 'sub')}
+        {discountPct > 0 && lhTotRow(`Remise (${discountPct} %)`, `− ${pdfFmt(discountAmt)}`, 'disc')}
+        {showVat && vatRows(groups).map(r => lhTotRow(r.label, pdfFmt(r.amount), r.key))}
+        {svcWithholding !== null && !isPaid && showVat && lhTotRow('Total TTC', pdfFmt(total), 'ttc')}
+        {svcWithholding !== null && !isPaid && lhTotRow(`Retenue à la source (${RATE_LABEL[client.withholdingScenario!]}) — Art.207/212`, `− ${pdfFmt(svcWithholding)}`, 'wh')}
+        {isPaid && lhTotRow(showVat ? 'Total TTC' : 'Total', pdfFmt(total), 'ttc')}
+        {isPaid && lhTotRow('Montant payé', `− ${pdfFmt(total)}`, 'paid')}
+        <View style={s.lhGrandRow} wrap={false}>
+          <Text style={[s.lhCell, s.lhTotLabel, { fontWeight: 700, textTransform: 'uppercase' }]}>{grandLabel}</Text>
+          <Text style={[s.lhCell, s.lhAmount, { fontWeight: 700 }]}>{pdfFmt(amountDue)}</Text>
+        </View>
+      </View>
+    ),
+    // DGI mention t (the total in words) and s (the cash receipt stamp)
+    words: (
+      <View wrap={false}>
+        <Text style={s.lhWords}>{invoiceTotalMention(total, kind)}</Text>
+        {stamp && <Text style={s.lhSmall}>{stamp}</Text>}
+      </View>
+    ),
+    bottom: (
+      <View style={s.lhBottom} wrap={false}>
+        <View style={{ flex: 1 }}>
+          {creditNote ? (
+            <Text style={s.lhText}>Le montant de cet avoir est déduit du reste dû sur la facture {creditNote.creditedRef ?? creditNote.originalRef}.</Text>
+          ) : (
+            <>
+              <Text style={s.lhText}><Text style={{ fontWeight: 700 }}>Paiement</Text> : {paymentTerms}{kind === 'facture' ? `, échéance le ${pdfFmtDate(invoice.due)}` : ''}</Text>
+              {kind === 'devis' ? <Text style={s.lhText}><Text style={{ fontWeight: 700 }}>Validité</Text> : jusqu’au {pdfFmtDate(invoice.due)}</Text> : null}
+              <Text style={s.lhText}><Text style={{ fontWeight: 700 }}>Livraison</Text> : {deliveryTerms}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
+                <View style={{ flex: 1 }}>
+                  {paymentMethods.length > 0
+                    ? paymentMethods.map(m => <Text key={m.label} style={s.lhText}>{m.label} : {m.value}</Text>)
+                    : <Text style={s.lhText}>Contactez-nous pour les modalités de paiement.</Text>}
+                </View>
+                {payQr}
+              </View>
+            </>
+          )}
+        </View>
+        {t.showSignature && (
+          <View style={s.lhSign}>
+            <Text style={[s.lhText, { textDecoration: 'underline' }]}>Le Responsable</Text>
+            <View style={s.lhSignSpace} />
+            {invoice.issuedByName ? <Text style={[s.lhText, { fontWeight: 700 }]}>{invoice.issuedByName}</Text> : null}
+          </View>
+        )}
+      </View>
+    ),
+    notes: notes ? (
+      <View style={s.lhNotes}>
+        <Text style={[s.lhText, s.lhLabel]}>Notes et conditions</Text>
+        <PdfRichText doc={notes} style={s.lhText} />
+      </View>
+    ) : null,
+    // The seller's legal details, at the foot of every page
+    foot: (
+      <View fixed style={s.lhFoot}>
+        <Text style={[s.lhFootText, { fontWeight: 700 }]}>{bizName}</Text>
+        {[bizAddr, bizContact].filter(Boolean).length > 0 ? <Text style={s.lhFootText}>{[bizAddr, bizContact].filter(Boolean).join(' · ')}</Text> : null}
+        {bizCompliance || bank ? <Text style={s.lhFootText}>{[bizCompliance, bank && `${bank.label} : ${bank.value}`].filter(Boolean).join(' · ')}</Text> : null}
+        <Text style={s.lhFootPage} render={({ pageNumber, totalPages }) =>
+          `${t.footer.trim() ? `${t.footer.trim()} · ` : ''}Page ${pageNumber} / ${totalPages}`} />
+      </View>
+    ),
+  };
+
   // ── Layout-specific top of the first page ──
   let top: ReactNode;
   switch (t.layout) {
+    case 'letterhead':
+      top = letter!.top;
+      break;
     case 'band':
       top = (
         <>
@@ -740,13 +950,22 @@ export function InvoicePDFDocument({
             <Text style={{ fontSize: 8, color: '#B42318' }}>{duplicateMention(invoiceRef(invoice), pdfFmtDate(invoice.issued))}</Text>
           </View>
         )}
-        {subject}
-        {table}
-        {totals}
-        {totalInWords}
-        {certified}
-        {payment}
-        {signature}
+        {letter ? <>
+          {letter.subject}
+          {letter.table}
+          {letter.words}
+          {certified}
+          {letter.bottom}
+          {letter.notes}
+        </> : <>
+          {subject}
+          {table}
+          {totals}
+          {totalInWords}
+          {certified}
+          {payment}
+          {signature}
+        </>}
 
         {/* ── Fixed header — repeats on pages 2+ ── */}
         <View fixed style={s.fixedHeader} render={({ pageNumber }) =>
@@ -759,13 +978,13 @@ export function InvoicePDFDocument({
         } />
 
         {/* ── Fixed footer — repeats on every page ── */}
-        <View fixed style={band ? s.footBand : s.footer}>
+        {letter ? letter.foot : <View fixed style={band ? s.footBand : s.footer}>
           <Text style={s.footerSide}>{bizName}</Text>
           <Text style={s.footerCenter}>{t.footer.trim() || 'Facture générée via Billio'}</Text>
           <Text style={s.footerSide} render={({ pageNumber, totalPages }) =>
             `Page ${pageNumber} / ${totalPages}`
           } />
-        </View>
+        </View>}
       </Page>
     </Document>
   );
