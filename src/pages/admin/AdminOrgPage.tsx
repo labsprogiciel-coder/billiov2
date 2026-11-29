@@ -105,14 +105,15 @@ export default function AdminOrgPage() {
               {payments.length === 0 ? <p className="adm-empty">Aucun paiement saisi.</p> : (
                 <div className="adm-scroll">
                   <table className="adm-table">
-                    <thead><tr><th scope="col">Reçu le</th><th scope="col">Moyen</th><th scope="col" className="num">Montant (F CFA)</th><th scope="col">Période payée</th></tr></thead>
+                    <thead><tr><th scope="col">Reçu le</th><th scope="col">Plan</th><th scope="col">Moyen</th><th scope="col" className="num">Montant (F CFA)</th><th scope="col">Période payée</th></tr></thead>
                     <tbody>
                       {payments.map(p => (
                         <tr key={p.id}>
                           <td>{fmtDay(p.receivedOn)}</td>
+                          <td>{PLAN_LABELS[p.plan] ?? p.plan}</td>
                           <td>{METHOD_LABEL[p.method] ?? p.method}{(p.bank || p.reference) && <span className="dt-sub">{[p.bank, p.reference].filter(Boolean).join(' · ')}</span>}{p.note && <span className="dt-sub">{p.note}</span>}</td>
                           <td className="num">{p.amount.toLocaleString('fr-FR')}</td>
-                          <td>{PLAN_LABELS[p.plan] ?? p.plan}, du {fmtDay(p.periodFrom)} au {fmtDay(p.periodTo)}</td>
+                          <td>du {fmtDay(p.periodFrom)} au {fmtDay(p.periodTo)}</td>
                         </tr>
                       ))}
                     </tbody>
