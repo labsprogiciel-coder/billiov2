@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOrgBranding } from '@/lib/use-branding';
 import posthog from 'posthog-js';
 import Icon from '@/components/Icon';
 import InvoicePaper from '@/components/InvoicePaper';
@@ -404,6 +405,8 @@ type View = 'gallery' | { kind: 'editor'; id: string };
 
 export default function TemplatesPage() {
   const { orgSettings, orgId, loading, showToast, setInvoiceTemplate } = useApp();
+  // The organisation's logo in the preview (PRO-252)
+  const { logo } = useOrgBranding();
   const { managesOrg } = usePermissions();
   const [saved, setSaved] = useState<SavedTemplate[] | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -600,7 +603,7 @@ export default function TemplatesPage() {
           </div>
           <div className="ed-stage">
             <div className="ed-paper-shadow" style={{ transformOrigin: 'top center', transform: `scale(${zoom / 100})`, transition: 'transform .15s', display: 'inline-block' }}>
-              <InvoicePaper config={edConfig} biz={orgSettings} paymentMethods={payLines} paymentTerms={orgSettings.paymentTerms} />
+              <InvoicePaper config={edConfig} biz={orgSettings} paymentMethods={payLines} paymentTerms={orgSettings.paymentTerms} logo={logo || undefined} />
             </div>
           </div>
         </section>

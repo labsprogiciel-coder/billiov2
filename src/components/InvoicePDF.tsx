@@ -5,7 +5,7 @@ import { taxSummary, vatRows } from '@/lib/tax-groups';
 import { cashStampMention, invoiceTotalMention } from '@/lib/amount-in-words';
 import { cadastralRequired, formatCadastralRef } from '@/lib/cadastral';
 import type { ReactNode } from 'react';
-import { Document, Page, View, Text, Link, StyleSheet, Svg, Rect } from '@react-pdf/renderer';
+import { Document, Page, View, Text, Link, StyleSheet, Svg, Rect, Image } from '@react-pdf/renderer';
 import { cleanRichText, type RichBlock, type RichDoc, type RichInline, type RichMark, type TextAlign } from '@/lib/rich-text';
 import { calculateServiceWithholding, SERVICE_WITHHOLDING_RATE_LABEL } from '@/lib/tax-bf';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
@@ -147,6 +147,13 @@ export interface InvoicePDFProps {
    * with the original's number and date. The original is the first PDF of the issued invoice.
    */
   duplicate?: boolean;
+  /** The organisation's logo, as a data: URL (PNG or JPG); its initials when omitted (PRO-252). */
+  logo?: string;
+  /**
+   * The company stamp, as a data: URL: printed by the signature, on issued invoices and credit
+   * notes that asked for it, never on quotes or drafts. The caller decides (PRO-252).
+   */
+  stamp?: string;
 }
 
 // Page frame in points (1 mm ≈ 2.83 pt). 15 mm sides; content starts 18 mm down
@@ -336,6 +343,7 @@ function makeStyles(t: PaperConfig) {
       lhRule: { borderBottomWidth: 2, borderBottomColor: acc, marginTop: 8 },
       lhRuleThin: { borderBottomWidth: 0.7, borderBottomColor: acc, marginTop: 1.5, marginBottom: sp(14) },
       lhTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, marginBottom: sp(12) },
+      lhStack: { marginBottom: sp(12) },
       lhTitle: { fontSize: 11.5, ...bold, textDecoration: 'underline' },
       lhText: { fontSize: 9, lineHeight: 1.45 },
       lhSmall: { fontSize: 7.5, color: '#444444', lineHeight: 1.4 },
@@ -364,6 +372,10 @@ function makeStyles(t: PaperConfig) {
       lhBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 20, marginTop: sp(16) },
       lhSign: { width: 170, alignItems: 'center' },
       lhSignSpace: { height: 46 },
+      lhStamp: { width: 92, height: 92, objectFit: 'contain', marginVertical: -8 },
+      logoImg: { maxWidth: 150, maxHeight: 48, objectFit: 'contain', marginBottom: 6 },
+      lhLogoImg: { width: 64, height: 64, objectFit: 'contain' },
+      stampImg: { width: 96, height: 96, objectFit: 'contain', marginBottom: -6 },
       lhNotes: { marginTop: sp(12) },
       lhFoot: {
         position: 'absolute', bottom: LETTER_FOOT, left, right, alignItems: 'center',
@@ -399,7 +411,7 @@ const pdfFmtDateTime = (iso: string): string => {
 
 export function InvoicePDFDocument({
   invoice, lines, client, biz, template, title = 'Facture', documentKind, clientLabel = 'Facturé à',
-  paymentTerms = 'Net 14 jours', deliveryTerms = 'À convenir', paymentMethods = [], certification, creditNote, paymentUrl, duplicate = false,
+  paymentTerms = 'Net 14 jours', deliveryTerms = 'À convenir', paymentMethods = [], certification, creditNote, paymentUrl, duplicate = false, logo, stamp: companyStamp,
 }: InvoicePDFProps) {
   registerPdfFonts();
   const t = normalizeConfig(template ?? DEFAULT_CONFIG);
@@ -447,8 +459,10 @@ export function InvoicePDFDocument({
   ].filter(Boolean).join(' · ');
 
   // ── Shared blocks: every layout prints all of them ──
+  const logoImg = logo ? <Image src={logo} style={s.logoImg} /> : null;
   const sellerBlock = (
     <>
+      {logoImg}
       <Text style={s.bizName}>{bizName}</Text>
       {bizAddr       ? <Text style={s.bizMeta}>{bizAddr}</Text> : null}
       {bizContact    ? <Text style={s.bizMeta}>{bizContact}</Text> : null}
@@ -654,8 +668,9 @@ export function InvoicePDFDocument({
     </View>
   ) : null;
 
-  const signature = t.showSignature ? (
+  const signature = t.showSignature || companyStamp ? (
     <View style={s.sign} wrap={false}>
+      {companyStamp ? <Image src={companyStamp} style={s.stampImg} /> : null}
       <View style={s.signLine} />
       <Text style={s.signLabel}>Signature autorisée</Text>
     </View>
@@ -681,11 +696,33 @@ export function InvoicePDFDocument({
       <Text style={[s.lhCell, s.lhAmount]}>{value}</Text>
     </View>
   );
+  const lhTitleBlock = (
+    <>
+      <Text style={s.lhTitle}>{title.toUpperCase()} N° {invoiceRef(invoice)}</Text>
+      {creditNote ? (
+        <View style={{ marginTop: 4 }}>
+          <Text style={s.lhText}>Nature : {creditNote.nature}</Text>
+          <Text style={s.lhText}>Facture d’origine : {creditNote.originalRef === 'RRR' ? 'RRR' : `${creditNote.originalRef} du ${pdfFmtDate(creditNote.originalIssued)}`}</Text>
+        </View>
+      ) : null}
+    </>
+  );
+  const lhDateBlock = (
+    <>
+      <Text style={[s.lhText, { textAlign: 'right' }]}>{biz.city ? `${biz.city}, le ` : 'Le '}{pdfFmtDate(invoice.issued)}</Text>
+      {/* DGI mentions w and y: when the invoice was issued, and by whom */}
+      {invoice.firstIssuedAt
+        ? <Text style={[s.lhSmall, { textAlign: 'right' }]}>{creditNote ? 'Émis' : 'Émise'} le {pdfFmtDateTime(invoice.firstIssuedAt)}{invoice.issuedByName ? ` par ${invoice.issuedByName}` : ''}</Text>
+        : null}
+    </>
+  );
   const letter = !isLetter ? null : {
     top: (
       <>
         <View style={s.lhHead}>
-          <View style={s.lhLogo}><Text style={s.lhLogoText}>{lhInitials}</Text></View>
+          {logo
+            ? <Image src={logo} style={s.lhLogoImg} />
+            : <View style={s.lhLogo}><Text style={s.lhLogoText}>{lhInitials}</Text></View>}
           <View style={s.lhIdent}>
             <Text style={s.lhName}>{bizName}</Text>
             {bizAddr ? <Text style={s.lhMeta}>{bizAddr}</Text> : null}
@@ -694,36 +731,30 @@ export function InvoicePDFDocument({
         </View>
         <View style={s.lhRule} />
         <View style={s.lhRuleThin} />
-        <View style={s.lhTop}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.lhTitle}>{title.toUpperCase()} N° {invoiceRef(invoice)}</Text>
-            {creditNote ? (
-              <View style={{ marginTop: 4 }}>
-                <Text style={s.lhText}>Nature : {creditNote.nature}</Text>
-                <Text style={s.lhText}>Facture d’origine : {creditNote.originalRef === 'RRR' ? 'RRR' : `${creditNote.originalRef} du ${pdfFmtDate(creditNote.originalIssued)}`}</Text>
-              </View>
-            ) : null}
-            {!t.clientBox && (
-              <View style={{ flexDirection: 'row', gap: 4, marginTop: 8 }}>
-                <Text style={s.lhText}><Text style={s.lhLabel}>{clientLabel === 'Facturé à' ? 'DOIT' : clientLabel.toUpperCase()}</Text> :</Text>
-                <View style={{ flex: 1 }}>{lhClient}</View>
-              </View>
-            )}
-          </View>
-          <View style={{ width: t.clientBox ? 230 : 190 }}>
-            <Text style={[s.lhText, { textAlign: 'right' }]}>{biz.city ? `${biz.city}, le ` : 'Le '}{pdfFmtDate(invoice.issued)}</Text>
-            {/* DGI mentions w and y: when the invoice was issued, and by whom */}
-            {invoice.firstIssuedAt
-              ? <Text style={[s.lhSmall, { textAlign: 'right' }]}>{creditNote ? 'Émis' : 'Émise'} le {pdfFmtDateTime(invoice.firstIssuedAt)}{invoice.issuedByName ? ` par ${invoice.issuedByName}` : ''}</Text>
-              : null}
-            {t.clientBox && (
+        {t.clientBox ? (
+          <View style={s.lhTop}>
+            <View style={{ flex: 1 }}>
+              {lhTitleBlock}
+            </View>
+            <View style={{ width: 230 }}>
+              {lhDateBlock}
               <View style={s.lhBox}>
                 <Text style={s.lhBoxLabel}>{clientLabel === 'Facturé à' ? 'Client' : clientLabel}</Text>
                 {lhClient}
               </View>
-            )}
+            </View>
           </View>
-        </View>
+        ) : (
+          // Sober model: date at the top right, then the title centred, then the client
+          <View style={s.lhStack}>
+            {lhDateBlock}
+            <View style={{ alignItems: 'center', marginTop: 12 }}>{lhTitleBlock}</View>
+            <View style={{ flexDirection: 'row', gap: 4, marginTop: 12 }}>
+              <Text style={s.lhText}><Text style={s.lhLabel}>{clientLabel === 'Facturé à' ? 'DOIT' : clientLabel.toUpperCase()}</Text> :</Text>
+              <View style={{ flex: 1 }}>{lhClient}</View>
+            </View>
+          </View>
+        )}
       </>
     ),
     subject: subjectText
@@ -791,10 +822,10 @@ export function InvoicePDFDocument({
             </>
           )}
         </View>
-        {t.showSignature && (
+        {(t.showSignature || companyStamp) && (
           <View style={s.lhSign}>
             <Text style={[s.lhText, { textDecoration: 'underline' }]}>Le Responsable</Text>
-            <View style={s.lhSignSpace} />
+            {companyStamp ? <Image src={companyStamp} style={s.lhStamp} /> : <View style={s.lhSignSpace} />}
             {invoice.issuedByName ? <Text style={[s.lhText, { fontWeight: 700 }]}>{invoice.issuedByName}</Text> : null}
           </View>
         )}
@@ -829,6 +860,7 @@ export function InvoicePDFDocument({
         <>
           <View style={s.band}>
             <View style={{ flex: 1, paddingRight: 16 }}>
+              {logoImg}
               <Text style={s.bandName}>{bizName}</Text>
               {[bizAddr, bizContact, bizCompliance].filter(Boolean).map(l => <Text key={l} style={s.bandMeta}>{l}</Text>)}
             </View>
@@ -882,6 +914,7 @@ export function InvoicePDFDocument({
       top = (
         <>
           <View style={s.rcptHead}>
+            {logoImg}
             <Text style={s.rcptName}>{bizName}</Text>
             {[bizAddr, bizContact, bizCompliance].filter(Boolean).map(l => <Text key={l} style={s.rcptMeta}>{l}</Text>)}
           </View>
@@ -927,6 +960,7 @@ export function InvoicePDFDocument({
         {t.layout === 'sidebar' && (
           <View fixed style={s.aside} render={({ pageNumber }) => pageNumber !== 1 ? null : (
             <>
+              {logoImg}
               <Text style={s.asideName}>{bizName}</Text>
               {[bizAddr, bizContact, bizCompliance].filter(Boolean).map(l => <Text key={l} style={s.asideMeta}>{l}</Text>)}
               <View style={s.asideSep} />

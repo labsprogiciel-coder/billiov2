@@ -52,6 +52,8 @@ export const invoiceSchema = z.object({
   number:      z.string().optional(),
   /** Who issued it (set by the database at first issue): the operator mention */
   issuedByName: z.string().optional(),
+  /** The company stamp printed on it (PRO-252), frozen by the database at issue; none when not stamped */
+  stampPath: z.string().optional(),
   /** Seller's and client's details as they were at issue (PRO-144), taken by the database: copies print these */
   issueSnapshot: z.object({
     seller: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -182,6 +184,8 @@ export const creditNoteSchema = z.object({
   /** When and by whom it was issued, set by the database */
   issuedTs:     z.string().optional(),
   issuedByName: z.string().optional(),
+  /** The company stamp printed on it (PRO-252), frozen by the database at issue */
+  stampPath:    z.string().optional(),
 });
 
 export const quoteSchema = z.object({

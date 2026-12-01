@@ -93,13 +93,21 @@ const LINES = [
 ];
 const SUB = LINES.reduce((s, l) => s + l.qty * l.price, 0);
 
-interface PaperData { biz: BizInfo; showVat: boolean; tax: number; total: number; payLines: PaymentMethodLine[]; paymentTerms: string }
+interface PaperData { biz: BizInfo; showVat: boolean; tax: number; total: number; payLines: PaymentMethodLine[]; paymentTerms: string; logo?: string }
 const PaperCtx = createContext<PaperData | null>(null);
 const usePaper = () => useContext(PaperCtx)!;
 
 function bizInitials(name: string) {
   const words = name.trim().split(/\s+/);
   return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? '')).toUpperCase() || '??';
+}
+
+/** The organisation's logo (PRO-252), or its initials in the layout's badge. */
+function LogoMark({ className }: { className: string }) {
+  const { biz, logo } = usePaper();
+  return logo
+    ? <img className={`${className} tp-logo-img`} src={logo} alt="Logo de l’entreprise" />
+    : <div className={className}>{bizInitials(biz.name)}</div>;
 }
 
 function bizLines(biz: BizInfo) {
@@ -310,7 +318,7 @@ function ClassicBody({ cfg }: { cfg: PaperConfig }) {
     <>
       <div className="tp-top">
         <div className="tp-biz">
-          <div className="tp-logo">{bizInitials(biz.name)}</div>
+          <LogoMark className="tp-logo" />
           <div>
             <div className="tp-biz-name">{biz.name}</div>
             <div className="tp-biz-meta"><BizMeta biz={biz} /></div>
@@ -339,7 +347,7 @@ function BandBody({ cfg }: { cfg: PaperConfig }) {
     <>
       <div className="tp-band">
         <div className="tp-band-left">
-          <div className="tp-band-logo">{bizInitials(biz.name)}</div>
+          <LogoMark className="tp-band-logo" />
           <div>
             <div className="tp-band-name">{biz.name}</div>
             <div className="tp-band-tag">
@@ -389,7 +397,7 @@ function SidebarBody({ cfg }: { cfg: PaperConfig }) {
   return (
     <div className="tp-side-wrap">
       <div className="tp-aside">
-        <div className="tp-aside-logo">{bizInitials(biz.name)}</div>
+        <LogoMark className="tp-aside-logo" />
         <div className="tp-aside-name">{biz.name}</div>
         <div className="tp-aside-meta"><BizMeta biz={biz} /></div>
         <div className="tp-aside-sep" />
@@ -417,7 +425,7 @@ function ReceiptBody({ cfg }: { cfg: PaperConfig }) {
   return (
     <div className="tp-rcpt">
       <div className="tp-rcpt-head">
-        <div className="tp-rcpt-logo">{bizInitials(biz.name)}</div>
+        <LogoMark className="tp-rcpt-logo" />
         <div className="tp-rcpt-name">{biz.name}</div>
         <div className="tp-rcpt-meta">
           {[addr, contact, compliance].filter(Boolean).map(l => <div key={l} className="tp-compliance-ids-inline">{l}</div>)}
@@ -471,10 +479,16 @@ function LetterheadBody({ cfg }: { cfg: PaperConfig }) {
       <div>{CLI.taxRegime} · {CLI.fiscalDivision}</div>
     </>
   );
+  const dateBlock = (
+    <>
+      <div>{biz.city || 'Ouagadougou'}, le {inv.issued}</div>
+      <div className="tp-lh-issued">Émise le {inv.issued} à 10 h 42 par l’opérateur</div>
+    </>
+  );
   return (
     <div className={`tp-lh tp-lh-${cfg.tableStyle} tp-lh-tot-${cfg.totalStyle}`}>
       <div className="tp-lh-head">
-        <div className="tp-lh-logo">{bizInitials(biz.name)}</div>
+        <LogoMark className="tp-lh-logo" />
         <div className="tp-lh-ident">
           <div className="tp-lh-name">{biz.name}</div>
           {addr && <div>{addr}</div>}
@@ -483,18 +497,26 @@ function LetterheadBody({ cfg }: { cfg: PaperConfig }) {
       </div>
       <div className="tp-lh-rule" />
 
-      <div className="tp-lh-top">
-        <div className="tp-lh-top-left">
-          <div className="tp-lh-title">FACTURE N° {inv.id}</div>
-          {!cfg.clientBox && <div className="tp-lh-doit"><div><u><b>DOIT</b></u> :</div><div>{client}</div></div>}
+      {cfg.clientBox ? (
+        <div className="tp-lh-top">
+          <div className="tp-lh-top-left">
+            <div className="tp-lh-title">FACTURE N° {inv.id}</div>
+            <div className="tp-lh-subject"><u><b>Objet</b></u> : {inv.subject}</div>
+          </div>
+          <div className="tp-lh-top-right">
+            {dateBlock}
+            <div className="tp-lh-box"><div className="tp-lh-box-label">Client</div>{client}</div>
+          </div>
+        </div>
+      ) : (
+        // Sober model: date at the top right, then the title centred, then the client
+        <div className="tp-lh-stack">
+          <div className="tp-lh-top-right tp-lh-date">{dateBlock}</div>
+          <div className="tp-lh-title tp-lh-title-center">FACTURE N° {inv.id}</div>
+          <div className="tp-lh-doit"><div><u><b>DOIT</b></u> :</div><div>{client}</div></div>
           <div className="tp-lh-subject"><u><b>Objet</b></u> : {inv.subject}</div>
         </div>
-        <div className="tp-lh-top-right">
-          <div>{biz.city || 'Ouagadougou'}, le {inv.issued}</div>
-          <div className="tp-lh-issued">Émise le {inv.issued} à 10 h 42 par l’opérateur</div>
-          {cfg.clientBox && <div className="tp-lh-box"><div className="tp-lh-box-label">Client</div>{client}</div>}
-        </div>
-      </div>
+      )}
 
       <table className="tp-lh-table">
         <thead>
@@ -551,13 +573,15 @@ function LetterheadBody({ cfg }: { cfg: PaperConfig }) {
 // ---------------------------------------------------------------------------
 // Main export
 // ---------------------------------------------------------------------------
-export default function InvoicePaper({ config, biz, paymentMethods, paymentTerms }: {
+export default function InvoicePaper({ config, biz, paymentMethods, paymentTerms, logo }: {
   config: PaperConfig;
   /** The organisation's details; an example business when it has no name yet. */
   biz?: BizInfo;
   /** The organisation's payment methods (Paramètres → Paiements). */
   paymentMethods?: PaymentMethodLine[];
   paymentTerms?: string;
+  /** The organisation's logo, as a data: URL; its initials when omitted */
+  logo?: string;
 }) {
   const resolved = biz?.name ? biz : MOCK_BIZ;
   const showVat = chargesVat(resolved.taxRegime);
@@ -566,6 +590,7 @@ export default function InvoicePaper({ config, biz, paymentMethods, paymentTerms
     biz: resolved, showVat, tax, total: SUB + tax,
     payLines: paymentMethods ?? (biz?.name ? [] : MOCK_PAYMENT),
     paymentTerms: paymentTerms || 'Net 14 jours',
+    logo,
   };
   const band = paperBands(config);
   const paperStyle: React.CSSProperties = {

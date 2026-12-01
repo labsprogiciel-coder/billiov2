@@ -13,11 +13,13 @@
 // A saved draft saves itself a few seconds after each change, and when the
 // page is left; a new invoice asks before its input is dropped (PRO-184).
 
+import { documentImages } from '@/lib/api/branding';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import posthog from 'posthog-js';
 import Page from '@/components/Page';
+import IssueStampDialog from '@/components/invoice/IssueStampDialog';
 import StatusPill from '@/components/sales/StatusPill';
 import { OwnerLine } from '@/components/owner/OwnerControls';
 import { PageSkeleton } from '@/components/SkeletonLoader';
@@ -83,7 +85,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
   const navigate = useNavigate();
   const {
     orgId, loading, invoices, setInvoices, quotes, setQuotes, clientsMap, products, setProducts, orgSettings, invoiceTemplate,
-    setActivity, showToast, userLabel, userRole,
+    setActivity, showToast, userLabel, userRole, branding,
   } = useApp();
   const { writable } = usePermissions();
   const { lines: paymentMethods, status: paymentMethodsStatus } = usePaymentMethods();
@@ -554,7 +556,10 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     }
   }
 
-  async function issue() {
+  // The stamp question (PRO-252): asked before issuing when the organisation has a stamp
+  const [stampAsk, setStampAsk] = useState(false);
+
+  async function issue(stamped = false) {
     if (busyRef.current) return;
     busyRef.current = true; setBusy('issue');
     let draft: Invoice | null = null;
@@ -562,8 +567,8 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       // Invoices only: save() returns the invoice draft here
       draft = await queuedSave() as Invoice | null;
       if (!draft) return;
-      const res = await issueSavedDraft(orgId, draft.id, totals.total);
-      const issuedInv: Invoice = { ...draft, status: 'pending', number: res.number, firstIssuedAt: res.firstIssuedAt ?? new Date().toISOString(), issuedByName: res.issuedByName ?? userLabel };
+      const res = await issueSavedDraft(orgId, draft.id, totals.total, stamped);
+      const issuedInv: Invoice = { ...draft, status: 'pending', number: res.number, firstIssuedAt: res.firstIssuedAt ?? new Date().toISOString(), issuedByName: res.issuedByName ?? userLabel, stampPath: res.stampPath };
       setInvoices(prev => prev.map(i => i.id === issuedInv.id ? issuedInv : i));
       // Demo mode has no database to take the goods out of stock
       mockStockSale(issuedInv.id, filledLines(lines));
@@ -627,7 +632,7 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     if (problem) { showToast(problem, true); setChecksOpen(true); return; }
     const unit = Object.values(serialIssues)[0];
     if (unit) { showToast(unit, true); setChecksOpen(true); return; }
-    void compliance.guard(client, () => void issue(), {
+    void compliance.guard(client, () => { if (branding.stampPath) setStampAsk(true); else void issue(); }, {
       returnTo: saved ? `/invoices/${saved.id}/edit` : '/invoices/new',
       beforeLeave: async () => {
         try { const d = await queuedSave(); return d ? `/invoices/${d.id}/edit` : null; } catch { return null; }
@@ -644,7 +649,10 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
     busyRef.current = true; setBusy('pdf');
     try {
       const inv: Invoice = { id: saved?.id ?? 'brouillon', subject: subject.trim() || (isQuote ? 'Devis sans titre' : 'Facture sans titre'), client, issued, due, amount: totals.total, status: isQuote ? 'pending' : 'draft', discountPct, notes: notes ?? undefined };
+      // A draft or a quote: the logo, never the stamp (PRO-252)
+      const { logo } = await documentImages(branding.logoPath);
       const blob = await renderInvoicePdf({
+        logo,
         template: invoiceTemplate, invoice: inv, lines: filledLines(lines), client: clientRec, biz: orgSettings,
         paymentTerms: terms.payment, deliveryTerms: terms.delivery, paymentMethods,
         // As the quote's own page prints it
@@ -1105,6 +1113,11 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
         </div>
       </Page>
       {compliance.dialog}
+      {stampAsk && (
+        <IssueStampDialog kind="facture" stampPath={branding.stampPath} client={clientName} amount={`${fmt(totals.total)} F CFA`} issuer={userLabel}
+          onClose={() => setStampAsk(false)}
+          onConfirm={stamped => { setStampAsk(false); void issue(stamped); }} />
+      )}
     </>
   );
 }

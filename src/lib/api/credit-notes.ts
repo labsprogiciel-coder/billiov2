@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { isTaxGroup } from '@/lib/tax-groups';
 import type { CreditNote } from '@/lib/schemas';
+import { mockStampPath } from '@/lib/api/branding';
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
 // Demo mode has no database: keep credit notes and their numbers in memory
@@ -26,6 +27,7 @@ function dbToCreditNote(row: Record<string, unknown>): CreditNote {
     discountPct: Number(row.discount_pct ?? 0),
     issuedTs:     row.issued_ts ? String(row.issued_ts) : undefined,
     issuedByName: row.issued_by_name ? String(row.issued_by_name) : undefined,
+    stampPath:    row.stamp_path ? String(row.stamp_path) : undefined,
   };
 }
 
@@ -93,16 +95,16 @@ function toRow(f: CreditNoteFields) {
 }
 
 /** Creates a credit note, as a draft or issued at once. */
-export async function createCreditNote(orgId: string, id: string, fields: CreditNoteFields, status: CreditNote['status']): Promise<CreditNote> {
+export async function createCreditNote(orgId: string, id: string, fields: CreditNoteFields, status: CreditNote['status'], stamped = false): Promise<CreditNote> {
   if (MOCK) {
-    const cn: CreditNote = { ...fields, id, status, ...(status === 'issued' ? mockIssue() : {}) };
+    const cn: CreditNote = { ...fields, id, status, ...(status === 'issued' ? mockIssue(stamped) : {}) };
     mockNotes.set(id, cn);
     return cn;
   }
   const { data: { user } } = await supabase.auth.getUser();
   const { data, error } = await supabase
     .from('credit_notes')
-    .insert({ id, org_id: orgId, ...toRow(fields), status, created_by: user?.id ?? null })
+    .insert({ id, org_id: orgId, ...toRow(fields), status, created_by: user?.id ?? null, ...(stamped && status === 'issued' ? { stamped: true } : {}) })
     .select()
     .single();
   if (error) throw error;
@@ -113,17 +115,17 @@ export async function createCreditNote(orgId: string, id: string, fields: Credit
  * Saves a draft's fields, and issues it when `issue` is set. Only while it is
  * still a draft: issued meanwhile, nothing is written and this throws.
  */
-export async function updateCreditNoteDraft(orgId: string, id: string, fields: CreditNoteFields, issue = false): Promise<CreditNote> {
+export async function updateCreditNoteDraft(orgId: string, id: string, fields: CreditNoteFields, issue = false, stamped = false): Promise<CreditNote> {
   if (MOCK) {
     const prev = mockNotes.get(id);
     if (!prev || prev.status !== 'draft') throw new Error('credit note is no longer a draft');
-    const cn: CreditNote = { ...prev, ...fields, ...(issue ? { status: 'issued' as const, ...mockIssue() } : {}) };
+    const cn: CreditNote = { ...prev, ...fields, ...(issue ? { status: 'issued' as const, ...mockIssue(stamped) } : {}) };
     mockNotes.set(id, cn);
     return cn;
   }
   const { data, error } = await supabase
     .from('credit_notes')
-    .update({ ...toRow(fields), ...(issue ? { status: 'issued' } : {}) })
+    .update({ ...toRow(fields), ...(issue ? { status: 'issued', ...(stamped ? { stamped: true } : {}) } : {}) })
     .eq('org_id', orgId).eq('id', id).eq('status', 'draft')
     .select()
     .maybeSingle();
@@ -139,8 +141,8 @@ export async function removeCreditNoteDraft(orgId: string, id: string): Promise<
   if (error) throw error;
 }
 
-function mockIssue() {
-  return { number: `AV-${new Date().getUTCFullYear()}-${String(++mockSeq).padStart(4, '0')}`, issuedTs: new Date().toISOString(), issuedByName: 'Vous (démo)' };
+function mockIssue(stamped = false) {
+  return { number: `AV-${new Date().getUTCFullYear()}-${String(++mockSeq).padStart(4, '0')}`, issuedTs: new Date().toISOString(), issuedByName: 'Vous (démo)', stampPath: stamped ? mockStampPath() || undefined : undefined };
 }
 
 /** Why the database refused to issue, in the user's words; null when it is another error. */

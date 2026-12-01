@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { useOrgBranding } from '@/lib/use-branding';
+import { documentImages } from '@/lib/api/branding';
 import { canWrite, canDelete, canCredit } from '@/lib/permissions';
 import posthog from 'posthog-js';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -34,6 +36,7 @@ import type { Activity, CreditNote, LineItem, PayMethod, ServiceWithholdingScena
 import { splitDocument, taxSummary, vatRows } from '@/lib/tax-groups';
 import { chargesVat, documentHasVat } from '@/lib/vat';
 import Page from '@/components/Page';
+import IssueStampDialog from '@/components/invoice/IssueStampDialog';
 import InvoiceSide from '@/components/invoice/InvoiceSide';
 import RichTextView from '@/components/RichTextView';
 import MoreMenu from '@/components/MoreMenu';
@@ -56,7 +59,11 @@ const BillioLogoSvg = () => (
 export default function InvoicePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { invoices, quotes, setQuotes, setInvoices, payments, setPayments, setActivity, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, userLabel } = useApp();
+  const { invoices, quotes, setQuotes, setInvoices, payments, setPayments, setActivity, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, userLabel, branding } = useApp();
+  // The organisation's logo on the document (PRO-252)
+  const { logo } = useOrgBranding();
+  // The stamp question (PRO-252), when the organisation has a stamp
+  const [stampAsk, setStampAsk] = useState(false);
   const writable = canWrite(userRole);
   // Credit notes: admins and accountants only (PRO-174)
   const credits = canCredit(userRole);
@@ -196,11 +203,11 @@ export default function InvoicePage() {
   const requestIssue = () => {
     if (busyAction || linesLoading) return;
     if (linesError || lineItemsError(lines)) { void handleIssue(); return; }
-    void compliance.guard(invoice.client, () => void handleIssue(), { returnTo: `/invoices/${invoice.id}` });
+    void compliance.guard(invoice.client, () => { if (branding.stampPath) setStampAsk(true); else void handleIssue(); }, { returnTo: `/invoices/${invoice.id}` });
   };
 
   // Draft → pending: the invoice becomes payable and gets its sales journal entry
-  const handleIssue = async () => {
+  const handleIssue = async (stamped = false) => {
     if (busyAction) return;
     if (linesLoading) return;
     if (linesError) { showToast('Les lignes de la facture n\'ont pas pu être chargées — rechargez la page avant d\'émettre la facture.', true); return; }
@@ -208,10 +215,10 @@ export default function InvoicePage() {
     if (linesProblem) { showToast(`${linesProblem} Modifiez la facture avant de l'émettre.`, true); return; }
     setBusyAction('issue');
     try {
-      const { firstIssuedAt, number, issuedByName, issueSnapshot } = await updateInvoice(orgId, invoice.id, { status: 'pending', amount: total });
+      const { firstIssuedAt, number, issuedByName, issueSnapshot, stampPath } = await updateInvoice(orgId, invoice.id, { status: 'pending', amount: total, ...(stamped ? { stamped } : {}) });
       // Keep the database's legal number, first issue time (the Solo limit counts it; now in demo mode)
       // and the details it took at issue (the PDF prints those)
-      setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: 'pending' as const, amount: total, number: number ?? i.number, firstIssuedAt: firstIssuedAt ?? i.firstIssuedAt ?? new Date().toISOString(), issuedByName: issuedByName ?? i.issuedByName ?? userLabel, issueSnapshot: issueSnapshot ?? i.issueSnapshot } : i));
+      setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: 'pending' as const, amount: total, number: number ?? i.number, firstIssuedAt: firstIssuedAt ?? i.firstIssuedAt ?? new Date().toISOString(), issuedByName: issuedByName ?? i.issuedByName ?? userLabel, issueSnapshot: issueSnapshot ?? i.issueSnapshot, stampPath } : i));
       try {
         await recordInvoiceIssuanceEntry(orgId, { invoiceId: invoice.id, htAmount: discountedSub, tvaAmount: tax, date: invoice.issued, clientName: client.name });
         showToast(`Facture #${number ?? invoiceRef(invoice)} émise`);
@@ -238,7 +245,10 @@ export default function InvoicePage() {
       const issued = invoice.status !== 'draft';
       const parties = issued ? partiesAtIssue(invoice, orgSettings, client) : { biz: orgSettings, client };
       const paymentUrl = await paymentUrlForInvoice(orgId, invoice, online);
+      // Logo and the stamp frozen at issue (PRO-252)
+      const images = await documentImages(branding.logoPath, issued ? invoice.stampPath : undefined);
       const blob = await originalOrCopy(invoice, () => claimOriginal(orgId, invoice.id, setInvoices), duplicate => renderInvoicePdf({
+        ...images,
         template: invoiceTemplate,
         invoice,
         lines,
@@ -405,7 +415,9 @@ export default function InvoicePage() {
           <div className={`paper${pageBand ? ' has-bands' : ''}`} style={pageBand ? { ['--band' as string]: pageBand } : undefined}>
             <div className="pp-top">
               <div className="pp-biz">
-                <div className="pp-logo" aria-hidden="true"><BillioLogoSvg /></div>
+                {logo
+                  ? <img className="pp-logo-img" src={logo} alt="Logo de l’entreprise" />
+                  : <div className="pp-logo" aria-hidden="true"><BillioLogoSvg /></div>}
                 <div>
                   <div className="pp-biz-name">{orgSettings.name || 'Mon entreprise'}</div>
                   <div className="pp-biz-meta">
@@ -752,6 +764,11 @@ export default function InvoicePage() {
       )}
 
       {compliance.dialog}
+      {stampAsk && (
+        <IssueStampDialog kind="facture" stampPath={branding.stampPath} client={client.name} amount={`${fmt(total)} F CFA`} issuer={userLabel}
+          onClose={() => setStampAsk(false)}
+          onConfirm={stamped => { setStampAsk(false); void handleIssue(stamped); }} />
+      )}
     </>
   );
 }

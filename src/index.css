@@ -2566,6 +2566,9 @@ html[data-ui="v2"] .page-section { display: none; }
 .tp-lh-top { display: flex; justify-content: space-between; gap: 24px; margin-top: 20px; }
 .tp-lh-top-left { flex: 1; min-width: 0; }
 .tp-lh-top-right { text-align: right; max-width: 46%; }
+.tp-lh-stack { margin-top: 20px; }
+.tp-lh-date { max-width: none; }
+.tp-lh-title-center { text-align: center; margin-top: 18px; }
 .tp-lh-issued { font-size: .82em; font-style: italic; }
 .tp-lh-title { font-size: 1.15em; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .tp-lh-doit { display: flex; gap: 6px; margin-top: 16px; }
@@ -2658,3 +2661,43 @@ html[data-ui="v2"] .page-section { display: none; }
 .adm-modal .inv-modal-body { max-height: calc(100dvh - 190px); overflow-y: auto; gap: 0; }
 .adm-modal .inv-modal-body > .form-group:last-child, .adm-modal .inv-modal-body > .adm-help:last-child { margin-bottom: 0; }
 .adm-cell { display: grid; gap: 1px; min-width: 0; }
+
+/* ─── Paramètres › Entreprise › Logo et cachet (PRO-252) ─── */
+.brand-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.brand-tile { border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.brand-tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.brand-tile-head h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.brand-aside { font-size: 12px; color: var(--color-text-secondary); }
+.brand-badge { font-size: 11.5px; font-weight: 700; color: #7A4A00; background: #FFF1D6; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.brand-tile-row { display: flex; gap: 16px; align-items: center; }
+.brand-preview { flex: none; width: 170px; height: 116px; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); display: grid; place-items: center; background: #FFFFFF; overflow: hidden; }
+.brand-preview img { max-width: 86%; max-height: 86%; object-fit: contain; }
+.brand-preview-checker { background-color: #FFFFFF; background-image: linear-gradient(45deg, #EEF1F5 25%, transparent 25%, transparent 75%, #EEF1F5 75%), linear-gradient(45deg, #EEF1F5 25%, transparent 25%, transparent 75%, #EEF1F5 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+.brand-empty { font-size: 12.5px; color: var(--color-text-tertiary); }
+.brand-actions { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.brand-buttons { display: flex; gap: 8px; flex-wrap: nowrap; }
+.brand-remove { color: #A3261B; }
+.brand-hint { font-size: 12.5px; color: var(--color-text-secondary); }
+.brand-foot { font-size: 12.5px; color: var(--color-text-secondary); border-top: 0.5px solid var(--color-border-tertiary); padding-top: 12px; margin-top: auto; }
+@media (max-width: 1100px) { .brand-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ─── Émettre : case « Apposer le cachet » (PRO-252) ─── */
+.issue-modal { width: min(540px, calc(100vw - 32px)); }
+.issue-modal-lead { margin: 0; color: var(--color-text-secondary); line-height: 1.55; }
+.issue-modal-facts { margin: 14px 0 0; display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; font-size: 13px; }
+.issue-modal-facts dt { color: var(--color-text-secondary); }
+.issue-modal-facts dd { margin: 0; font-weight: 600; }
+.issue-stamp { margin-top: 16px; display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 12px 14px; cursor: pointer; }
+.issue-stamp.on { border-color: var(--brand); background: var(--brand-tint); }
+.issue-stamp input { margin-top: 3px; flex: none; }
+.issue-stamp-text { flex-grow: 1; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.issue-stamp-text span { font-size: 12.5px; color: var(--color-text-secondary); }
+.issue-stamp-thumb { flex: none; width: 56px; height: 56px; border: 0.5px solid var(--color-border-secondary); border-radius: 6px; background: #FFFFFF; display: grid; place-items: center; overflow: hidden; }
+.issue-stamp-thumb img { max-width: 90%; max-height: 90%; object-fit: contain; }
+.issue-stamp:not(.on) .issue-stamp-thumb img { opacity: .35; }
+.issue-modal-note { margin: 8px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+/* The organisation's logo in the template preview (PRO-252) */
+.tp-logo-img { display: block; object-fit: contain; background: none !important; box-shadow: none !important; border: none !important; border-radius: 0 !important; }
+.tp-band-logo.tp-logo-img, .tp-aside-logo.tp-logo-img { background: #FFFFFF !important; border-radius: 8px !important; padding: 4px; box-sizing: border-box; }
+/* The organisation's logo on the invoice and quote pages (PRO-252) */
+.pp-logo-img { display: block; max-width: 120px; max-height: 52px; object-fit: contain; }

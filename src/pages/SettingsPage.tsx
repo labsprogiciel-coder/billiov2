@@ -1,3 +1,4 @@
+import { BrandingCard } from '@/components/settings/BrandingCard';
 import { cadastralRequired, formatCadastralRef, parseCadastralRef } from '@/lib/cadastral';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Navigate, useBlocker, useSearchParams } from 'react-router-dom';
@@ -1574,7 +1575,7 @@ export default function SettingsPage() {
               </div>
             )}
             <fieldset disabled={!managesOrg} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'contents' }}>
-              {section === 'business'  && <BusinessSection onDraft={setDraft} />}
+              {section === 'business'  && <><BusinessSection onDraft={setDraft} /><BrandingCard /></>}
               {section === 'invoicing' && <InvoicingSection />}
               {section === 'payments'  && <PaymentMethodsSection onSave={onPaymentsSaved} />}
             </fieldset>
