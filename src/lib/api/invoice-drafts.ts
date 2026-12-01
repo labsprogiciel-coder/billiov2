@@ -85,9 +85,9 @@ export async function saveInvoiceDraft(orgId: string, opts: {
  * Issues a saved draft. When the response is lost, reads the invoice back:
  * an issue that committed keeps its number. Throws when it wasn't issued.
  */
-export async function issueSavedDraft(orgId: string, id: string, amount: number): Promise<{ number?: string; firstIssuedAt?: string; issuedByName?: string }> {
+export async function issueSavedDraft(orgId: string, id: string, amount: number, stamped = false): Promise<{ number?: string; firstIssuedAt?: string; issuedByName?: string; stampPath?: string }> {
   try {
-    return await updateInvoice(orgId, id, { status: 'pending', amount });
+    return await updateInvoice(orgId, id, { status: 'pending', amount, ...(stamped ? { stamped } : {}) });
   } catch (err) {
     const stored = await fetchInvoiceIssue(orgId, id).catch(() => null);
     if (!stored || stored.status === 'draft') throw err;

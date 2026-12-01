@@ -1,4 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { uploadBranding } from '@/lib/api/branding';
+import { BRANDING_ACCEPT, brandingFileError } from '@/lib/branding';
 import posthog from 'posthog-js';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
@@ -137,7 +139,7 @@ function Ico({ name, style }: { name: IcoName; style?: React.CSSProperties }) {
 /* ═══════════════════════════════════════════════════════════════ */
 export default function OnboardingPage({ onLogout }: { onLogout?: () => void } = {}) {
   const navigate = useNavigate();
-  const { orgId, userId, completeOnboarding, showToast, clients: orgClients, setClients: setOrgClients, orgSettings, setOrgSettings } = useApp();
+  const { orgId, userId, completeOnboarding, showToast, clients: orgClients, setClients: setOrgClients, orgSettings, setOrgSettings, setBranding } = useApp();
   const { managesOrg, writable } = usePermissions();
 
   /*
@@ -182,6 +184,8 @@ export default function OnboardingPage({ onLogout }: { onLogout?: () => void } =
   const [fieldErr, setFieldErr] = useState<Set<string>>(new Set());
   const [logoType, setLogoType] = useState<'none' | 'mono' | 'img'>('none');
   const [logoUrl,  setLogoUrl]  = useState<string | null>(null);
+  // The chosen image, stored when the organisation is saved (PRO-252)
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   /* ── step 2: invoice defaults ── */
@@ -388,6 +392,9 @@ export default function OnboardingPage({ onLogout }: { onLogout?: () => void } =
   function handleLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const problem = brandingFileError(file);
+    if (problem) { showToast(problem, true); return; }
+    setLogoFile(file);
     const rd = new FileReader();
     rd.onload = () => { setLogoType('img'); setLogoUrl(rd.result as string); };
     rd.readAsDataURL(file);
@@ -484,6 +491,16 @@ export default function OnboardingPage({ onLogout }: { onLogout?: () => void } =
           console.warn('Bank details save error:', err);
           showToast("Les coordonnées bancaires n'ont pas pu être enregistrées. Ajoutez-les dans Paramètres → Paiements.", true);
         });
+      }
+
+      // The logo chosen at step 1 (PRO-252); can be added later in Paramètres → Entreprise
+      if (logoType === 'img' && logoFile) {
+        await uploadBranding(targetOrgId, 'logo', logoFile)
+          .then(path => setBranding(b => ({ ...b, logoPath: path })))
+          .catch(err => {
+            console.warn('Logo save error:', err);
+            showToast("Le logo n'a pas pu être enregistré. Ajoutez-le dans Paramètres → Entreprise.", true);
+          });
       }
 
       // Step 3 — team invitations
@@ -636,7 +653,7 @@ export default function OnboardingPage({ onLogout }: { onLogout?: () => void } =
                             ? <div className="ob-logo-mono">{logoInitials}</div>
                             : <><Ico name="camera" /><span>Téléverser</span></>
                         }
-                        <input ref={logoInputRef} type="file" accept="image/*" hidden onChange={handleLogoChange} />
+                        <input ref={logoInputRef} type="file" accept={BRANDING_ACCEPT} hidden onChange={handleLogoChange} />
                       </div>
                       <div className="ob-logo-actions">
                         <button className="ob-btn-sm" type="button" onClick={() => logoInputRef.current?.click()}>
@@ -649,7 +666,7 @@ export default function OnboardingPage({ onLogout }: { onLogout?: () => void } =
                         >
                           Utiliser les initiales
                         </button>
-                        <div className="ob-field-hint">PNG ou SVG, au moins 200×200 px.</div>
+                        <div className="ob-field-hint">PNG, JPG ou SVG · 2 Mo max.</div>
                       </div>
                     </div>
                   </div>}

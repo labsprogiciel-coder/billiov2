@@ -8,6 +8,8 @@
 // discount and the VAT are the invoice's. Issuing gives the number
 // (AV-YYYY-NNNN) and posts the accounting entry.
 
+import { documentImages } from '@/lib/api/branding';
+import IssueStampDialog from '@/components/invoice/IssueStampDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import posthog from 'posthog-js';
@@ -54,7 +56,9 @@ const timeOf = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', min
 export default function CreditNoteEditorPage() {
   const { id: invoiceParam, cnId } = useParams();
   const navigate = useNavigate();
-  const { orgId, loading, invoices, setInvoices, payments, products, clientsMap, orgSettings, invoiceTemplate, setActivity, showToast, userRole } = useApp();
+  const { orgId, loading, invoices, setInvoices, payments, products, clientsMap, orgSettings, invoiceTemplate, setActivity, showToast, userRole, userLabel, branding } = useApp();
+  // The stamp question (PRO-252), when the organisation has a stamp
+  const [stampAsk, setStampAsk] = useState(false);
   const { postable, credits } = usePermissions();
 
   // ── Load: the draft (if any), its invoice, the invoice's lines and issued credit notes ──
@@ -294,13 +298,18 @@ export default function CreditNoteEditorPage() {
 
   const onIssue = () => {
     if (problem) { showToast(problem, true); setChecksOpen(true); return; }
+    if (branding.stampPath) { setStampAsk(true); return; }
+    issueNow(false);
+  };
+
+  const issueNow = (stamped: boolean) => {
     void run('issue', async () => {
       const f = fields();
       if (!f || !invoice) return;
       try {
         const cn = draft
-          ? await updateCreditNoteDraft(orgId, draft.id, f, true)
-          : await createCreditNote(orgId, await nextCreditNoteId(orgId), f, 'issued');
+          ? await updateCreditNoteDraft(orgId, draft.id, f, true, stamped)
+          : await createCreditNote(orgId, await nextCreditNoteId(orgId), f, 'issued', stamped);
         const ref = creditNoteRef(cn);
         // Demo mode has no database to bring the goods back into stock
         mockStockReturn(cn);
@@ -339,7 +348,9 @@ export default function CreditNoteEditorPage() {
       try {
         const f = fields()!;
         const preview: CreditNote = { ...f, id: draft?.id ?? 'avoir', status: 'draft' };
-        showPdf(await renderCreditNotePdf({ creditNote: preview, invoice, chargedVat: vatCharged, client: clientRec, biz: orgSettings, template: invoiceTemplate }), tab);
+        // A draft: the logo, never the stamp (PRO-252)
+        const { logo } = await documentImages(branding.logoPath);
+        showPdf(await renderCreditNotePdf({ creditNote: preview, invoice, chargedVat: vatCharged, client: clientRec, biz: orgSettings, template: invoiceTemplate, logo }), tab);
       } catch (err) {
         tab?.close();
         console.error('[creditNotePdf]', err);
@@ -685,6 +696,11 @@ export default function CreditNoteEditorPage() {
           </div>
         )}
       </div>
+      {stampAsk && invoice && (
+        <IssueStampDialog kind="avoir" stampPath={branding.stampPath} client={clientRec?.name ?? invoice.client} amount={`${fmt(totals.total)} F CFA`} issuer={userLabel}
+          onClose={() => setStampAsk(false)}
+          onConfirm={stamped => { setStampAsk(false); issueNow(stamped); }} />
+      )}
     </Page>
   );
 }

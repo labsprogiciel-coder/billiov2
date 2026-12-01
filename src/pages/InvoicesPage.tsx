@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { documentImages } from '@/lib/api/branding';
 import { usePermissions } from '@/lib/use-permissions';
 import posthog from 'posthog-js';
 import { useNavigate } from 'react-router-dom';
@@ -21,7 +22,7 @@ import { useCommandIntent } from '@/lib/command-intent';
 /** Factures: the list (PRO-165). Invoices are written on their own page, /invoices/new (PRO-167). */
 export default function InvoicesPage() {
   const { writable } = usePermissions();
-  const { invoices, setInvoices, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading } = useApp();
+  const { invoices, setInvoices, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, branding } = useApp();
   const navigate = useNavigate();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const { lines: paymentMethods, status: paymentMethodsStatus, online } = usePaymentMethods();
@@ -50,9 +51,11 @@ export default function InvoicesPage() {
       // The first PDF of an issued invoice is the original, every later one a « DUPLICATA » drawn as issued (PRO-144)
       const { biz, client } = partiesAtIssue(invoice, orgSettings, clientsMap[invoice.client] ?? { name: invoice.client, city: '—', av: 'av-a' });
       const paymentUrl = await paymentUrlForInvoice(orgId, invoice, online);
+      // Logo and the stamp frozen at issue (PRO-252)
+      const images = await documentImages(branding.logoPath, invoice.stampPath);
       const blob = await originalOrCopy(invoice, () => claimOriginal(orgId, invoice.id, setInvoices), duplicate => renderInvoicePdf({
         template: invoiceTemplate,
-        invoice, lines, client, biz, duplicate,
+        invoice, lines, client, biz, duplicate, ...images,
         paymentTerms: documentTerms(invoice, orgSettings).payment,
         deliveryTerms: documentTerms(invoice, orgSettings).delivery,
         paymentMethods,

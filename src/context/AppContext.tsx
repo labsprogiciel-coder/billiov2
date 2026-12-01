@@ -21,6 +21,7 @@ import { fetchDefaultTemplate } from '@/lib/api/invoice-templates';
 import { hasFeature as checkFeature, type PlanId, type PlanStatus, type Feature } from '@/lib/plans';
 import { effectivePlan, isAccountingFeature, type OrgModules } from '@/lib/admin';
 import { fetchIsPlatformAdmin } from '@/lib/api/admin';
+import { fetchBranding, type OrgBranding } from '@/lib/api/branding';
 
 export interface OrgSettings {
   name:                 string;
@@ -85,6 +86,9 @@ interface AppContextValue {
   suspended:     { reason: string } | null;
   /** The signed-in user runs Billio and may open /admin. */
   isPlatformAdmin: boolean;
+  /** Paths of the organisation's logo and company stamp (PRO-252); '' when none. */
+  branding:      OrgBranding;
+  setBranding:   Dispatch<SetStateAction<OrgBranding>>;
   planStatus:    PlanStatus;
   planRenewsAt:  string | null;
   trialEndsAt:   string | null;
@@ -119,6 +123,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [subscribedPlan, setSubscribedPlan] = useState<PlanId>('solo');
   const [modules,       setModules]       = useState<OrgModules>({});
   const [suspended,     setSuspended]     = useState<{ reason: string } | null>(null);
+  const [branding,      setBranding]      = useState<OrgBranding>({ logoPath: '', stampPath: '' });
+  // Logo and stamp (PRO-252), read apart: without them (or before the migration) documents print initials
+  useEffect(() => {
+    if (!orgId) { setBranding({ logoPath: '', stampPath: '' }); return; }
+    let live = true;
+    fetchBranding(orgId)
+      .then(b => { if (live) setBranding(b); })
+      .catch(err => console.warn('[boot] logo and stamp not read:', err?.message ?? err));
+    return () => { live = false; };
+  }, [orgId]);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(MOCK);
   const [planStatus,    setPlanStatus]    = useState<PlanStatus>('free');
   const [planRenewsAt,  setPlanRenewsAt]  = useState<string | null>(null);
@@ -449,7 +463,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       needsOnboarding, completeOnboarding,
       openingBalancesAdopted, setOpeningBalancesAdopted,
       plan, subscribedPlan, planStatus, planRenewsAt, trialEndsAt, hasFeature, refreshPlan,
-      modules, suspended, isPlatformAdmin,
+      modules, suspended, isPlatformAdmin, branding, setBranding,
       loading,
       showToast,
     }}>

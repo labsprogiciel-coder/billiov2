@@ -16,6 +16,9 @@ export async function renderCreditNotePdf(opts: {
   client: InvoicePDFProps['client'];
   biz: InvoicePDFProps['biz'];
   template: InvoicePDFProps['template'];
+  /** Logo, and the stamp frozen at issue (PRO-252), as data: URLs */
+  logo?: string;
+  stamp?: string;
 }): Promise<Blob> {
   const { creditNote: cn, invoice } = opts;
   // Credit notes from before PRO-168 only have an amount: one line for it
@@ -32,6 +35,8 @@ export async function renderCreditNotePdf(opts: {
     lines,
     client: opts.client,
     biz: opts.biz,
+    logo: opts.logo,
+    stamp: cn.status === 'issued' ? opts.stamp : undefined,
     title: 'Facture d’avoir',
     documentKind: 'avoir',
     clientLabel: 'Avoir au profit de',

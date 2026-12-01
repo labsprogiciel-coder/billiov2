@@ -1,4 +1,6 @@
 import { invoiceRef } from '@/lib/invoice-number';
+import { useOrgBranding } from '@/lib/use-branding';
+import { documentImages } from '@/lib/api/branding';
 import { useState, useEffect } from 'react';
 import { canWrite } from '@/lib/permissions';
 import posthog from 'posthog-js';
@@ -37,7 +39,9 @@ const BillioLogoSvg = () => (
 export default function QuotePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { quotes, invoices, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole } = useApp();
+  const { quotes, invoices, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, branding } = useApp();
+  // The organisation's logo on the document (PRO-252)
+  const { logo } = useOrgBranding();
   const { lines: paymentMethods, status: paymentMethodsStatus } = usePaymentMethods();
   const paymentMethodsReady = paymentMethodsStatus === 'ready';
   const [lines, setLines] = useState<LineItem[]>([]);
@@ -107,7 +111,10 @@ export default function QuotePage() {
     const pdfValid   = quote.valid;
     const pdfAmount  = total;
     try {
+      // A quote never carries the stamp (PRO-252)
+      const { logo } = await documentImages(branding.logoPath);
       const blob = await renderInvoicePdf({
+        logo,
         template: invoiceTemplate,
         invoice: { id: quote.id, subject: pdfSubject, client: quote.client, issued: pdfIssued, due: pdfValid, amount: pdfAmount, status: 'pending', discountPct, notes: quote.notes },
         lines: pdfLines,
@@ -160,7 +167,9 @@ export default function QuotePage() {
           <div className="paper">
             <div className="pp-top">
               <div className="pp-biz">
-                <div className="pp-logo" aria-hidden="true"><BillioLogoSvg /></div>
+                {logo
+                  ? <img className="pp-logo-img" src={logo} alt="Logo de l’entreprise" />
+                  : <div className="pp-logo" aria-hidden="true"><BillioLogoSvg /></div>}
                 <div>
                   <div className="pp-biz-name">{orgSettings.name || 'Mon entreprise'}</div>
                   <div className="pp-biz-meta">

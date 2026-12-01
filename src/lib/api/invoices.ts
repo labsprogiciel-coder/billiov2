@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { INITIAL_INVOICES, mockOwner } from '@/data';
 import type { Invoice } from '@/lib/schemas';
 import { cleanRichText, type RichDoc } from '@/lib/rich-text';
+import { mockStampPath } from '@/lib/api/branding';
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
 
@@ -18,6 +19,7 @@ export function dbToInvoice(row: Record<string, unknown>): Invoice {
     firstIssuedAt: row.first_issued_at ? String(row.first_issued_at) : undefined,
     number:      row.number ? String(row.number) : undefined,
     issuedByName: row.issued_by_name ? String(row.issued_by_name) : undefined,
+    stampPath:   row.stamp_path ? String(row.stamp_path) : undefined,
     issueSnapshot: row.issue_snapshot && typeof row.issue_snapshot === 'object' ? row.issue_snapshot as Invoice['issueSnapshot'] : undefined,
     originalPrintedAt: row.original_printed_at ? String(row.original_printed_at) : undefined,
     ownerId:     row.owner_id ? String(row.owner_id) : undefined,
@@ -80,11 +82,13 @@ export async function createInvoice(
 /** Returns the invoice's first issue time and legal number, as the database set them. */
 export async function updateInvoice(
   orgId: string, id: string,
-  patch: Partial<Pick<Invoice, 'status' | 'subject' | 'client' | 'issued' | 'due' | 'amount' | 'discountPct'>> & { notes?: RichDoc | null },
+  patch: Partial<Pick<Invoice, 'status' | 'subject' | 'client' | 'issued' | 'due' | 'amount' | 'discountPct'>> & { notes?: RichDoc | null;
+    /** When issuing: print the company stamp (PRO-252). Sent only when true, so a database without the column still issues */
+    stamped?: boolean },
   /** Only while the stored invoice is still a draft (the editor's saves): no row otherwise, and it throws */
   opts: { onlyDraft?: boolean } = {},
-): Promise<{ firstIssuedAt?: string; number?: string; issuedByName?: string; issueSnapshot?: Invoice['issueSnapshot'] }> {
-  if (MOCK) return patch.status && patch.status !== 'draft' ? { number: mockNumber() } : {};
+): Promise<{ firstIssuedAt?: string; number?: string; issuedByName?: string; issueSnapshot?: Invoice['issueSnapshot']; stampPath?: string }> {
+  if (MOCK) return patch.status && patch.status !== 'draft' ? { number: mockNumber(), stampPath: patch.stamped ? mockStampPath() || undefined : undefined } : {};
   const dbPatch: Record<string, unknown> = {};
   if (patch.status      !== undefined) dbPatch.status       = patch.status;
   if (patch.subject     !== undefined) dbPatch.subject      = patch.subject;
@@ -94,17 +98,19 @@ export async function updateInvoice(
   if (patch.amount      !== undefined) dbPatch.amount       = patch.amount;
   if (patch.discountPct !== undefined) dbPatch.discount_pct = patch.discountPct;
   if (patch.notes       !== undefined) dbPatch.notes        = patch.notes;
+  if (patch.stamped) dbPatch.stamped = true;
   let query = supabase.from('invoices').update(dbPatch).eq('org_id', orgId).eq('id', id);
   if (opts.onlyDraft) query = query.eq('status', 'draft');
-  const { data, error } = await query.select('first_issued_at, number, issued_by_name, issue_snapshot').maybeSingle();
+  const { data, error } = await query.select(`first_issued_at, number, issued_by_name, issue_snapshot${patch.stamped ? ', stamp_path' : ''}`).maybeSingle();
   if (error) throw error;
   // No row: the invoice was deleted meanwhile, or this user can't change it
   if (!data) throw new Error(`invoice ${id} not found or not writable`);
-  const row = data as { first_issued_at?: string | null; number?: string | null; issued_by_name?: string | null; issue_snapshot?: unknown };
+  const row = data as { first_issued_at?: string | null; number?: string | null; issued_by_name?: string | null; issue_snapshot?: unknown; stamp_path?: string | null };
   return {
     firstIssuedAt: row.first_issued_at ? String(row.first_issued_at) : undefined, number: row.number ?? undefined, issuedByName: row.issued_by_name ?? undefined,
     // Taken by the database at issue (PRO-144): the PDF right after needs it, before realtime brings it
     issueSnapshot: row.issue_snapshot && typeof row.issue_snapshot === 'object' ? row.issue_snapshot as Invoice['issueSnapshot'] : undefined,
+    stampPath: row.stamp_path ?? undefined,
   };
 }
 

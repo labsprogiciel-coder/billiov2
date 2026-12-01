@@ -1,6 +1,7 @@
 // The panels beside an invoice in the ERP look (PRO-166): Règlement,
 // Comptabilité (admins and accountants), Client, Responsable and Activité.
 
+import { documentImages } from '@/lib/api/branding';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { OwnerLine } from '@/components/owner/OwnerControls';
@@ -49,7 +50,7 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   /** Goes up once a payment, issue, credit note or edit has been posted: entries are read again. */
   refreshKey?: number;
 }) {
-  const { invoices, payments, quotes, products, orgId, activity: teamActivity, clientsMap, orgSettings, invoiceTemplate, showToast } = useApp();
+  const { invoices, payments, quotes, products, orgId, activity: teamActivity, clientsMap, orgSettings, invoiceTemplate, showToast, branding } = useApp();
   const { postable, credits, writable } = usePermissions();
   const navigate = useNavigate();
   // null while loading; 'error' when the entries couldn't be read (not the same as none)
@@ -127,7 +128,8 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
       // else the invoice's sales entry, else the invoice as shown here
       const { vat: chargedVat, estimated } = legacyCreditVat(Array.isArray(entries) ? entries : null, cn.id, invoice.id, vatOnInvoice);
       if (estimated && cn.lines.length === 0) showToast('L’écriture de cet ancien avoir n’a pas pu être lue : la TVA du PDF est estimée d’après la facture.', true);
-      showPdf(await renderCreditNotePdf({ creditNote: cn, invoice, chargedVat, client: rec, biz: orgSettings, template: invoiceTemplate }), tab);
+      const images = await documentImages(branding.logoPath, cn.status === 'issued' ? cn.stampPath : undefined);
+      showPdf(await renderCreditNotePdf({ creditNote: cn, invoice, chargedVat, client: rec, biz: orgSettings, template: invoiceTemplate, ...images }), tab);
     } catch (err) {
       tab?.close();
       console.error('[creditNotePdf]', err);
