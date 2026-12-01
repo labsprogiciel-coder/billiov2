@@ -336,6 +336,7 @@ function makeStyles(t: PaperConfig) {
       lhRule: { borderBottomWidth: 2, borderBottomColor: acc, marginTop: 8 },
       lhRuleThin: { borderBottomWidth: 0.7, borderBottomColor: acc, marginTop: 1.5, marginBottom: sp(14) },
       lhTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, marginBottom: sp(12) },
+      lhStack: { marginBottom: sp(12) },
       lhTitle: { fontSize: 11.5, ...bold, textDecoration: 'underline' },
       lhText: { fontSize: 9, lineHeight: 1.45 },
       lhSmall: { fontSize: 7.5, color: '#444444', lineHeight: 1.4 },
@@ -681,6 +682,26 @@ export function InvoicePDFDocument({
       <Text style={[s.lhCell, s.lhAmount]}>{value}</Text>
     </View>
   );
+  const lhTitleBlock = (
+    <>
+      <Text style={s.lhTitle}>{title.toUpperCase()} N° {invoiceRef(invoice)}</Text>
+      {creditNote ? (
+        <View style={{ marginTop: 4 }}>
+          <Text style={s.lhText}>Nature : {creditNote.nature}</Text>
+          <Text style={s.lhText}>Facture d’origine : {creditNote.originalRef === 'RRR' ? 'RRR' : `${creditNote.originalRef} du ${pdfFmtDate(creditNote.originalIssued)}`}</Text>
+        </View>
+      ) : null}
+    </>
+  );
+  const lhDateBlock = (
+    <>
+      <Text style={[s.lhText, { textAlign: 'right' }]}>{biz.city ? `${biz.city}, le ` : 'Le '}{pdfFmtDate(invoice.issued)}</Text>
+      {/* DGI mentions w and y: when the invoice was issued, and by whom */}
+      {invoice.firstIssuedAt
+        ? <Text style={[s.lhSmall, { textAlign: 'right' }]}>{creditNote ? 'Émis' : 'Émise'} le {pdfFmtDateTime(invoice.firstIssuedAt)}{invoice.issuedByName ? ` par ${invoice.issuedByName}` : ''}</Text>
+        : null}
+    </>
+  );
   const letter = !isLetter ? null : {
     top: (
       <>
@@ -694,36 +715,30 @@ export function InvoicePDFDocument({
         </View>
         <View style={s.lhRule} />
         <View style={s.lhRuleThin} />
-        <View style={s.lhTop}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.lhTitle}>{title.toUpperCase()} N° {invoiceRef(invoice)}</Text>
-            {creditNote ? (
-              <View style={{ marginTop: 4 }}>
-                <Text style={s.lhText}>Nature : {creditNote.nature}</Text>
-                <Text style={s.lhText}>Facture d’origine : {creditNote.originalRef === 'RRR' ? 'RRR' : `${creditNote.originalRef} du ${pdfFmtDate(creditNote.originalIssued)}`}</Text>
-              </View>
-            ) : null}
-            {!t.clientBox && (
-              <View style={{ flexDirection: 'row', gap: 4, marginTop: 8 }}>
-                <Text style={s.lhText}><Text style={s.lhLabel}>{clientLabel === 'Facturé à' ? 'DOIT' : clientLabel.toUpperCase()}</Text> :</Text>
-                <View style={{ flex: 1 }}>{lhClient}</View>
-              </View>
-            )}
-          </View>
-          <View style={{ width: t.clientBox ? 230 : 190 }}>
-            <Text style={[s.lhText, { textAlign: 'right' }]}>{biz.city ? `${biz.city}, le ` : 'Le '}{pdfFmtDate(invoice.issued)}</Text>
-            {/* DGI mentions w and y: when the invoice was issued, and by whom */}
-            {invoice.firstIssuedAt
-              ? <Text style={[s.lhSmall, { textAlign: 'right' }]}>{creditNote ? 'Émis' : 'Émise'} le {pdfFmtDateTime(invoice.firstIssuedAt)}{invoice.issuedByName ? ` par ${invoice.issuedByName}` : ''}</Text>
-              : null}
-            {t.clientBox && (
+        {t.clientBox ? (
+          <View style={s.lhTop}>
+            <View style={{ flex: 1 }}>
+              {lhTitleBlock}
+            </View>
+            <View style={{ width: 230 }}>
+              {lhDateBlock}
               <View style={s.lhBox}>
                 <Text style={s.lhBoxLabel}>{clientLabel === 'Facturé à' ? 'Client' : clientLabel}</Text>
                 {lhClient}
               </View>
-            )}
+            </View>
           </View>
-        </View>
+        ) : (
+          // Sober model: date at the top right, then the title centred, then the client
+          <View style={s.lhStack}>
+            {lhDateBlock}
+            <View style={{ alignItems: 'center', marginTop: 12 }}>{lhTitleBlock}</View>
+            <View style={{ flexDirection: 'row', gap: 4, marginTop: 12 }}>
+              <Text style={s.lhText}><Text style={s.lhLabel}>{clientLabel === 'Facturé à' ? 'DOIT' : clientLabel.toUpperCase()}</Text> :</Text>
+              <View style={{ flex: 1 }}>{lhClient}</View>
+            </View>
+          </View>
+        )}
       </>
     ),
     subject: subjectText

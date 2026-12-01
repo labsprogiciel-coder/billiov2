@@ -471,6 +471,12 @@ function LetterheadBody({ cfg }: { cfg: PaperConfig }) {
       <div>{CLI.taxRegime} · {CLI.fiscalDivision}</div>
     </>
   );
+  const dateBlock = (
+    <>
+      <div>{biz.city || 'Ouagadougou'}, le {inv.issued}</div>
+      <div className="tp-lh-issued">Émise le {inv.issued} à 10 h 42 par l’opérateur</div>
+    </>
+  );
   return (
     <div className={`tp-lh tp-lh-${cfg.tableStyle} tp-lh-tot-${cfg.totalStyle}`}>
       <div className="tp-lh-head">
@@ -483,18 +489,26 @@ function LetterheadBody({ cfg }: { cfg: PaperConfig }) {
       </div>
       <div className="tp-lh-rule" />
 
-      <div className="tp-lh-top">
-        <div className="tp-lh-top-left">
-          <div className="tp-lh-title">FACTURE N° {inv.id}</div>
-          {!cfg.clientBox && <div className="tp-lh-doit"><div><u><b>DOIT</b></u> :</div><div>{client}</div></div>}
+      {cfg.clientBox ? (
+        <div className="tp-lh-top">
+          <div className="tp-lh-top-left">
+            <div className="tp-lh-title">FACTURE N° {inv.id}</div>
+            <div className="tp-lh-subject"><u><b>Objet</b></u> : {inv.subject}</div>
+          </div>
+          <div className="tp-lh-top-right">
+            {dateBlock}
+            <div className="tp-lh-box"><div className="tp-lh-box-label">Client</div>{client}</div>
+          </div>
+        </div>
+      ) : (
+        // Sober model: date at the top right, then the title centred, then the client
+        <div className="tp-lh-stack">
+          <div className="tp-lh-top-right tp-lh-date">{dateBlock}</div>
+          <div className="tp-lh-title tp-lh-title-center">FACTURE N° {inv.id}</div>
+          <div className="tp-lh-doit"><div><u><b>DOIT</b></u> :</div><div>{client}</div></div>
           <div className="tp-lh-subject"><u><b>Objet</b></u> : {inv.subject}</div>
         </div>
-        <div className="tp-lh-top-right">
-          <div>{biz.city || 'Ouagadougou'}, le {inv.issued}</div>
-          <div className="tp-lh-issued">Émise le {inv.issued} à 10 h 42 par l’opérateur</div>
-          {cfg.clientBox && <div className="tp-lh-box"><div className="tp-lh-box-label">Client</div>{client}</div>}
-        </div>
-      </div>
+      )}
 
       <table className="tp-lh-table">
         <thead>

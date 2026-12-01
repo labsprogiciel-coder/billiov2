@@ -2566,6 +2566,9 @@ html[data-ui="v2"] .page-section { display: none; }
 .tp-lh-top { display: flex; justify-content: space-between; gap: 24px; margin-top: 20px; }
 .tp-lh-top-left { flex: 1; min-width: 0; }
 .tp-lh-top-right { text-align: right; max-width: 46%; }
+.tp-lh-stack { margin-top: 20px; }
+.tp-lh-date { max-width: none; }
+.tp-lh-title-center { text-align: center; margin-top: 18px; }
 .tp-lh-issued { font-size: .82em; font-style: italic; }
 .tp-lh-title { font-size: 1.15em; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .tp-lh-doit { display: flex; gap: 6px; margin-top: 16px; }
