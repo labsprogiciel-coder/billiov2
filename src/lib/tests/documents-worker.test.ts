@@ -249,12 +249,14 @@ describe('clairicRequest', () => {
     const req = clairicRequest(new Uint8Array([104, 105]), 'image/png', '2026-12-05');
     expect(req).toMatchObject({ model: 'clairic', reference_date: '2026-12-05', images: ['data:image/png;base64,aGk='] });
     expect(req.documents).toBeUndefined();
-    expect(String(req.state)).toContain('Burkina Faso');
+    // text answers are spans of the state: no context sentence there
+    expect(req.state).toBe('');
     const fields = req.fields as Record<string, Record<string, unknown>>;
     expect(Object.keys(fields)).toEqual(['kind', 'doc_date', 'doc_number', 'supplier_name', 'supplier_ifu', 'amount_ht', 'amount_tva', 'amount_ttc']);
     expect(fields.kind).toMatchObject({ type: 'enum', enum: ['recu', 'facture_fournisseur', 'releve', 'contrat', 'attestation', 'autre'] });
     expect(fields.doc_date).toMatchObject({ type: 'date', source_only: true });
     expect(fields.amount_ttc).toMatchObject({ type: 'number', integer: true, minimum: 0, unit: 'XOF', source_only: true });
+    expect(String(fields.amount_ttc!.instructions)).toContain('F CFA');
   });
 
   it('only uses keys valid for each field type', () => {
