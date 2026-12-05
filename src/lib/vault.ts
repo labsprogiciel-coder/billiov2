@@ -405,3 +405,59 @@ export function linkLabel(key: LinkKey, id: string, ctx: LinkLabelContext): stri
 export function docLinks(doc: Pick<VaultDocument, 'links'>): VaultLink[] {
   return LINK_KEYS.flatMap(key => (doc.links[key] ? [{ key, id: doc.links[key]! }] : []));
 }
+
+// ---- a client's documents (the « Documents » section of the client record) ----------------------------------------
+
+/**
+ * The Coffre's documents of one client: those linked to the client, to one of its invoices or to one of its
+ * quotes, and its KYB files (read-only). Newest first: by the document's date, else the day it was added.
+ */
+export function clientVaultDocuments(
+  docs: VaultDocument[], clientCode: string, invoiceIds: Iterable<string>, quoteIds: Iterable<string>,
+): VaultDocument[] {
+  if (!clientCode) return [];
+  const inv = new Set(invoiceIds);
+  const quo = new Set(quoteIds);
+  const day = (d: VaultDocument) => d.docDate ?? d.uploadedAt.slice(0, 10);
+  return docs
+    .filter(d => d.links.clientCode === clientCode
+      || (!!d.links.invoiceId && inv.has(d.links.invoiceId))
+      || (!!d.links.quoteId && quo.has(d.links.quoteId)))
+    .sort((a, b) => day(b).localeCompare(day(a)) || b.uploadedAt.localeCompare(a.uploadedAt));
+}
+
+/** How a document of the client record is tied to the client: its KYB file, directly, or via an invoice or quote. */
+export type ClientDocVia = { key: 'kyb' } | { key: 'clientCode' } | { key: 'invoiceId'; id: string } | { key: 'quoteId'; id: string };
+
+export function clientDocVia(doc: VaultDocument, clientCode: string): ClientDocVia {
+  if (doc.source === 'kyb') return { key: 'kyb' };
+  if (doc.links.clientCode === clientCode) return { key: 'clientCode' };
+  if (doc.links.invoiceId) return { key: 'invoiceId', id: doc.links.invoiceId };
+  if (doc.links.quoteId) return { key: 'quoteId', id: doc.links.quoteId };
+  return { key: 'clientCode' };
+}
+
+/**
+ * The pill of a document in the client record: « À vérifier » when values read need checking, the reading state
+ * when it isn't read (« Lecture… », « Échec de lecture »…), else nothing.
+ */
+export function clientDocState(doc: VaultDocument, today = todayIso()): { label: string; tone: ReturnType<typeof readStateTone> } | null {
+  if (doc.source !== 'vault') return null;
+  if (fieldsToCheck(doc, today).length) return { label: 'À vérifier', tone: 'partial' };
+  if (doc.readStatus === 'read' || doc.readStatus === 'to_check') return null;
+  return { label: readStateLabel(doc, today), tone: readStateTone(doc, today) };
+}
+
+/** The link columns a new document is inserted with (an import from a record is linked to it from the start). */
+export function insertLinks(link?: VaultLink): Partial<Record<string, string>> {
+  return link ? { [LINK_COLUMN[link.key]]: link.id } : {};
+}
+
+/**
+ * The link to set once a document is read: none when it was imported for a given record (it is linked already,
+ * never guessed), else the one record it clearly belongs to when it is still unlinked (matchDocument).
+ */
+export function linkAfterReading(read: VaultDocument, ctx: MatchContext, imported?: VaultLink): VaultLink | null {
+  if (imported || !isUnlinked(read)) return null;
+  return matchDocument(read, ctx);
+}

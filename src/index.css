@@ -2755,6 +2755,21 @@ button.vault-field:focus-visible { outline: 2px solid var(--brand); outline-offs
 .vault-chip-x:hover { background: var(--color-border-tertiary); color: var(--color-text-primary); }
 .vault-link-pick { display: grid; gap: 8px; width: 100%; }
 .vault-footer { display: flex; align-items: center; gap: 8px; padding-top: 14px; border-top: 0.5px solid var(--color-border-tertiary); }
+/* The Coffre's « Documents » of a client record (PRO-193) */
+.vault-client-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); background: var(--color-background-secondary); font-size: 13px; color: var(--color-text-secondary); }
+.vault-client-filter b { color: var(--color-text-primary); }
+.vault-client-filter .btn { margin-left: auto; }
+.cr-vault-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; }
+.cr-vault-head h3 { margin: 0 auto 0 0; }
+.cr-vault-head .btn-sm { padding: 2px 8px; font-size: 12px; gap: 4px; text-decoration: none; }
+.cr-docs.cr-vault-list li { grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: 2px; padding: 4px 0; }
+.cr-vault-ico { grid-row: span 2; align-self: start; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--brand-tint); color: var(--brand); }
+.cr-vault-ico.kyb { background: var(--color-background-secondary); color: var(--color-text-secondary); }
+.cr-vault-title { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.cr-vault-sub { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--color-text-tertiary); }
+.cr-vault-drop { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1.5px dashed var(--color-border-secondary); border-radius: var(--border-radius-md); font-size: 12.5px; color: var(--color-text-secondary); transition: border-color .12s, background .12s; }
+.cr-vault-drop b { color: var(--color-text-primary); font-weight: 600; }
+.cr-vault-drop.over { border-color: var(--ai); background: var(--ai-tint); }
 @media (max-width: 640px) {
   .vault-drop { flex-wrap: wrap; }
   .vault-read-grid { grid-template-columns: 1fr; }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONFIDENCE_MIN, applyPatch, correctionPatch, crossChecks, docLinks, fieldState, fieldsToCheck, isUnlinked,
   kybToVault, linkLabel, matchDocument, normaliseIfu, normaliseName, parseAmount, parseFieldInput,
-  canReread, isStaleReading, readStateLabel, readStateTone, recomputeFromTtc, safeFileName, titleFromFileName, vatRateOf, vaultFileError,
+  canReread, clientDocState, clientDocVia, clientVaultDocuments, insertLinks, isStaleReading, linkAfterReading, readStateLabel, readStateTone, recomputeFromTtc, safeFileName, titleFromFileName, vatRateOf, vaultFileError,
   type FieldMeta, type MatchContext, type VaultDocument,
 } from '@/lib/vault';
 
@@ -248,5 +248,85 @@ describe('links', () => {
       'Kaboré & Fils', 'Facture FACT-2026-0004', 'Facture fournisseur FA-0012 · BurkinaFarm',
     ]);
     expect(isUnlinked(doc())).toBe(true);
+  });
+});
+
+describe('clientVaultDocuments', () => {
+  const kyb = kybToVault({ id: 'k1', clientCode: 'C1', docType: 'rccm', filePath: 'C1/rccm.pdf', fileName: 'rccm.pdf', status: 'verified', issuedOn: '2026-01-10', uploadedAt: '2026-01-11T08:00:00Z' }, 'RCCM');
+  const docs = [
+    doc({ id: 'direct', links: { clientCode: 'C1' }, docDate: '2026-11-03' }),
+    doc({ id: 'inv', links: { invoiceId: 'INV-1' }, uploadedAt: '2026-12-02T09:00:00Z' }),
+    doc({ id: 'quote', links: { quoteId: 'DEV-1' }, docDate: '2026-10-01' }),
+    doc({ id: 'other-client', links: { clientCode: 'C2' }, docDate: '2026-12-04' }),
+    doc({ id: 'other-inv', links: { invoiceId: 'INV-9' } }),
+    doc({ id: 'unlinked' }),
+    kyb,
+  ];
+
+  it('keeps the documents of the client, its invoices, its quotes and its KYB files, newest first', () => {
+    expect(clientVaultDocuments(docs, 'C1', ['INV-1'], ['DEV-1']).map(d => d.id)).toEqual(['inv', 'direct', 'quote', 'kyb:k1']);
+  });
+
+  it('dates a document without a date by the day it was added, and breaks ties by the upload time', () => {
+    const a = doc({ id: 'a', links: { clientCode: 'C1' }, uploadedAt: '2026-12-01T08:00:00Z' });
+    const b = doc({ id: 'b', links: { clientCode: 'C1' }, docDate: '2026-12-01', uploadedAt: '2026-12-01T10:00:00Z' });
+    expect(clientVaultDocuments([a, b], 'C1', [], []).map(d => d.id)).toEqual(['b', 'a']);
+  });
+
+  it('gives nothing without a client', () => {
+    expect(clientVaultDocuments(docs, '', ['INV-1'], [])).toEqual([]);
+  });
+
+  it('says how each document is tied to the client', () => {
+    expect(clientDocVia(docs[0]!, 'C1')).toEqual({ key: 'clientCode' });
+    expect(clientDocVia(docs[1]!, 'C1')).toEqual({ key: 'invoiceId', id: 'INV-1' });
+    expect(clientDocVia(docs[2]!, 'C1')).toEqual({ key: 'quoteId', id: 'DEV-1' });
+    expect(clientDocVia(kyb, 'C1')).toEqual({ key: 'kyb' });
+    // linked to the client and to one of its invoices: to the client first
+    expect(clientDocVia(doc({ links: { clientCode: 'C1', invoiceId: 'INV-1' } }), 'C1')).toEqual({ key: 'clientCode' });
+  });
+});
+
+describe('clientDocState', () => {
+  it('shows « À vérifier » when a value read needs checking', () => {
+    const d = invoiceRead({ readStatus: 'to_check', fields: { ...invoiceRead().fields, amount_ttc: ocr(0.4) } });
+    expect(clientDocState(d, TODAY)).toEqual({ label: 'À vérifier', tone: 'partial' });
+  });
+
+  it('shows the reading state when the document is not read, nothing once read', () => {
+    expect(clientDocState(doc({ readStatus: 'reading', readAt: new Date().toISOString() }), TODAY)?.label).toBe('Lecture…');
+    expect(clientDocState(doc({ readStatus: 'failed' }), TODAY)?.label).toBe('Échec de lecture');
+    expect(clientDocState(doc({ readStatus: 'pending' }), TODAY)?.label).toBe('Non lu');
+    expect(clientDocState(invoiceRead(), TODAY)).toBeNull();
+  });
+
+  it('shows nothing for a KYB file', () => {
+    const k = kybToVault({ id: 'k1', clientCode: 'C1', docType: 'rccm', filePath: 'p', fileName: 'f.pdf', status: 'pending' }, 'RCCM');
+    expect(clientDocState(k, TODAY)).toBeNull();
+  });
+});
+
+describe('importing for a record', () => {
+  const ctx: MatchContext = {
+    invoices: [{ id: 'INV-7', number: 'FA-0012', client: 'C9' }],
+    clients: [{ code: 'C9', name: 'BurkinaFarm', ifu: '00045678D' }],
+    supplierBills: [],
+  };
+
+  it('inserts the document with its link', () => {
+    expect(insertLinks({ key: 'clientCode', id: 'C1' })).toEqual({ client_code: 'C1' });
+    expect(insertLinks()).toEqual({});
+  });
+
+  it('never matches a document imported for a record to another one', () => {
+    const read = invoiceRead({ links: { clientCode: 'C1' } });
+    expect(linkAfterReading(read, ctx, { key: 'clientCode', id: 'C1' })).toBeNull();
+    // even if the link were lost on the way
+    expect(linkAfterReading(invoiceRead(), ctx, { key: 'clientCode', id: 'C1' })).toBeNull();
+  });
+
+  it('matches a plain import that is still unlinked, and leaves a linked one alone', () => {
+    expect(linkAfterReading(invoiceRead(), ctx)).toEqual({ key: 'invoiceId', id: 'INV-7' });
+    expect(linkAfterReading(invoiceRead({ links: { clientCode: 'C1' } }), ctx)).toBeNull();
   });
 });

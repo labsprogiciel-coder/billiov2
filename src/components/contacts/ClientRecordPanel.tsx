@@ -1,9 +1,10 @@
 // A client's record beside the list (PRO-169): identity and tax details,
-// contact, Responsable, ledger account, figures, latest invoices and quotes,
-// and the actions on it.
+// contact, Responsable, ledger account, figures, KYB file, documents of the
+// Coffre, latest invoices and quotes, and the actions on it.
 
 import { useEffect, useRef, useState } from 'react';
 import KybSection from '@/components/contacts/KybSection';
+import ClientVaultSection, { type ClientVaultProps } from '@/components/contacts/ClientVaultSection';
 import type { ClientDocumentsApi } from '@/lib/use-client-documents';
 import { useApp } from '@/context/AppContext';
 import { useNavigate } from 'react-router-dom';
@@ -23,10 +24,12 @@ import { clientInitials, fmt, fmtCompact, fmtDate } from '@/data';
 
 const STATUS: Record<ClientRow['status'], string> = { active: 'Actif', lead: 'Prospect', inactive: 'Inactif' };
 
-export default function ClientRecordPanel({ client, year, docs, kyb, onEdit, onDelete, onClose }: {
+export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEdit, onDelete, onClose }: {
   client: ClientRow | null;
   /** The KYB documents (PRO-176). */
   kyb?: ClientDocumentsApi;
+  /** The client's documents of the Coffre (PRO-193); left out when the plan has no Coffre. */
+  vault?: Omit<ClientVaultProps, 'writable'>;
   year: number;
   docs: { invoices: InvoiceRow[]; quotes: Quote[]; invoiceCount: number; quoteCount: number };
   onEdit: (code: string) => void;
@@ -129,6 +132,8 @@ export default function ClientRecordPanel({ client, year, docs, kyb, onEdit, onD
           orgName={orgName}
         />
       )}
+
+      {vault && <ClientVaultSection client={client} writable={writable} {...vault} />}
 
       <section className="cr-section">
         <h3>Factures <span className="cr-count">{docs.invoiceCount}</span></h3>
