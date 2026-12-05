@@ -54,7 +54,6 @@ export default function IssueStampDialog({ kind, stampPath, client, amount, issu
             </span>
             <span className="issue-stamp-thumb" aria-hidden="true">{stamp ? <img src={stamp} alt="" /> : null}</span>
           </label>
-          <p className="issue-modal-note">Cochée par défaut ; décochez-la pour ce document seulement.</p>
         </div>
         <div className="inv-modal-foot">
           <button className="btn" onClick={onClose}>Annuler</button>
