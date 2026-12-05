@@ -3,7 +3,9 @@ account_id = "b387ad0edb069857cdf76793aa0855cc"
 compatibility_date = "2025-06-09"
 
 # The app is served as static files. Only /api/* runs the Worker code in
-# worker/index.ts (the in-app assistant's CopilotKit runtime).
+# worker/index.ts: the in-app assistant's CopilotKit runtime, online payments
+# through Paygate (worker/paygate.ts) and the Coffre's automatic reading of
+# documents (worker/documents.ts).
 main = "worker/index.ts"
 compatibility_flags = ["nodejs_compat"]
 
@@ -12,6 +14,13 @@ directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
+
+# Workers AI, for the Coffre's automatic reading of documents (PRO-193,
+# POST /api/documents/:id/read, model @cf/cloudflare/clairic). No secret: the
+# binding deploys with this file; it also needs SUPABASE_SERVICE_ROLE_KEY (below).
+# Note: `wrangler dev` calls the remote AI (Cloudflare login, billed usage).
+[ai]
+binding = "AI"
 
 # Public values the Worker reads (not secrets). ANTHROPIC_API_KEY is a secret:
 # set it in the dashboard (Settings → Variables and Secrets) or with
@@ -23,6 +32,10 @@ run_worker_first = ["/api/*"]
 #   PAYGATE_WEBHOOK_SECRET     the secret Paygate signs its webhooks to Billio with (whsec_…)
 # and PAYGATE_URL below, set to the Paygate Worker's address. Without them the payment page answers
 # « pas encore disponible » and nothing is charged.
+#
+# The Coffre's reading (worker/documents.ts) uses the [ai] binding above and
+# SUPABASE_SERVICE_ROLE_KEY, only to store the result through
+# apply_document_reading; without them it answers 503 not_configured.
 [vars]
 SUPABASE_URL = "https://kqywszzcivoxxxsljlzw.supabase.co"
 # PAYGATE_URL = "https://paygate.<your-subdomain>.workers.dev"

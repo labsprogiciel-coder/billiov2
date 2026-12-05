@@ -22,6 +22,8 @@ export const ROUTE_FEATURE: Record<string, Feature> = {
   '/accounting/tax':                  'accounting_syscohada',
   '/accounting/fixed-assets':         'fixed_assets',
   '/accounting/period-closing':       'period_closing',
+  // The Coffre (PRO-193): documents and receipts, with the SYSCOHADA accounting
+  '/accounting/coffre':               'accounting_syscohada',
 };
 
 export interface MenuLink {
@@ -49,6 +51,7 @@ export const ACCOUNTING_MENU: MenuGroup[] = [
     acc('Journaux',        'Écritures VT, AC, BQ, CA, OD',       '/accounting/journals'),
     acc('À-nouveaux',      'Soldes d’ouverture de l’exercice',   '/accounting/opening-balances'),
     acc('Immobilisations', 'Registre et amortissements',         '/accounting/fixed-assets'),
+    acc('Coffre',          'Documents et pièces',                '/accounting/coffre'),
   ] },
   { title: 'États', links: [
     acc('Balance',          'Soldes de tous les comptes', '/accounting/trial-balance'),

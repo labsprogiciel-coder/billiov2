@@ -43,6 +43,7 @@ const FixedAssetsPage        = lazy(() => import('./pages/accounting/FixedAssets
 const TaxPage                = lazy(() => import('./pages/accounting/TaxPage'));
 const PeriodClosingPage      = lazy(() => import('./pages/accounting/PeriodClosingPage'));
 const OpeningBalancesPage    = lazy(() => import('./pages/accounting/OpeningBalancesPage'));
+const VaultPage              = lazy(() => import('./pages/accounting/VaultPage'));
 // Billio's own back office (PRO-250): its shell and pages load only for platform admins
 const AdminShell             = lazy(() => import('./components/admin/AdminShell'));
 const AdminOrgsPage          = lazy(() => import('./pages/admin/AdminOrgsPage'));
@@ -156,6 +157,7 @@ export default function App() {
               <Route path="/accounting/tax"                  element={<Gated feature="accounting_syscohada" title="Fiscalité"><TaxPage /></Gated>} />
               <Route path="/accounting/period-closing"       element={<Gated feature="period_closing" title="Clôture"><PeriodClosingPage /></Gated>} />
               <Route path="/accounting/opening-balances"     element={<Gated feature="accounting_syscohada" title="Ouverture"><OpeningBalancesPage /></Gated>} />
+              <Route path="/accounting/coffre"               element={<Gated feature="accounting_syscohada" title="Coffre"><VaultPage /></Gated>} />
               <Route path="/accounting/*" element={<Navigate to="/dashboard" replace />} />
             </Route>
             {/* Reports aren't built yet; old links land on the dashboard */}
