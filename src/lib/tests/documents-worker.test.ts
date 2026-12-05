@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { clairicRequest, handleDocuments, parseClairic, type AiRunner, type DocumentsEnv } from '../../../worker/documents';
+import { CLAIRIC_FIELDS, clairicRequest, handleDocuments, parseClairic, type AiRunner, type DocumentsEnv } from '../../../worker/documents';
 import { crossChecks, needsCheck, normaliseIfu, normaliseKind, readingStatus } from '../../../worker/vault-rules';
 
 // PRO-193: POST /api/documents/:id/read, the Coffre's automatic reading.
@@ -173,7 +173,7 @@ describe('/api/documents/:id/read', () => {
 
     expect(run).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[0]![0]).toBe('@cf/cloudflare/clairic');
-    expect((run.mock.calls[0]![1] as { images: string[] }).images).toEqual([btoa(String.fromCharCode(0xff, 0xd8, 0xff, 1, 2, 3))]);
+    expect((run.mock.calls[0]![1] as { images: string[] }).images).toEqual([`data:image/jpeg;base64,${btoa(String.fromCharCode(0xff, 0xd8, 0xff, 1, 2, 3))}`]);
     expect(JSON.stringify(body)).not.toContain('service');
   });
 
@@ -235,28 +235,55 @@ describe('/api/documents/:id/read', () => {
   });
 });
 
+// The keys Clairic's input schema allows for each field type; any other key is rejected.
+const COMMON = ['type', 'instructions', 'nullable'];
+const ALLOWED: Record<string, string[]> = {
+  text: [...COMMON, 'knowledge', 'minLength', 'maxLength', 'pattern', 'enum'],
+  number: [...COMMON, 'unit', 'integer', 'decimals', 'knowledge', 'source_only', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'enum'],
+  date: [...COMMON, 'source_only', 'null_threshold'],
+  enum: [...COMMON, 'enum'],
+};
+
 describe('clairicRequest', () => {
-  it('embeds an image as base64, with the fields and the reference date', () => {
+  it('embeds an image as a data URL, with the fields and the reference date', () => {
     const req = clairicRequest(new Uint8Array([104, 105]), 'image/png', '2026-12-05');
-    expect(req).toMatchObject({ model: 'clairic', reference_date: '2026-12-05', images: ['aGk='] });
+    expect(req).toMatchObject({ model: 'clairic', reference_date: '2026-12-05', images: ['data:image/png;base64,aGk='] });
     expect(req.documents).toBeUndefined();
     expect(String(req.state)).toContain('Burkina Faso');
-    const fields = req.fields as Record<string, { type: string; decimals?: number; unit?: string }>;
+    const fields = req.fields as Record<string, Record<string, unknown>>;
     expect(Object.keys(fields)).toEqual(['kind', 'doc_date', 'doc_number', 'supplier_name', 'supplier_ifu', 'amount_ht', 'amount_tva', 'amount_ttc']);
-    expect(fields.doc_date!.type).toBe('date');
-    expect(fields.amount_ttc).toMatchObject({ type: 'number', decimals: 0, unit: 'XOF' });
+    expect(fields.kind).toMatchObject({ type: 'enum', enum: ['recu', 'facture_fournisseur', 'releve', 'contrat', 'attestation', 'autre'] });
+    expect(fields.doc_date).toMatchObject({ type: 'date', source_only: true });
+    expect(fields.amount_ttc).toMatchObject({ type: 'number', integer: true, minimum: 0, unit: 'XOF', source_only: true });
   });
 
-  it('embeds a PDF as a document', () => {
+  it('only uses keys valid for each field type', () => {
+    for (const [name, spec] of Object.entries(CLAIRIC_FIELDS)) {
+      const allowed = ALLOWED[spec.type as string];
+      expect(allowed, `${name}: type ${String(spec.type)}`).toBeDefined();
+      for (const key of Object.keys(spec)) expect(allowed, `${name}.${key}`).toContain(key);
+      // source_only excludes knowledge and null_threshold
+      if (spec.source_only) expect(spec.knowledge ?? spec.null_threshold).toBeUndefined();
+    }
+  });
+
+  it('accepts IFU as printed, refuses anything else', () => {
+    const ifu = new RegExp(CLAIRIC_FIELDS.supplier_ifu.pattern as string);
+    for (const ok of ['00123456X', 'IFU : 0012 3456 X', '00123456-x', 'IFU N° 00123456A']) expect(ifu.test(ok), ok).toBe(true);
+    for (const bad of ['1234567X', '00123456', 'SONABEL']) expect(ifu.test(bad), bad).toBe(false);
+  });
+
+  it('embeds a PDF as a document data URL', () => {
     const req = clairicRequest(new Uint8Array([37, 80, 68, 70]), 'application/pdf', '2026-12-05');
-    expect(req.documents).toEqual(['JVBERg==']);
+    expect(req.documents).toEqual(['data:application/pdf;base64,JVBERg==']);
     expect(req.images).toBeUndefined();
   });
 
   it('encodes files larger than one chunk', () => {
     const bytes = new Uint8Array(100_000).map((_, i) => i % 256);
-    const [b64] = clairicRequest(bytes, 'image/jpeg', '2026-12-05').images as string[];
-    expect(Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0))).toEqual(bytes);
+    const [url] = clairicRequest(bytes, 'image/jpeg', '2026-12-05').images as string[];
+    expect(url!.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(Uint8Array.from(atob(url!.slice('data:image/jpeg;base64,'.length)), (c) => c.charCodeAt(0))).toEqual(bytes);
   });
 });
 

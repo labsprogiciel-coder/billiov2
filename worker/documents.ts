@@ -54,31 +54,39 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-const CLAIRIC_FIELDS: Record<FieldKey, Record<string, unknown>> = {
+// Field specs follow Clairic's input schema: a key the field's type does not take is rejected, so each spec only
+// uses keys valid for its type. Amounts and the date must be printed on the document (source_only): the model
+// never computes or guesses them.
+const AMOUNT = (instructions: string) => ({ type: 'number', integer: true, minimum: 0, unit: 'XOF', source_only: true, instructions });
+
+export const CLAIRIC_FIELDS: Record<FieldKey, Record<string, unknown>> = {
   kind: {
-    type: 'text',
-    instructions: 'Type de pièce, un seul de ces codes : recu (reçu, ticket de caisse), facture_fournisseur (facture reçue d’un fournisseur), releve (relevé bancaire ou de compte), contrat, attestation (attestation, certificat), autre.',
+    type: 'enum',
+    enum: ['recu', 'facture_fournisseur', 'releve', 'contrat', 'attestation', 'autre'],
+    instructions: 'Type de pièce : recu (reçu, ticket de caisse), facture_fournisseur (facture reçue d’un fournisseur), releve (relevé bancaire ou de compte), contrat, attestation (attestation, certificat), autre.',
   },
-  doc_date: { type: 'date', instructions: 'Date du document' },
-  doc_number: { type: 'text', instructions: 'Numéro de facture ou de reçu' },
-  supplier_name: { type: 'text', instructions: 'Nom de l’émetteur (fournisseur)' },
-  supplier_ifu: { type: 'text', instructions: 'IFU de l’émetteur (8 chiffres et une lettre)' },
-  amount_ht: { type: 'number', decimals: 0, unit: 'XOF', instructions: 'Montant hors taxes' },
-  amount_tva: { type: 'number', decimals: 0, unit: 'XOF', instructions: 'Montant de la TVA' },
-  amount_ttc: { type: 'number', decimals: 0, unit: 'XOF', instructions: 'Montant total TTC à payer' },
+  doc_date: { type: 'date', source_only: true, instructions: 'Date du document' },
+  doc_number: { type: 'text', maxLength: 60, instructions: 'Numéro de facture ou de reçu' },
+  supplier_name: { type: 'text', maxLength: 200, instructions: 'Nom de l’émetteur (fournisseur)' },
+  // lenient on purpose: « IFU : 0012 3456 X » is accepted, normaliseIfu() cleans it
+  supplier_ifu: { type: 'text', pattern: '^\\D*(?:\\d[\\s.-]?){8}[A-Za-z]$', maxLength: 30, instructions: 'IFU de l’émetteur (8 chiffres et une lettre)' },
+  amount_ht: AMOUNT('Montant hors taxes'),
+  amount_tva: AMOUNT('Montant de la TVA'),
+  amount_ttc: AMOUNT('Montant total TTC à payer'),
 };
+
+/** An embedded file, as a data URL (Clairic takes no remote URLs). */
+const dataUrl = (bytes: Uint8Array, mime: string) => `data:${mime};base64,${toBase64(bytes)}`;
 
 /** The input of env.AI.run('@cf/cloudflare/clairic', …) for one file. `todayIso` is YYYY-MM-DD. */
 export function clairicRequest(bytes: Uint8Array, mime: string, todayIso: string): Record<string, unknown> {
-  const file = toBase64(bytes);
+  const file = dataUrl(bytes, mime);
   return {
     model: 'clairic',
+    // the context only: with a file attached, the answers are read from the file
     state: 'Pièce comptable d’une entreprise du Burkina Faso (F CFA, TVA 18 %).',
     reference_date: todayIso,
     fields: CLAIRIC_FIELDS,
-    // TODO(PRO-193): confirm the item format against the Clairic API schema. The docs only say images are
-    // "embedded PNG, JPEG or WebP images" and documents "embedded PDFs" (no remote URLs, max 4 images or 4 pages,
-    // 4 MiB each, 8 MiB total); base64 strings are a guess.
     ...(mime === 'application/pdf' ? { documents: [file] } : { images: [file] }),
   };
 }
