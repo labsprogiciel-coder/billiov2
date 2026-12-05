@@ -57,7 +57,10 @@ function toBase64(bytes: Uint8Array): string {
 // Field specs follow Clairic's input schema: a key the field's type does not take is rejected, so each spec only
 // uses keys valid for its type. Amounts and the date must be printed on the document (source_only): the model
 // never computes or guesses them.
-const AMOUNT = (instructions: string) => ({ type: 'number', integer: true, minimum: 0, unit: 'XOF', source_only: true, instructions });
+const AMOUNT = (what: string) => ({
+  type: 'number', integer: true, minimum: 0, unit: 'XOF', source_only: true,
+  instructions: `${what}, en F CFA, tel qu’imprimé sur la pièce (Burkina Faso, TVA 18 %)`,
+});
 
 export const CLAIRIC_FIELDS: Record<FieldKey, Record<string, unknown>> = {
   kind: {
@@ -67,7 +70,7 @@ export const CLAIRIC_FIELDS: Record<FieldKey, Record<string, unknown>> = {
   },
   doc_date: { type: 'date', source_only: true, instructions: 'Date du document' },
   doc_number: { type: 'text', maxLength: 60, instructions: 'Numéro de facture ou de reçu' },
-  supplier_name: { type: 'text', maxLength: 200, instructions: 'Nom de l’émetteur (fournisseur)' },
+  supplier_name: { type: 'text', maxLength: 200, instructions: 'Nom de l’entreprise qui a émis la pièce (le fournisseur), pas celui du client' },
   // lenient on purpose: « IFU : 0012 3456 X » is accepted, normaliseIfu() cleans it
   supplier_ifu: { type: 'text', pattern: '^\\D*(?:\\d[\\s.-]?){8}[A-Za-z]$', maxLength: 30, instructions: 'IFU de l’émetteur (8 chiffres et une lettre)' },
   amount_ht: AMOUNT('Montant hors taxes'),
@@ -83,8 +86,9 @@ export function clairicRequest(bytes: Uint8Array, mime: string, todayIso: string
   const file = dataUrl(bytes, mime);
   return {
     model: 'clairic',
-    // the context only: with a file attached, the answers are read from the file
-    state: 'Pièce comptable d’une entreprise du Burkina Faso (F CFA, TVA 18 %).',
+    // Empty: the answers come from the attached file. Text answers are spans of the state, so a context sentence
+    // here could be returned as a supplier name; the context lives in the field instructions instead.
+    state: '',
     reference_date: todayIso,
     fields: CLAIRIC_FIELDS,
     ...(mime === 'application/pdf' ? { documents: [file] } : { images: [file] }),

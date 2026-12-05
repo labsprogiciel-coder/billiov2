@@ -13,7 +13,7 @@ import { fetchSupplierBills } from '@/lib/api/accounting';
 import { KYB_DOCS, type ClientDocument } from '@/lib/kyb';
 import type { SupplierBill } from '@/lib/accounting-data';
 import {
-  LINK_COLUMN, correctionPatch, isUnlinked, kybToVault, linkPatch, matchDocument, parseFieldInput, vaultFileError,
+  LINK_COLUMN, correctionPatch, isUnlinked, kybToVault, linkAfterReading, linkPatch, parseFieldInput, vaultFileError,
   type DocumentPatch, type FieldKey, type LinkKey, type MatchContext, type VaultDocument, type VaultLink,
 } from '@/lib/vault';
 
@@ -25,8 +25,11 @@ export interface DocumentsApi {
   reload: () => void;
   /** Supplier bills of the organisation, for the « Rattaché à » labels ([] without the accounting tables). */
   supplierBills: SupplierBill[];
-  /** Imports files one after the other; one toast sums it up. */
-  uploadMany: (files: File[]) => Promise<void>;
+  /**
+   * Imports files one after the other; one toast sums it up. With `link`, each file is linked to that record
+   * from the start (an import from a client record) and never matched to another one.
+   */
+  uploadMany: (files: File[], opts?: UploadOptions) => Promise<void>;
   /** Number of files of the current import still being processed. */
   queued: number;
   /** Corrects one value from what the user typed. Returns true when saved. */
@@ -42,15 +45,33 @@ export interface DocumentsApi {
   open: (doc: VaultDocument, download?: boolean) => Promise<void>;
 }
 
+export interface UploadOptions { link?: VaultLink }
+
+export interface DocumentsOptions {
+  /**
+   * The KYB files when the page has them already (the Contacts page, useClientDocuments): they aren't fetched
+   * a second time. Left out, the hook fetches them (the Coffre).
+   */
+  kyb?: ClientDocument[];
+  /** false: no supplier bills (they only label links and match imports of the Coffre). Default true. */
+  supplierBills?: boolean;
+  /** false: nothing is fetched (the organisation's plan has no Coffre). Default true. */
+  enabled?: boolean;
+}
+
 const kybLabel = (docType: string) =>
   Object.values(KYB_DOCS).flat().find(d => d.key === docType)?.label ?? 'Document KYB';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-export function useDocuments(): DocumentsApi {
+export function useDocuments(opts: DocumentsOptions = {}): DocumentsApi {
   const { orgId, showToast, invoices, clients, clientsMap } = useApp();
+  const enabled = opts.enabled ?? true;
+  const ownKyb = opts.kyb === undefined;
+  const withBills = opts.supplierBills ?? true;
   const [vault, setVault] = useState<VaultDocument[]>([]);
-  const [kyb, setKyb] = useState<ClientDocument[]>([]);
+  const [fetchedKyb, setKyb] = useState<ClientDocument[]>([]);
+  const kyb = opts.kyb ?? fetchedKyb;
   const [supplierBills, setSupplierBills] = useState<SupplierBill[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -58,19 +79,23 @@ export function useDocuments(): DocumentsApi {
   const [seq, setSeq] = useState(0);
 
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || !enabled) return;
     let live = true;
     Promise.all([
       fetchDocuments(orgId),
       // The KYB files and the supplier bills are extras: the Coffre opens without them
-      fetchClientDocuments(orgId).catch(err => { console.warn('[documents] KYB files not read:', err); return [] as ClientDocument[]; }),
-      fetchSupplierBills(orgId).catch(err => { console.warn('[documents] supplier bills not read:', err); return [] as SupplierBill[]; }),
+      ownKyb
+        ? fetchClientDocuments(orgId).catch(err => { console.warn('[documents] KYB files not read:', err); return [] as ClientDocument[]; })
+        : Promise.resolve([] as ClientDocument[]),
+      withBills
+        ? fetchSupplierBills(orgId).catch(err => { console.warn('[documents] supplier bills not read:', err); return [] as SupplierBill[]; })
+        : Promise.resolve([] as SupplierBill[]),
     ])
       .then(([d, k, b]) => { if (live) { setVault(d); setKyb(k); setSupplierBills(b); setFailed(false); } })
       .catch(err => { console.error('[fetchDocuments]', err); if (live) setFailed(true); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [orgId, seq]);
+  }, [orgId, seq, enabled, ownKyb, withBills]);
 
   const put = useCallback((d: VaultDocument) => setVault(prev => {
     const i = prev.findIndex(x => x.id === d.id);
@@ -80,9 +105,9 @@ export function useDocuments(): DocumentsApi {
 
   // The Worker writes the reading in the background: follow the table live
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || !enabled) return;
     return subscribeDocuments(orgId, c => (c.type === 'delete' ? drop(c.id) : put(c.doc)));
-  }, [orgId, put, drop]);
+  }, [orgId, enabled, put, drop]);
 
   const fail = useCallback((err: unknown, what: string) => {
     console.error(`[documents] ${what}`, err);
@@ -100,8 +125,11 @@ export function useDocuments(): DocumentsApi {
     };
   }, [invoices, clients, supplierBills]);
 
-  /** Reads a stored document, then links it when one record clearly fits. Returns the document as it ends. */
-  const readAndLink = useCallback(async (doc: VaultDocument): Promise<VaultDocument> => {
+  /**
+   * Reads a stored document, then links it when one record clearly fits (not when it was imported for a given
+   * record: `imported`). Returns the document as it ends.
+   */
+  const readAndLink = useCallback(async (doc: VaultDocument, imported?: VaultLink): Promise<VaultDocument> => {
     put({ ...doc, readStatus: 'reading', readAt: new Date().toISOString() });
     let read: VaultDocument | null = null;
     try {
@@ -111,17 +139,15 @@ export function useDocuments(): DocumentsApi {
       put(read ?? { ...doc, readStatus: doc.readStatus === 'reading' ? 'pending' : doc.readStatus });
     }
     if (!read) return doc;
-    if (isUnlinked(read)) {
-      const match = matchDocument(read, ctxRef.current);
-      if (match) {
-        const linked = await updateDocument(orgId, read.id, linkPatch(match)).catch(err => { console.warn('[documents] link not saved', err); return undefined; });
-        if (linked) { put(linked); return linked; }
-      }
+    const match = linkAfterReading(read, ctxRef.current, imported);
+    if (match) {
+      const linked = await updateDocument(orgId, read.id, linkPatch(match)).catch(err => { console.warn('[documents] link not saved', err); return undefined; });
+      if (linked) { put(linked); return linked; }
     }
     return read;
   }, [orgId, put]);
 
-  const uploadMany = useCallback(async (files: File[]) => {
+  const uploadMany = useCallback(async (files: File[], { link }: UploadOptions = {}) => {
     if (!files.length) return;
     const rejected: string[] = [];
     const valid = files.filter(f => {
@@ -134,9 +160,9 @@ export function useDocuments(): DocumentsApi {
     const errors: string[] = [...rejected];
     for (const file of valid) {
       try {
-        const stored = await uploadDocument(orgId, file);
+        const stored = await uploadDocument(orgId, file, link);
         try {
-          const done = await readAndLink(stored);
+          const done = await readAndLink(stored, link);
           if (done.readStatus === 'read') read++;
           else if (done.readStatus === 'to_check') toCheck++;
           else unread++;

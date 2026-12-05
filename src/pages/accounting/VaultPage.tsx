@@ -2,8 +2,10 @@
 // automatically (Workers AI, worker/documents.ts), then linked to the record they clearly belong to; a value read
 // with a low confidence is flagged « à vérifier » and corrected with a click. Clients' KYB files show read-only.
 // Members only get their own documents and those of their records (RLS), so they have no team switch.
+// ?client=CODE (« Ouvrir dans le Coffre » of a client record) shows only that client's documents.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Page from '@/components/Page';
 import Icon from '@/components/Icon';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -17,7 +19,7 @@ import { useDocuments } from '@/lib/use-documents';
 import { invoiceRef } from '@/lib/invoice-number';
 import { fmt, fmtDate } from '@/data';
 import {
-  DOC_KIND_LABEL, docLinks, fieldState, fieldsToCheck, isUnlinked, linkLabel, readStateLabel, readStateTone,
+  DOC_KIND_LABEL, clientVaultDocuments, docLinks, fieldState, fieldsToCheck, isUnlinked, linkLabel, readStateLabel, readStateTone,
   type DocKind, type LinkLabelContext, type VaultDocument,
 } from '@/lib/vault';
 
@@ -44,7 +46,17 @@ const SEARCH = {
 export default function VaultPage() {
   const api = useDocuments();
   const { writable, deletable } = usePermissions();
-  const { userRole, userId, clients, clientsMap, invoices } = useApp();
+  const { userRole, userId, clients, clientsMap, invoices, quotes } = useApp();
+  const [params, setParams] = useSearchParams();
+  const clientFilter = params.get('client');
+  const rows = useMemo(() => (clientFilter
+    ? clientVaultDocuments(
+      api.docs, clientFilter,
+      invoices.filter(i => i.client === clientFilter).map(i => i.id),
+      quotes.filter(q => q.client === clientFilter).map(q => q.id),
+    )
+    : api.docs), [api.docs, clientFilter, invoices, quotes]);
+  const clearClient = () => setParams(p => { p.delete('client'); return p; }, { replace: true });
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<VaultDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -122,13 +134,13 @@ export default function VaultPage() {
   ], [labels]);
 
   const figures = useMemo(() => {
-    const vault = api.docs.filter(d => d.source === 'vault');
+    const vault = rows.filter(d => d.source === 'vault');
     return {
-      total: api.docs.length,
+      total: rows.length,
       toCheck: vault.filter(d => d.readStatus === 'to_check' && fieldsToCheck(d).length > 0).length,
       unlinked: vault.filter(isUnlinked).length,
     };
-  }, [api.docs]);
+  }, [rows]);
 
   return (
     <Page
@@ -146,7 +158,10 @@ export default function VaultPage() {
         </button>
       )}
     >
-      {writable && <VaultDrop onFiles={files => { void api.uploadMany(files); }} queued={api.queued} inputRef={fileInput} />}
+      {writable && <VaultDrop onFiles={files => {
+        // Filtered on a client: link the file to that client (as from the client record), so it shows in the list.
+        void api.uploadMany(files, clientFilter ? { link: { key: 'clientCode', id: clientFilter } } : undefined);
+      }} queued={api.queued} inputRef={fileInput} />}
 
       <SummaryStrip items={[
         { label: 'Documents', value: figures.total },
@@ -154,9 +169,19 @@ export default function VaultPage() {
         { label: 'Non rattachés', value: figures.unlinked, note: figures.unlinked ? 'à rattacher' : 'aucun', tone: figures.unlinked ? 'late' : 'good' },
       ]} />
 
+      {clientFilter && (
+        <div className="vault-client-filter" role="status">
+          <Icon name="user" size={14} ariaHidden />
+          <span>Documents de <b>{clientsMap[clientFilter]?.name ?? clientFilter}</b></span>
+          <button type="button" className="btn btn-sm" onClick={clearClient}>
+            <Icon name="x" size={13} ariaHidden />Voir tous les documents
+          </button>
+        </div>
+      )}
+
       <DataTable
         caption="Coffre"
-        rows={api.docs}
+        rows={rows}
         rowKey={d => d.id}
         rowLabel={d => d.title || d.fileName}
         noun={{ one: 'document', many: 'documents' }}

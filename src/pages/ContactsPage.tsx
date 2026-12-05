@@ -24,6 +24,10 @@ import { kybItems, kybSummary } from '@/lib/kyb';
 import { todayISO } from '@/lib/invoice-status';
 import { invoiceRows } from '@/lib/sales-tables';
 import { clientDocuments, clientRows } from '@/lib/client-table';
+import { useDocuments } from '@/lib/use-documents';
+import { useModules } from '@/lib/use-modules';
+import { clientVaultDocuments } from '@/lib/vault';
+import { ROUTE_FEATURE } from '@/lib/nav';
 
 // ─── Clients sub-components ───────────────────────────────────────────────────
 
@@ -46,10 +50,11 @@ const ifuHint = (t: ClientType | undefined) => clientTypeDef(t ?? 'PP').ifuRequi
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function ContactsPage() {
-  const { writable, deletable } = usePermissions();
+  const { writable, deletable, postable } = usePermissions();
   const [searchParams] = useSearchParams();
   // Clients data
-  const { clients, setClients, invoices, quotes, payments, orgId, showToast, loading: clientsLoading } = useApp();
+  const { clients, setClients, invoices, quotes, payments, orgId, showToast, loading: clientsLoading, hasFeature } = useApp();
+  const { accounting: accountingOn } = useModules();
   // ?client=CODE opens that client's form (link from the invoice compliance warning)
   const [linkedClient] = useState(() => searchParams.get('client'));
   const [clientPanel, setClientPanel] = useState<null | { kind: 'detail'; code: string } | { kind: 'new' }>(
@@ -102,6 +107,24 @@ export default function ContactsPage() {
     return new Map(clients.map(c => [c.code, kybSummary(kybItems(clientTypeOf(c), kyb.docs.filter(d => d.clientCode === c.code), today))]));
   }, [clients, kyb.docs]);
   const selectedDocs = useMemo(() => clientDocuments(selectedCode ?? '', invRows, quotes), [selectedCode, invRows, quotes]);
+  // The Coffre's documents (PRO-193), once for the page; the KYB files are those loaded above
+  const coffreOn = hasFeature(ROUTE_FEATURE['/accounting/coffre']);
+  const vaultApi = useDocuments({ kyb: kyb.docs, supplierBills: false, enabled: coffreOn });
+  const selectedVaultDocs = useMemo(() => {
+    if (!coffreOn || !selectedCode) return null;
+    const invs = invoices.filter(i => i.client === selectedCode);
+    return {
+      docs: clientVaultDocuments(vaultApi.docs, selectedCode, invs.map(i => i.id), quotes.filter(q => q.client === selectedCode).map(q => q.id)),
+      refs: new Map(invs.map(i => [i.id, invoiceRef(i)])),
+    };
+  }, [coffreOn, selectedCode, invoices, quotes, vaultApi.docs]);
+  const selectedVault = selectedVaultDocs && selectedCode ? {
+    docs: selectedVaultDocs.docs,
+    api: vaultApi,
+    invoiceRef: (id: string) => selectedVaultDocs.refs.get(id) ?? id,
+    // The Coffre is an accounting page: admins and accountants, with the accounting module on
+    coffreUrl: postable && accountingOn ? `/accounting/coffre?client=${encodeURIComponent(selectedCode)}` : undefined,
+  } : undefined;
   // In the ERP look the side panel is only the edit form: when editing ends,
   // close it and show that client's record beside the list
   useEffect(() => {
@@ -227,6 +250,7 @@ export default function ContactsPage() {
                   year={year}
                   docs={selectedDocs}
                   kyb={kyb}
+                  vault={selectedVault}
                   onClose={() => setSelectedCode(null)}
                   onEdit={code => { const cl = clients.find(c => c.code === code) ?? null; setClientPanel({ kind: 'detail', code }); openDetailEdit(cl); }}
                   onDelete={code => handleDeleteClient(clients.find(c => c.code === code) ?? null)}

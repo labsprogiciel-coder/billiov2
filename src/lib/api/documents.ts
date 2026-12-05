@@ -10,10 +10,10 @@ import { supabase } from '@/lib/supabase';
 import { MOCK_TEAM } from '@/data';
 import { authHeaders } from '@/lib/api/worker-auth';
 import {
-  DOC_KINDS, FIELD_KEYS, LINK_KEYS, LINK_COLUMN, applyPatch, readValues, readingStatus, safeFileName,
+  DOC_KINDS, FIELD_KEYS, LINK_KEYS, LINK_COLUMN, applyPatch, insertLinks, readValues, readingStatus, safeFileName,
   titleFromFileName, vaultFileError,
   type DocKind, type DocumentPatch, type FieldKey, type FieldMeta, type FieldMetas, type ReadStatus,
-  type ReadValues, type VaultDocument, type VaultLinks,
+  type ReadValues, type VaultDocument, type VaultLink, type VaultLinks,
 } from '@/lib/vault';
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
@@ -166,20 +166,24 @@ export async function fetchDocument(orgId: string, id: string): Promise<VaultDoc
 
 // ---- writes ------------------------------------------------------------------------------------------------------
 
-/** Stores the file and its row; the database starts it unread. Removes the file when the row can't be saved. */
-export async function uploadDocument(orgId: string, file: File): Promise<VaultDocument> {
+/**
+ * Stores the file and its row; the database starts it unread. Removes the file when the row can't be saved.
+ * With `link`, the document is linked to that record from the start (an import from a client record).
+ */
+export async function uploadDocument(orgId: string, file: File, link?: VaultLink): Promise<VaultDocument> {
   const err = vaultFileError(file);
   if (err) throw new Error(err);
   const path = `${orgId}/${crypto.randomUUID()}-${safeFileName(file.name)}`;
   const row = {
     org_id: orgId, kind: 'autre', title: titleFromFileName(file.name),
     file_path: path, file_name: file.name, mime_type: file.type, size_bytes: file.size,
+    ...insertLinks(link),
   };
   if (MOCK) {
     mockFiles.set(path, URL.createObjectURL(file));
     const doc: VaultDocument = {
       id: crypto.randomUUID(), kind: 'autre', title: row.title, fileName: file.name, filePath: path,
-      mimeType: file.type, sizeBytes: file.size, fields: {}, readStatus: 'pending', links: {},
+      mimeType: file.type, sizeBytes: file.size, fields: {}, readStatus: 'pending', links: link ? { [link.key]: link.id } : {},
       uploadedBy: 'mock-user', uploadedByName: MOCK_TEAM[0]?.name, uploadedAt: mockNow(), source: 'vault',
     };
     mockList().unshift(doc);
