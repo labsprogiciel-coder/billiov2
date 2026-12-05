@@ -461,3 +461,17 @@ export function linkAfterReading(read: VaultDocument, ctx: MatchContext, importe
   if (imported || !isUnlinked(read)) return null;
   return matchDocument(read, ctx);
 }
+
+// ---- database refusals, in words a user understands ------------------------------------------------------------
+
+/** The French message for a refusal raised by the documents table's checks, or null for any other error. */
+export const DOCUMENT_REFUSALS: Record<string, string> = {
+  document_link_not_visible: 'Vous ne pouvez pas rattacher ce document à cet élément : il ne fait pas partie de vos dossiers.',
+  document_link_other_org: 'Cet élément est introuvable dans votre entreprise : le rattachement n’a pas été enregistré.',
+  document_file_not_yours: 'Ce fichier n’a pas été déposé par vous : le document n’a pas été enregistré.',
+};
+
+export function documentRefusal(err: unknown): string | null {
+  const message = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : '';
+  return DOCUMENT_REFUSALS[message.trim()] ?? null;
+}

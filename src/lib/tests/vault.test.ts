@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONFIDENCE_MIN, applyPatch, correctionPatch, crossChecks, docLinks, fieldState, fieldsToCheck, isUnlinked,
+  CONFIDENCE_MIN, applyPatch, correctionPatch, documentRefusal, crossChecks, docLinks, fieldState, fieldsToCheck, isUnlinked,
   kybToVault, linkLabel, matchDocument, normaliseIfu, normaliseName, parseAmount, parseFieldInput,
   canReread, clientDocState, clientDocVia, clientVaultDocuments, insertLinks, isStaleReading, linkAfterReading, readStateLabel, readStateTone, recomputeFromTtc, safeFileName, titleFromFileName, vatRateOf, vaultFileError,
   type FieldMeta, type MatchContext, type VaultDocument,
@@ -328,5 +328,20 @@ describe('importing for a record', () => {
   it('matches a plain import that is still unlinked, and leaves a linked one alone', () => {
     expect(linkAfterReading(invoiceRead(), ctx)).toEqual({ key: 'invoiceId', id: 'INV-7' });
     expect(linkAfterReading(invoiceRead({ links: { clientCode: 'C1' } }), ctx)).toBeNull();
+  });
+});
+
+describe('documentRefusal', () => {
+  it('words the documents table refusals in French', () => {
+    expect(documentRefusal({ code: '42501', message: 'document_link_not_visible' })).toMatch(/ne fait pas partie de vos dossiers/);
+    expect(documentRefusal({ code: '42501', message: 'document_link_other_org' })).toMatch(/introuvable dans votre entreprise/);
+    expect(documentRefusal({ code: '42501', message: 'document_file_not_yours' })).toMatch(/pas été déposé par vous/);
+  });
+
+  it('leaves any other error alone', () => {
+    expect(documentRefusal({ code: '42501', message: 'new row violates row-level security policy' })).toBeNull();
+    expect(documentRefusal(new Error('network'))).toBeNull();
+    expect(documentRefusal(null)).toBeNull();
+    expect(documentRefusal('document_link_not_visible')).toBeNull();
   });
 });
