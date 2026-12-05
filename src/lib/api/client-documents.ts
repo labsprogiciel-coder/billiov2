@@ -127,14 +127,15 @@ export async function removeClientDocument(orgId: string, doc: ClientDocument): 
   if (rm.error) console.warn('[removeClientDocument] file not removed:', rm.error.message);
 }
 
-/** A link to open the file for a minute (the bucket is private). */
-export async function clientDocumentUrl(doc: ClientDocument): Promise<string> {
+/** A link to open the file for a minute (the bucket is private); with `downloadAs`, the browser saves it. */
+export async function clientDocumentUrl(doc: ClientDocument, downloadAs?: string): Promise<string> {
   if (MOCK) {
     const url = mockFiles.get(doc.filePath);
     if (!url) throw new Error('Fichier introuvable');
     return url;
   }
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(doc.filePath, 60);
+  const { data, error } = await supabase.storage.from(BUCKET)
+    .createSignedUrl(doc.filePath, 60, downloadAs ? { download: downloadAs } : undefined);
   if (error || !data) throw error ?? new Error('Lien indisponible');
   return data.signedUrl;
 }

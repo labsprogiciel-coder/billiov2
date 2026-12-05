@@ -10,16 +10,9 @@ import { CopilotKit, CopilotSidebar, useAgentContext, useFrontendTool } from '@c
 import '@copilotkit/react-core/v2/styles.css';
 import './assistant-theme.css';
 import { useApp } from '@/context/AppContext';
-import { supabase, SUPABASE_ANON_KEY } from '@/lib/supabase';
+import { authHeaders } from '@/lib/api/worker-auth';
 import { businessSnapshot } from '@/lib/assistant-context';
 import { invoiceRef } from '@/lib/invoice-number';
-
-/** The user's session token and the anon key, so the Worker can check who is asking. */
-async function authHeaders(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}`, 'X-Supabase-Apikey': SUPABASE_ANON_KEY } : {};
-}
 
 const PAGES = {
   tableau_de_bord: '/dashboard',

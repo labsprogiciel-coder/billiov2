@@ -7,11 +7,15 @@
 // checked first), so nobody else can spend the key.
 //
 // /api/pay/*, /api/paygate/webhook: online payments through Paygate (worker/paygate.ts).
+//
+// /api/documents/:id/read: the Coffre's automatic reading of a document with Workers AI (worker/documents.ts, PRO-193).
 
 import { BuiltInAgent, CopilotRuntime, createCopilotRuntimeHandler } from '@copilotkit/runtime/v2';
+import { handleDocuments, type DocumentsEnv } from './documents';
 import { handlePaygate, type PaygateEnv } from './paygate';
+import { supabaseUser } from './supabase';
 
-export interface Env extends PaygateEnv {
+export interface Env extends PaygateEnv, DocumentsEnv {
   ASSETS: Fetcher;
   /** Secret, set on the Worker (Settings → Variables and Secrets) */
   ANTHROPIC_API_KEY: string;
@@ -27,23 +31,6 @@ Réponds en français, de façon brève et concrète, avec les montants en F CFA
 Appuie-toi uniquement sur les données fournies dans le contexte de l'application. Si une information manque, dis-le au lieu de l'inventer.
 Tu ne peux pas modifier les données : propose plutôt l'action à faire dans Billio, ou utilise les outils mis à ta disposition (par exemple ouvrir une facture).
 Pour les questions fiscales ou juridiques précises, rappelle de vérifier auprès d'un comptable ou de la DGI.`;
-
-/** The signed-in Supabase user, or null. The browser sends its session token and the public anon key. */
-async function supabaseUser(request: Request, env: Env): Promise<{ id: string } | null> {
-  const auth = request.headers.get('Authorization');
-  const apikey = request.headers.get('X-Supabase-Apikey');
-  if (!auth?.startsWith('Bearer ') || !apikey || !env.SUPABASE_URL) return null;
-  try {
-    const res = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers: { Authorization: auth, apikey } });
-    if (!res.ok) return null;
-    const user = await res.json() as { id?: string };
-    return user.id ? { id: user.id } : null;
-  } catch (err) {
-    // Supabase unreachable: refuse rather than fail open
-    console.error('[assistant] session check failed', err);
-    return null;
-  }
-}
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -74,6 +61,10 @@ export default {
     // online payments by PI-SPI through Paygate, and the public payment page (worker/paygate.ts)
     const pay = await handlePaygate(request, env, url);
     if (pay) return pay;
+
+    // automatic reading of the Coffre's documents (worker/documents.ts)
+    const docs = await handleDocuments(request, env, url);
+    if (docs) return docs;
 
     if (url.pathname.startsWith('/api/')) return json(404, { error: 'not_found' });
     return env.ASSETS.fetch(request);
