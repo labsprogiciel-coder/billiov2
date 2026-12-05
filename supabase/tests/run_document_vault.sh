@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks supabase/migrations/20261209_document_vault.sql on a throwaway
+# Checks supabase/migrations/20261209_document_vault.sql and 20261210_document_link_visibility.sql on a throwaway
 # Postgres cluster. Usage: supabase/tests/run_document_vault.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
