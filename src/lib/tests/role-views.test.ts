@@ -22,7 +22,7 @@ vi.mock('@/context/AppContext', async () => {
       invoices: data.INITIAL_INVOICES, payments: data.INITIAL_PAYMENTS, quotes: [], activity: [], products: [], clients: data.INITIAL_CLIENTS, clientsMap,
       setInvoices: noop, setPayments: noop, setQuotes: noop, setActivity: noop, showToast: noop,
       orgId: 'org-1', userId: 'u-1', userRole: state.role, userLabel: 'Test', loading: false,
-      orgSettings: { name: 'Studio', taxRegime: 'RNI', country: 'Burkina Faso' }, invoiceTemplate: DEFAULT_CONFIG, plan: 'business', modules: {},
+      orgSettings: { name: 'Studio', taxRegime: 'RNI', country: 'Burkina Faso' }, invoiceTemplate: DEFAULT_CONFIG, plan: 'business', modules: {}, branding: { logoPath: '', stampPath: '' },
     }),
   };
 });
