@@ -52,7 +52,9 @@ begin
     return new;
   end if;
 
-  v_all := v_uid is null or public.sees_all_records(new.org_id);
+  -- NULL-safe throughout: a NULL from a helper (e.g. a client whose owner account was deleted,
+  -- owner_id NULL) must refuse, never let the link through.
+  v_all := v_uid is null or coalesce(public.sees_all_records(new.org_id), false);
   -- A missing target, for a caller who does not see every record, reads like a hidden one.
   v_missing := case when v_all then 'document_link_other_org' else 'document_link_not_visible' end;
 
@@ -67,7 +69,7 @@ begin
               detail = case when v_all then 'The client is not one of the document''s organisation.'
                             else 'The client is not one this user sees.' end;
     end if;
-    if not v_all and not public.sees_client(new.org_id, new.client_code, v_owner) then
+    if not v_all and public.sees_client(new.org_id, new.client_code, v_owner) is not true then
       raise exception 'document_link_not_visible'
         using errcode = '42501', detail = 'The client is not one this user sees.';
     end if;
@@ -82,7 +84,7 @@ begin
               detail = case when v_all then 'The invoice is not one of the document''s organisation.'
                             else 'The invoice is not one this user sees.' end;
     end if;
-    if not v_all and not public.owns_invoice(new.org_id, new.invoice_id) then
+    if not v_all and public.owns_invoice(new.org_id, new.invoice_id) is not true then
       raise exception 'document_link_not_visible'
         using errcode = '42501', detail = 'The invoice is not one this user sees.';
     end if;
@@ -97,7 +99,7 @@ begin
               detail = case when v_all then 'The quote is not one of the document''s organisation.'
                             else 'The quote is not one this user sees.' end;
     end if;
-    if not v_all and not public.owns_quote(new.org_id, new.quote_id) then
+    if not v_all and public.owns_quote(new.org_id, new.quote_id) is not true then
       raise exception 'document_link_not_visible'
         using errcode = '42501', detail = 'The quote is not one this user sees.';
     end if;
@@ -115,7 +117,7 @@ begin
               detail = case when v_all then 'The payment is not one of the document''s organisation.'
                             else 'The payment is not one this user sees.' end;
     end if;
-    if not v_all and (v_inv is null or not public.owns_invoice(new.org_id, v_inv)) then
+    if not v_all and (v_inv is null or public.owns_invoice(new.org_id, v_inv) is not true) then
       raise exception 'document_link_not_visible'
         using errcode = '42501', detail = 'The payment is not one this user sees.';
     end if;

@@ -424,7 +424,9 @@ end $$;
 insert into public.quotes values (:a, 'Q-PAUL', 'C-PAUL', '00000000-0000-0000-0000-0000000000e2');
 insert into public.clients (org_id, code, owner_id) values
   (:a, 'C-SHARED', '00000000-0000-0000-0000-0000000000e2'), (:a, 'C-AWA2', '00000000-0000-0000-0000-0000000000e1'),
-  (:b, 'C-B', '00000000-0000-0000-0000-0000000000b9');
+  (:b, 'C-B', '00000000-0000-0000-0000-0000000000b9'),
+  -- its owner's account was deleted: owner_id set to NULL (20261115_record_owner.sql)
+  (:a, 'C-ORPHAN', null);
 insert into public.invoices values
   (:a, 'I-AWA2', 'C-SHARED', '00000000-0000-0000-0000-0000000000e1'),
   (:b, 'I-B', 'C-B', '00000000-0000-0000-0000-0000000000b9');
@@ -480,6 +482,8 @@ begin
       ('x-i.pdf',    'invoice_id',       'I-PAUL',   hidden),
       ('x-q.pdf',    'quote_id',         'Q-PAUL',   hidden),
       ('x-p.pdf',    'payment_id',       'P-PAUL',   hidden),
+      -- a client with no owner (account deleted): sees_client gives NULL, still refused
+      ('x-co.pdf',   'client_code',      'C-ORPHAN', hidden),
       -- another organisation's records, or none: to a member, like a record she does not see
       -- (the codes must not tell her whether a record of her organisation exists)
       ('o-c.pdf',    'client_code',      'C-B',      hidden),
