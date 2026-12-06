@@ -19,6 +19,7 @@ import { taxSummary, vatRows } from '@/lib/tax-groups';
 import { chargesVat } from '@/lib/vat';
 import { documentTerms } from '@/lib/invoice-editor';
 import Page from '@/components/Page';
+import '@/lib/template-fonts';
 
 const STATUS_LABEL: Record<string, string> = {
   draft:    'Brouillon',

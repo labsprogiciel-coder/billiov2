@@ -49,6 +49,7 @@ import type { Activity, CreditNote, Invoice, LineItem } from '@/lib/schemas';
 import { mockStockReturn } from '@/lib/api/stock';
 import { useStockLevels } from '@/lib/use-stock';
 import { fmtQty, isTracked, normSerial, stockQty } from '@/lib/stock';
+import '@/lib/template-fonts';
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const timeOf = (d: Date) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
