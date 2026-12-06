@@ -48,7 +48,7 @@ const json = (status: number, body: unknown) =>
 
 // ---- the model's request -----------------------------------------------------------------------------------------
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
@@ -79,7 +79,7 @@ export const CLAIRIC_FIELDS: Record<FieldKey, Record<string, unknown>> = {
 };
 
 /** An embedded file, as a data URL (Clairic takes no remote URLs). */
-const dataUrl = (bytes: Uint8Array, mime: string) => `data:${mime};base64,${toBase64(bytes)}`;
+export const dataUrl = (bytes: Uint8Array, mime: string) => `data:${mime};base64,${toBase64(bytes)}`;
 
 /** The input of env.AI.run('@cf/cloudflare/clairic', …) for one file. `todayIso` is YYYY-MM-DD. */
 export function clairicRequest(bytes: Uint8Array, mime: string, todayIso: string): Record<string, unknown> {
@@ -102,7 +102,7 @@ const Answer = z.object({
   confidence: z.number().nullable().optional(),
   p_null: z.number().nullable().optional(),
 });
-type Answer = z.infer<typeof Answer>;
+export type ClairicAnswer = z.infer<typeof Answer>;
 const NamedAnswer = Answer.extend({ field: z.string().optional(), name: z.string().optional(), key: z.string().optional() });
 const Answers = z.union([z.record(z.string(), Answer), z.array(NamedAnswer)]);
 
@@ -112,7 +112,7 @@ export interface ParsedReading {
 }
 
 /** « 125 000 F », « 125.000 », 125000.4 → 125000 (whole F CFA); anything else → null. */
-function toAmount(v: unknown): number | null {
+export function toAmount(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
   if (typeof v !== 'string') return null;
   let s = v.replace(/[\s\u00a0\u202f]/g, '').replace(/(FCFA|CFA|XOF|F)$/i, '');
@@ -123,7 +123,7 @@ function toAmount(v: unknown): number | null {
 }
 
 /** « 2026-11-03 », « 2026-11-03T00:00:00Z », « 03/11/2026 » → 2026-11-03; anything else → null. */
-function toDate(v: unknown): string | null {
+export function toDate(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v.trim();
   let y: string, m: string, d: string;
@@ -136,7 +136,8 @@ function toDate(v: unknown): string | null {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === `${y}-${m}-${d}` ? `${y}-${m}-${d}` : null;
 }
 
-function toText(v: unknown): string | null {
+/** Trimmed text on one line (200 characters at most), or null. */
+export function toText(v: unknown): string | null {
   if (typeof v === 'number' && Number.isFinite(v)) return String(v);
   if (typeof v !== 'string') return null;
   const s = v.trim().replace(/\s+/g, ' ');
@@ -155,17 +156,26 @@ function valueOf(key: FieldKey, raw: unknown): string | number | null {
 }
 
 /**
- * The model's output → the values to store and their confidence. A value is null when it was not read, or when
- * the model thinks it is probably not on the document (p_null > 0.5). Null when the output is not an answer at all.
+ * The model's answers by field key (`{answers: {…}}`, `{result: {answers: …}}`, or a list of named answers), or null
+ * when the output is not an answer at all. Shared with the KYB reading (worker/kyb.ts).
  */
-export function parseClairic(output: unknown): ParsedReading | null {
+export function clairicAnswers(output: unknown): Partial<Record<string, ClairicAnswer>> | null {
   const root = (output && typeof output === 'object' ? output : {}) as Record<string, unknown>;
   const nested = (root.result && typeof root.result === 'object' ? root.result : {}) as Record<string, unknown>;
   const parsed = Answers.safeParse(root.answers ?? nested.answers);
   if (!parsed.success) return null;
-  const answers: Partial<Record<string, Answer>> = Array.isArray(parsed.data)
+  return Array.isArray(parsed.data)
     ? Object.fromEntries(parsed.data.map((a) => [a.field ?? a.name ?? a.key ?? '', a]))
     : parsed.data;
+}
+
+/**
+ * The model's output → the values to store and their confidence. A value is null when it was not read, or when
+ * the model thinks it is probably not on the document (p_null > 0.5). Null when the output is not an answer at all.
+ */
+export function parseClairic(output: unknown): ParsedReading | null {
+  const answers = clairicAnswers(output);
+  if (!answers) return null;
 
   const values = Object.fromEntries(FIELD_KEYS.map((k) => [k, null])) as unknown as Required<ReadValues>;
   const fields: ParsedReading['fields'] = {};
