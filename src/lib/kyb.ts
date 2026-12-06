@@ -1,8 +1,22 @@
 // The KYB file of a client (PRO-176): which business documents its type
 // needs, and the state of each from what is stored (client_documents).
 // The list and the validity periods are a proposal to confirm.
+//
+// Each document is also read automatically (worker/kyb.ts): the values read per type and their
+// rules live in worker/kyb-rules.ts, shared with the Worker, and are re-exported from here with
+// their French labels.
 
 import type { ClientType } from '@/lib/client-type';
+import type { KybFieldKey, KybFieldMetas, KybReadStatus, KybValue, KybValues } from '../../worker/kyb-rules';
+
+export {
+  KYB_DATE_KEYS, KYB_FIELDS, KYB_FIELD_KEYS, KYB_READ_DOC_TYPES, KYB_READ_STATUSES, cleanReadBankName, isKybReadDocType,
+  isValidBankName, kybCrossChecks, kybFieldKeys, kybNeedsCheck, kybReadingStatus, normaliseBankName, normaliseFormeJuridique,
+  normaliseKybIfu, normaliseLast4, normaliseRccm, normaliseRegime, readingIsStale,
+} from '../../worker/kyb-rules';
+export type {
+  KybFieldKey, KybFieldMeta, KybFieldMetas, KybReadDocType, KybReadStatus, KybReadingStatus, KybValue, KybValues,
+} from '../../worker/kyb-rules';
 
 export interface KybDoc {
   key: string;
@@ -41,6 +55,14 @@ export interface ClientDocument {
   uploadedAt?: string;
   verifiedByName?: string;
   verifiedAt?: string;
+  /** The automatic reading of the file (worker/kyb.ts). */
+  readStatus: KybReadStatus;
+  /** The values read (or corrected), by key of KYB_FIELDS[docType]; a bank account is only its last 4 digits. */
+  readValues: KybValues;
+  /** Per value: read by the model (with its confidence) or corrected by someone. */
+  readFields: KybFieldMetas;
+  readAt?: string;
+  readError?: string;
 }
 
 export type KybState = 'verified' | 'expiring' | 'to-check' | 'expired' | 'rejected' | 'missing';
@@ -155,3 +177,49 @@ export function kybRequestMessage(clientName: string, orgName: string, items: Ky
     orgName,
   ].join('\n').trim();
 }
+
+// ---- the values read on the documents -------------------------------------------------------------------------
+
+/** The label of each value read, as shown on the client's record. */
+export const KYB_FIELD_LABEL: Record<KybFieldKey, string> = {
+  denomination: 'Dénomination',
+  forme_juridique: 'Forme juridique',
+  rccm_number: 'N° RCCM',
+  registered_on: 'Immatriculée le',
+  siege: 'Siège',
+  capital: 'Capital',
+  gerant: 'Gérant',
+  ifu_number: 'N° IFU',
+  regime: 'Régime',
+  division_fiscale: 'Division fiscale',
+  issued_on: 'Délivrée le',
+  valid_until: 'Valable jusqu’au',
+  full_name: 'Nom',
+  id_number: 'N° de pièce',
+  expires_on: 'Expire le',
+  bank_name: 'Banque',
+  account_last4: 'Compte',
+};
+
+/** « 1 000 000 » with narrow no-break spaces, as French. */
+const groupThousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+
+/**
+ * A value read, as shown: dates as « 12/03/2019 », the capital in F CFA, the account as « •••• 1234 ». Empty
+ * when nothing was read.
+ */
+export function kybValueLabel(key: KybFieldKey, value: KybValue | undefined): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (key === 'account_last4') return `•••• ${value}`;
+  if (key === 'capital') return typeof value === 'number' ? `${groupThousands(value)} F CFA` : String(value);
+  if (key === 'registered_on' || key === 'issued_on' || key === 'valid_until' || key === 'expires_on') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value);
+  }
+  return String(value);
+}
+
+export const KYB_READ_STATUS_LABEL: Record<KybReadStatus, string> = {
+  pending: 'Lecture en attente', reading: 'Lecture en cours…', read: 'Lu', to_check: 'Lu : à vérifier',
+  unreadable: 'Illisible', failed: 'Lecture échouée',
+};
