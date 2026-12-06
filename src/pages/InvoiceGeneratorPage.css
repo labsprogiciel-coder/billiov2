@@ -499,3 +499,9 @@ textarea.inv-ed { resize: none; overflow: hidden; }
   .inv-ed, .li-desc, .li-qty, .li-price, .meta-v { border-color: transparent !important; background: transparent !important; box-shadow: none !important; }
   .li-del { display: none !important; }
 }
+
+/* Reduced motion: modal fades with its scrim instead of sliding/scaling; buttons don't lift. */
+@media (prefers-reduced-motion: reduce) {
+  .ig-modal, .ig-scrim.open .ig-modal { transform: none; transition: none; }
+  .ig-btn--primary:hover, .ig-btn--white:hover { transform: none; }
+}

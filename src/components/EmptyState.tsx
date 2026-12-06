@@ -105,7 +105,7 @@ export function EmptyState(props: any) {
           marginBottom: 18, position: 'relative',
           ...celebrationStyle,
         }}>
-          <style>{`@keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+          <style>{`@keyframes spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } } @media (prefers-reduced-motion: reduce) { @keyframes spin-slow { from, to { transform: none; } } }`}</style>
           <div style={{
             position: 'absolute', inset: -10, borderRadius: '50%',
             border: '2px dashed rgba(91, 138, 58, 0.25)',
