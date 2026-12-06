@@ -16,6 +16,7 @@ import type { ClientType } from '@/lib/client-type';
 import type { StatusTone } from '@/lib/sales-tables';
 import { todayISO } from '@/lib/invoice-status';
 import { contactValue } from '@/lib/share-links';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 import { fmtDate } from '@/data';
 
 const TONE: Record<KybState, StatusTone> = {
@@ -229,23 +230,7 @@ function KybUploadDialog({ item, datesOnly, onSave, onClose }: {
   const computed = !expiresOn && months && issuedOn ? addMonths(issuedOn, months) : null;
   const datesWrong = !!issuedOn && !!expiresOn && expiresOn < issuedOn;
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>('input')?.focus();
-    return () => opener?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose(); return; }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const f = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])'));
-      if (!f.length) return;
-      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
-      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose, busy]);
+  useDialogFocus(dialogRef, { onClose, disabled: busy, initial: 'input' });
 
   const canSave = !busy && !datesWrong && (datesOnly || (!!file && !fileError));
 

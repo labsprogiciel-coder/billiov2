@@ -1,13 +1,14 @@
 // « Responsable » controls for the tables and records (PRO-172): a filter
 // by owner, the admins' reassign menu, and the line on a record page.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { normalizeSearch } from '@/lib/data-table';
 import Icon from '@/components/Icon';
 import { usePermissions } from '@/lib/use-permissions';
 import { useTeam, type TeamMember } from '@/lib/use-team';
 import { useReassign } from '@/lib/use-reassign';
 import type { OwnedTable } from '@/lib/api/owners';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 /** « Responsable : Tous / Awa / … » (or « Saisi par ») above a table. */
 export function OwnerFilter({ options, value, onChange, label = 'Responsable' }: {
@@ -79,29 +80,20 @@ export function ReassignDialog({ team, current, currentName, onAssign, onClose, 
   const [to, setTo] = useState('');
 
   // Focus inside on open, keep Tab inside, give focus back on close
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>('input[type="search"]')?.focus();
-    return () => opener?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose(); return; }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      // The radios are one stop (the chosen one, else the first); arrows move between them
-      const radios = Array.from(dialogRef.current.querySelectorAll<HTMLInputElement>('input[type="radio"]:not([disabled])'));
+  useDialogFocus(dialogRef, {
+    onClose,
+    disabled: busy,
+    initial: 'input[type="search"]',
+    // The radios are one stop (the chosen one, else the first); arrows move between them.
+    // Order: close, search, the radio stop, then the foot buttons
+    order: els => {
+      const radios = els.filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'radio');
       const radioStop = radios.find(r => r.checked) ?? radios[0];
-      const buttons = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])'));
-      const searchBox = dialogRef.current.querySelector<HTMLElement>('input[type="search"]');
-      const f = [buttons[0], searchBox, ...(radioStop ? [radioStop] : []), ...buttons.slice(1)].filter((el): el is HTMLElement => !!el);
-      if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose, busy]);
+      const buttons = els.filter(el => el instanceof HTMLButtonElement);
+      const searchBox = els.find(el => el instanceof HTMLInputElement && el.type === 'search');
+      return [buttons[0], searchBox, radioStop, ...buttons.slice(1)].filter((el): el is HTMLElement => !!el);
+    },
+  });
 
   return (
     <div className="inv-overlay" onClick={() => { if (!busy) onClose(); }}>

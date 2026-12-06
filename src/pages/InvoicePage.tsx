@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 import { useOrgBranding } from '@/lib/use-branding';
 import { documentImages } from '@/lib/api/branding';
 import { canWrite, canDelete, canCredit } from '@/lib/permissions';
@@ -49,6 +50,23 @@ import { serialsNote } from '@/lib/stock';
 import { documentTerms } from '@/lib/invoice-editor';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
 import '@/lib/template-fonts';
+
+/** The box of a modal dialog: focus kept inside, Escape closes, labelled by its title. */
+function ModalBox({ initial, onClose, children }: {
+  initial?: string;
+  onClose: () => void;
+  /** Gets the id to give the title */
+  children: (titleId: string) => ReactNode;
+}) {
+  const titleId = useId();
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, { onClose, initial });
+  return (
+    <div ref={ref} className="inv-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()}>
+      {children(titleId)}
+    </div>
+  );
+}
 
 const BillioLogoSvg = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -627,9 +645,9 @@ export default function InvoicePage() {
     })()}
     {payDialog && (
       <div className="inv-overlay" onClick={() => setPayDialog(false)}>
-        <div className="inv-modal" onClick={e => e.stopPropagation()}>
+        <ModalBox initial='.inv-modal-body input[type="number"]' onClose={() => setPayDialog(false)}>{titleId => (<>
           <div className="inv-modal-head">
-            <div className="inv-modal-title">
+            <div className="inv-modal-title" id={titleId}>
               <Icon name="cash" size={16} ariaHidden />
               Enregistrer un paiement
             </div>
@@ -751,7 +769,7 @@ export default function InvoicePage() {
               <Icon name="check" size={14} ariaHidden /> {paySaving ? 'Enregistrement…' : 'Confirmer'}
             </button>
           </div>
-        </div>
+        </>)}</ModalBox>
       </div>
     )}
       {deleteDialog && (
