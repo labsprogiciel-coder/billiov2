@@ -350,18 +350,26 @@ function ValueEditor({ id, field, api, writable, outsideRef, onClose }: {
   onClose: (how: 'escape' | 'away' | 'done') => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const current = field.doc.readValues[field.key] ?? null;
+  // The file the user is reviewing, as it was when the editor opened: a correction is sent for that file only, so a
+  // draft can never land on a replacement (the database refuses it with kyb_file_changed)
+  const [reviewed] = useState(field.doc);
+  const current = reviewed.readValues[field.key] ?? null;
   const [fixing, setFixing] = useState(false);
   const [draft, setDraft] = useState(current === null ? '' : String(current));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   usePopover(outsideRef, ref, true, how => { if (!busy) onClose(how); }, 'button');
+  // The file was replaced while the editor was open: close it, the user reviews the new file
+  const replaced = field.doc.id !== reviewed.id || field.doc.filePath !== reviewed.filePath;
+  const latestClose = useRef(onClose);
+  useEffect(() => { latestClose.current = onClose; });
+  useEffect(() => { if (replaced && !busy) latestClose.current('away'); }, [replaced, busy]);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (fixing) inputRef.current?.focus(); }, [fixing]);
 
   const save = async (value: KybValue) => {
     setBusy(true);
-    const ok = await api.correct(field.doc, field.key, value);
+    const ok = await api.correct(reviewed, field.key, value);
     setBusy(false);
     if (ok) onClose('done');
   };

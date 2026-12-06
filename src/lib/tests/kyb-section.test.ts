@@ -160,6 +160,18 @@ describe('KybSection', () => {
     expect(api.correct).toHaveBeenCalledWith(ifu, 'ifu_number', '00012346Y');
   });
 
+  it('closes an open editor when the file is replaced, and never sends the draft for the new file', () => {
+    const ifu = ifuToCheck();
+    render([ifu]);
+    click(host.querySelector('button.kyb-value')!);
+    click(Array.from(host.querySelectorAll('.kyb-pop button')).find(b => b.textContent === 'Corriger')!);
+    expect(host.querySelector('.kyb-pop')).not.toBeNull();
+    const replaced = { ...ifuToCheck(), filePath: 'org/KB/ifu-new.pdf' };
+    render([replaced]);
+    expect(host.querySelector('.kyb-pop')).toBeNull();
+    expect(api.correct).not.toHaveBeenCalled();
+  });
+
   it('never shows more than the last 4 digits of the account', () => {
     render([kybDoc('rib', { bank_name: 'Coris Bank', account_last4: '012345678901' })]);
     click(toggleOf('Banque'));
