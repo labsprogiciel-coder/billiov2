@@ -2,9 +2,10 @@
 // Shown only when the organisation has a stamp: without one, issuing goes straight on as before.
 // The box is ticked every time; unticking it applies to this document only.
 
-import { useEffect, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import Icon from '@/components/Icon';
 import { useBrandingImage } from '@/lib/use-branding';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 interface Props {
   kind: 'facture' | 'avoir';
@@ -22,17 +23,16 @@ export default function IssueStampDialog({ kind, stampPath, client, amount, issu
   const stamp = useBrandingImage(stampPath);
   const invoice = kind === 'facture';
 
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Starts on the stamp box, the one choice to make here
+  useDialogFocus(dialogRef, { onClose, initial: 'input[type="checkbox"]' });
 
   return (
     <div className="inv-overlay" onClick={onClose}>
-      <div className="inv-modal issue-modal" role="dialog" aria-modal="true" aria-labelledby="issue-modal-title" onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} className="inv-modal issue-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()}>
         <div className="inv-modal-head">
-          <div className="inv-modal-title" id="issue-modal-title">{invoice ? 'Émettre la facture ?' : 'Émettre l’avoir ?'}</div>
+          <div className="inv-modal-title" id={titleId}>{invoice ? 'Émettre la facture ?' : 'Émettre l’avoir ?'}</div>
           <button className="btn btn-icon" onClick={onClose} aria-label="Fermer"><Icon name="x" size={16} ariaHidden /></button>
         </div>
         <div className="inv-modal-body">

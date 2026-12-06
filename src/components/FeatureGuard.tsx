@@ -32,11 +32,11 @@ export default function FeatureGuard({ feature, children, mode = 'gate' }: Props
       {mode === 'overlay' ? (
         <div className="fg-overlay-wrap">
           <div className="fg-overlay-dim" aria-hidden>{children}</div>
-          <div className="fg-overlay-lock" onClick={() => setShowModal(true)}>
-            <Icon name="lock" size={18} />
-            <div className="fg-lock-label">Plan {planName} requis</div>
-            <button className="btn btn-primary btn-sm fg-lock-btn">Mettre à niveau</button>
-          </div>
+          <button type="button" className="fg-overlay-lock" aria-haspopup="dialog" onClick={() => setShowModal(true)}>
+            <Icon name="lock" size={18} ariaHidden />
+            <span className="fg-lock-label">Plan {planName} requis</span>
+            <span className="btn btn-primary btn-sm fg-lock-btn">Mettre à niveau</span>
+          </button>
         </div>
       ) : (
         <div className="fg-gate" onClick={() => setShowModal(true)} role="button" tabIndex={0}

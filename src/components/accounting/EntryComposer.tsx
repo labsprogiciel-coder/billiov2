@@ -9,6 +9,7 @@ import { fmt } from '@/lib/accounting-data';
 import { balanceOnLine, entryProblem, nextPiece, type ComposerLine } from '@/lib/ledger';
 import type { FiscalPeriod } from '@/lib/api/accounting';
 import { todayISO } from '@/lib/invoice-status';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 interface Row { acct: string; query: string; debit: string; credit: string }
 const EMPTY: Row = { acct: '', query: '', debit: '', credit: '' };
@@ -56,19 +57,11 @@ export default function EntryComposer({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const mounted = useRef(true);
   const panelRef = useRef<HTMLDivElement>(null);
-  // Focus into the panel on opening, back to the opener on closing
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    panelRef.current?.querySelector<HTMLElement>('select, input')?.focus();
-    return () => { opener?.focus?.(); };
-  }, []);
+  // Focus into the panel on opening, Tab stays inside, back to the opener on closing.
+  // Escape closes, except while an account cell is active (it closes its suggestions)
+  useDialogFocus(panelRef, { onClose, initial: 'select, input', disabled: active !== null });
   // Set again on mount: StrictMode runs effects twice in development
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && active === null) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, onClose]);
 
   const year = Number(date.slice(0, 4));
   // The journal's next piece, until the user types their own
@@ -138,21 +131,11 @@ export default function EntryComposer({
     }
   }
 
-  // Tab stays inside the panel
-  function trapTab(e: React.KeyboardEvent) {
-    if (e.key !== 'Tab' || !panelRef.current) return;
-    const items = [...panelRef.current.querySelectorAll<HTMLElement>('button, input, select, [tabindex]:not([tabindex="-1"])')].filter(el => !el.hasAttribute('disabled'));
-    if (!items.length) return;
-    const first = items[0], last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  }
-
   return (
     <>
       <div className="acc-scrim open" onClick={onClose} aria-hidden="true" />
       <div ref={panelRef} className="ec-panel" role="dialog" aria-modal="true" aria-labelledby="ec-title"
-        onKeyDown={e => { trapTab(e); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(false); } }}>
+        onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(false); } }}>
         <div className="ec-head">
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="ec-kicker">Nouvelle écriture · saisie manuelle</div>
