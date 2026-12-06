@@ -2792,3 +2792,10 @@ button.vault-field:focus-visible { outline: 2px solid var(--brand); outline-offs
 /* A visible ring on whatever the keyboard reaches, unless a rule above draws its own
    (zero specificity). Elements focused only by script (tabindex -1) are left out. */
 :where(button, a, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Forced colors (Windows high contrast) drop box-shadow: the focus rings of the
+   search wrappers and borderless fields need a real outline there */
+@media (forced-colors: active) {
+  .dt-search:focus-within, .acc-search:focus-within, .cmd-input:focus-within,
+  .product-picker-dropdown input:focus, .ie-field:focus { outline: 2px solid Highlight; outline-offset: 1px; }
+}

@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 const FOCUSABLE = [
   'a[href]',
   'button:not([disabled])',
-  'input:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
   'select:not([disabled])',
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
@@ -119,6 +119,17 @@ export function useDialogFocus(
         (e.shiftKey ? last : first).focus();
         return;
       }
+      if (latest.current.order) {
+        // A custom order: move along it from any stop, not only at the ends
+        // (the browser would follow document order between them)
+        e.preventDefault();
+        const i = stops.indexOf(active);
+        const next = i < 0
+          ? (e.shiftKey ? last : first)
+          : stops[(i + (e.shiftKey ? stops.length - 1 : 1)) % stops.length];
+        next.focus();
+        return;
+      }
       if (e.shiftKey && (active === first || active === dialog)) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
     };
@@ -130,7 +141,10 @@ export function useDialogFocus(
       if (i >= 0) stack.splice(i, 1);
       const active = document.activeElement as HTMLElement | null;
       focusedInside.current = active && dialog.contains(active) ? active : null;
-      if (opener && opener.isConnected) opener.focus();
+      // Only when focus is still ours to give: inside this dialog, or lost to
+      // the page (another modal opened over it, e.g. the palette, keeps it)
+      const lost = !active || active === document.body || !active.isConnected;
+      if (opener && opener.isConnected && (lost || dialog.contains(active))) opener.focus();
     };
   }, [ref, opener]);
 }

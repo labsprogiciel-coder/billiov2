@@ -172,4 +172,45 @@ describe('useDialogFocus', () => {
     press('Escape');
     expect(below).toHaveBeenCalledTimes(1);
   });
+
+  it('skips hidden inputs', () => {
+    const div = document.createElement('div');
+    div.innerHTML = '<input type="hidden" id="h"><button id="b">B</button>';
+    expect(focusablesIn(div).map(el => el.id)).toEqual(['b']);
+  });
+
+  it('follows a custom order between middle stops too', () => {
+    function Ordered() {
+      const ref = useRef<HTMLDivElement>(null);
+      // Reverse document order: c, b, a
+      useDialogFocus(ref, { onClose: () => {}, order: els => [...els].reverse() });
+      return h('div', { ref },
+        h('button', { id: 'a', type: 'button' }, 'A'),
+        h('button', { id: 'b', type: 'button' }, 'B'),
+        h('button', { id: 'c', type: 'button' }, 'C'));
+    }
+    act(() => root.render(h(Ordered)));
+    act(() => { document.getElementById('c')!.focus(); });
+    expect(press('Tab').defaultPrevented).toBe(true);
+    expect(focused()).toBe('b');
+    press('Tab');
+    expect(focused()).toBe('a');
+    press('Tab');
+    expect(focused()).toBe('c');
+    press('Tab', true);
+    expect(focused()).toBe('a');
+  });
+
+  it('leaves focus in another modal opened over it when it closes', () => {
+    render({ onClose: () => {} });
+    const palette = document.createElement('div');
+    palette.setAttribute('aria-modal', 'true');
+    const input = document.createElement('input');
+    palette.appendChild(input);
+    document.body.appendChild(palette);
+    input.focus();
+    act(() => root.unmount());
+    root = createRoot(host);
+    expect(document.activeElement).toBe(input);
+  });
 });
