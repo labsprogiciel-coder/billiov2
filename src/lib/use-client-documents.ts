@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import {
-  KYB_FILE_CHANGED_MESSAGE, KYB_READING_IN_PROGRESS_MESSAGE, clientDocumentUrl, correctKybValue, fetchClientDocuments,
-  removeClientDocument, requestKybReading, setClientDocumentDates, setClientDocumentStatus, uploadClientDocument,
+  KYB_FILE_CHANGED_MESSAGE, KYB_READING_IN_PROGRESS_MESSAGE, KYB_VALUE_CHANGED_MESSAGE, clientDocumentUrl, correctKybValue, fetchClientDocuments,
+  keepKybRecord, removeClientDocument, requestKybReading, setClientDocumentDates, setClientDocumentStatus, uploadClientDocument,
 } from '@/lib/api/client-documents';
 import type { ClientDocument, KybFieldKey, KybValue } from '@/lib/kyb';
 import { readingUnderWay } from '@/lib/kyb-panel';
@@ -26,6 +26,8 @@ export interface ClientDocumentsApi {
   open: (doc: ClientDocument) => Promise<void>;
   /** Confirms (same value) or corrects a value read on the document. */
   correct: (doc: ClientDocument, key: KybFieldKey, value: KybValue) => Promise<boolean>;
+  /** « Garder la fiche »: keeps the client record's value against the value read, for the whole team. */
+  keep: (doc: ClientDocument, key: KybFieldKey, recordValue: string) => Promise<boolean>;
   /** Starts the automatic reading of the document again (after a failure, or one that never ran). */
   reread: (doc: ClientDocument) => Promise<boolean>;
   /** Whether the document is being read right now (counting the readings this page started on its own clock). */
@@ -113,6 +115,14 @@ export function useClientDocuments(): ClientDocumentsApi {
         // the file was replaced since, or a reading runs (another tab): show the row as the database has it
         if (err instanceof Error && (err.message === KYB_FILE_CHANGED_MESSAGE || err.message === KYB_READING_IN_PROGRESS_MESSAGE)) refresh();
         return fail(err, 'Correction');
+      }
+    },
+    keep: async (doc, key, recordValue) => {
+      // Bound to the file and the value read the user looked at; a late answer never brings back a replaced file
+      try { putSameFile(doc, await keepKybRecord(doc.id, key, recordValue, String(doc.readValues[key] ?? ''), doc.filePath)); showToast('Fiche gardée'); return true; }
+      catch (err) {
+        if (err instanceof Error && [KYB_FILE_CHANGED_MESSAGE, KYB_READING_IN_PROGRESS_MESSAGE, KYB_VALUE_CHANGED_MESSAGE].includes(err.message)) refresh();
+        return fail(err, 'Garder la fiche');
       }
     },
     reread: async doc => {

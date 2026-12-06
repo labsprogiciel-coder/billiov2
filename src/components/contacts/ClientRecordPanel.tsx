@@ -1,9 +1,11 @@
-// A client's record beside the list (PRO-169): identity and tax details,
-// contact, Responsable, ledger account, figures, KYB file, documents of the
-// Coffre, latest invoices and quotes, and the actions on it.
+// A client's record beside the list (PRO-169): figures, Responsable, then one line per fact (identity, tax and
+// social, contact, manager and bank: the record merged with the values read on its KYB pieces, src/lib/client-facts.ts),
+// the state of the KYB pieces, documents of the Coffre, latest invoices and quotes, the ledger account, and the
+// actions on it.
 
 import { useEffect, useRef, useState } from 'react';
-import KybSection from '@/components/contacts/KybSection';
+import KybPieces from '@/components/contacts/KybPieces';
+import ClientIdentity, { type TakeFromPiece } from '@/components/contacts/ClientIdentity';
 import ClientVaultSection, { type ClientVaultProps } from '@/components/contacts/ClientVaultSection';
 import type { ClientDocumentsApi } from '@/lib/use-client-documents';
 import { useApp } from '@/context/AppContext';
@@ -11,20 +13,21 @@ import { useNavigate } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import StatusPill from '@/components/sales/StatusPill';
 import { OwnerLine } from '@/components/owner/OwnerControls';
-import { fiscalDivisionLabel } from '@/components/FiscalDivisionSelect';
 import { usePermissions } from '@/lib/use-permissions';
+import { canEditClient } from '@/lib/permissions';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
-import { getFiscalIdLabel } from '@/lib/ohada';
+import { clientFacts, kybListedIds } from '@/lib/client-facts';
+import { todayISO } from '@/lib/invoice-status';
 import { invoiceRef } from '@/lib/invoice-number';
 import { withIntent } from '@/lib/command-intent';
 import { QUOTE_STATUS, invoiceRowStatus, type InvoiceRow } from '@/lib/sales-tables';
 import type { ClientRow } from '@/lib/client-table';
-import type { Quote } from '@/lib/schemas';
+import type { ClientRecord, Quote } from '@/lib/schemas';
 import { clientInitials, fmt, fmtCompact, fmtDate } from '@/data';
 
 const STATUS: Record<ClientRow['status'], string> = { active: 'Actif', lead: 'Prospect', inactive: 'Inactif' };
 
-export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEdit, onDelete, onClose }: {
+export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEdit, onDelete, onClose, onTake }: {
   client: ClientRow | null;
   /** The KYB documents (PRO-176). */
   kyb?: ClientDocumentsApi;
@@ -35,10 +38,12 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
   onEdit: (code: string) => void;
   onDelete: (code: string) => void;
   onClose: () => void;
+  /** « Reprendre » a value read on a KYB piece into the record (one field). */
+  onTake?: (code: string, patch: Partial<ClientRecord>) => Promise<boolean>;
 }) {
   const navigate = useNavigate();
   const { writable, deletable, postable } = usePermissions();
-  const { orgSettings } = useApp();
+  const { orgSettings, userRole, userId } = useApp();
   const orgName = orgSettings.name;
 
   if (!client) {
@@ -51,8 +56,13 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
   }
 
   const type = clientTypeDef(clientTypeOf(client));
-  const filled = (v?: string) => !!v && v !== '—';
-  const row = (label: string, value?: string) => filled(value) ? <div className="cr-row"><dt>{label}</dt><dd>{value}</dd></div> : null;
+  const kybDocs = kyb ? kyb.docs.filter(d => d.clientCode === client.code) : [];
+  const facts = clientFacts(client, type.code, kybDocs, todayISO(), kyb?.readingLive);
+  // The KYB files « Pièces KYB » lists (those the client's type asks for): the others stay under « Documents »
+  const kybListed = kyb ? kybListedIds(facts, kyb.loading) : undefined;
+  // « Modifier », « Reprendre » and « Garder la fiche »: only who may edit this client (a member, their own clients)
+  const editable = canEditClient(userRole, userId, client.ownerId);
+  const take: TakeFromPiece | undefined = onTake && (patch => onTake(client.code, patch));
 
   return (
     <aside className="cr-panel" aria-label={`Fiche de ${client.name}`}>
@@ -76,7 +86,7 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
               <Icon name="plus" size={15} ariaHidden /> Nouvelle facture
             </button>
           )}
-          {writable && <button type="button" className="btn" onClick={() => onEdit(client.code)}><Icon name="edit" size={15} ariaHidden /> Modifier</button>}
+          {editable && <button type="button" className="btn" onClick={() => onEdit(client.code)}><Icon name="edit" size={15} ariaHidden /> Modifier</button>}
           {deletable && <MoreMenu label={`Autres actions pour ${client.name}`} onDelete={() => onDelete(client.code)} />}
         </div>
       )}
@@ -91,42 +101,13 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
         <OwnerLine table="clients" id={client.code} ownerId={client.ownerId} ownerName={client.ownerName} />
       </section>
 
-      <section className="cr-section">
-        <h3>Identité fiscale</h3>
-        <dl>
-          {row(getFiscalIdLabel(client.country), client.ifu)}
-          {row('RCCM', client.rccm)}
-          {row('Régime', client.taxRegime)}
-          {filled(client.fiscalDivision) && row('Service des impôts', fiscalDivisionLabel(client.fiscalDivision!))}
-          {!filled(client.ifu) && type.ifuRequired && <div className="cr-warn"><Icon name="alert-triangle" size={13} ariaHidden /> IFU manquant : requis pour facturer ce type de client.</div>}
-          {![client.ifu, client.rccm, client.taxRegime, client.fiscalDivision].some(filled) && !type.ifuRequired && <p className="dt-muted">Aucune information fiscale.</p>}
-        </dl>
-      </section>
-
-      <section className="cr-section">
-        <h3>Adresse et contact</h3>
-        <dl>
-          {row('Ville', [client.city, client.country].filter(filled).join(', '))}
-          {row('Contact principal', client.contact)}
-          {row('E-mail', client.email)}
-          {row('Téléphone', client.phone)}
-        </dl>
-      </section>
-
-      {postable && (
-        <section className="cr-section">
-          <h3>Comptabilité</h3>
-          <dl>
-            <div className="cr-row"><dt>Compte</dt><dd>411 Clients · réf. {client.code}</dd></div>
-          </dl>
-        </section>
-      )}
+      <ClientIdentity facts={facts} api={kyb} writable={editable} onTake={take} />
 
       {kyb && (
-        <KybSection
+        <KybPieces
           client={client}
           type={type.code}
-          docs={kyb.docs.filter(d => d.clientCode === client.code)}
+          docs={kybDocs}
           api={kyb}
           can={{ write: writable, check: postable, remove: deletable }}
           orgName={orgName}
@@ -134,7 +115,7 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
         />
       )}
 
-      {vault && <ClientVaultSection client={client} writable={writable} {...vault} />}
+      {vault && <ClientVaultSection client={client} writable={writable} kybListed={kybListed} {...vault} />}
 
       <section className="cr-section">
         <h3>Factures <span className="cr-count">{docs.invoiceCount}</span></h3>
@@ -167,6 +148,15 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
           </ul>
         )}
       </section>
+
+      {postable && (
+        <section className="cr-section">
+          <h3>Comptabilité</h3>
+          <dl>
+            <div className="cr-row"><dt>Compte</dt><dd>411 Clients · réf. {client.code}</dd></div>
+          </dl>
+        </section>
+      )}
     </aside>
   );
 }

@@ -1,5 +1,6 @@
 // The « Documents » of a client record (PRO-193): the Coffre's documents linked to the client, to its invoices or
-// its quotes, and its KYB files (read-only). A file dropped here is read by Billio and linked to this client
+// its quotes. Its KYB files listed under « Pièces KYB » are not repeated here; one its type no longer asks for (the
+// client's type changed) stays here, read-only. A file dropped here is read by Billio and linked to this client
 // (never matched to another record). « Ouvrir dans le Coffre » opens the Coffre filtered on the client.
 
 import { useRef, useState } from 'react';
@@ -25,9 +26,15 @@ export interface ClientVaultProps {
   coffreUrl?: string;
 }
 
-export default function ClientVaultSection({ client, docs, api, invoiceRef, writable, coffreUrl }: ClientVaultProps & {
+export default function ClientVaultSection({ client, docs: all, api, invoiceRef, writable, coffreUrl, kybListed }: ClientVaultProps & {
   client: { code: string; name: string };
+  /**
+   * The ids of the client's KYB files (client_documents) listed under « Pièces KYB »: not repeated here. Undefined
+   * (the KYB list not loaded yet): every KYB file is hidden, none flashes here before « Pièces KYB » takes it.
+   */
+  kybListed?: ReadonlySet<string>;
 }) {
+  const docs = all.filter(d => d.source !== 'kyb' || (kybListed !== undefined && !kybListed.has(d.id.replace(/^kyb:/, ''))));
   const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);

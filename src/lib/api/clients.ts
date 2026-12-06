@@ -103,8 +103,10 @@ export async function updateClient(orgId: string, code: string, patch: Partial<C
   if (patch.clientType           !== undefined) dbPatch.client_type           = patch.clientType;
   if (patch.status    !== undefined) dbPatch.status         = patch.status;
   if (Object.keys(dbPatch).length === 0) return;
-  const { error } = await supabase.from('clients').update(dbPatch).eq('org_id', orgId).eq('code', code);
+  const { data, error } = await supabase.from('clients').update(dbPatch).eq('org_id', orgId).eq('code', code).select('code');
   if (error) throw error;
+  // RLS turns a refused update into one that matches no row (a member on a client they are not « Responsable » of)
+  if (!data || data.length === 0) throw new Error('client_not_updated');
 }
 
 export async function removeClient(orgId: string, code: string): Promise<void> {

@@ -1,78 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import Icon from '@/components/Icon';
 
-interface Option { value: string; label: string }
-interface Group  { label: string; options: Option[] }
+import { FISCAL_DIVISION_GROUPS as GROUPS, FISCAL_DIVISIONS as ALL_OPTIONS, fiscalDivisionLabel, type FiscalDivisionGroup as Group, type FiscalDivisionOption as Option } from '@/lib/fiscal-divisions';
 
-const GROUPS: Group[] = [
-  {
-    label: 'DGE — Direction des Grandes Entreprises',
-    options: [
-      { value: 'DGE', label: 'Direction des grandes entreprises' },
-    ],
-  },
-  {
-    label: 'DME — Directions des Moyennes Entreprises',
-    options: [
-      { value: 'DME du Centre 1',       label: 'DME du Centre 1' },
-      { value: 'DME du Centre 2',       label: 'DME du Centre 2' },
-      { value: 'DME du Centre 3',       label: 'DME du Centre 3' },
-      { value: 'DME du Centre 4',       label: 'DME du Centre 4' },
-      { value: 'DME du Centre 5',       label: 'DME du Centre 5' },
-      { value: 'DME des Hauts-Bassins', label: 'DME des Hauts-Bassins' },
-    ],
-  },
-  {
-    label: 'DCI — Directions du Centre des Impôts',
-    options: [
-      { value: 'DCI Ouaga 1',        label: 'DCI Ouaga 1' },
-      { value: 'DCI Ouaga 2',        label: 'DCI Ouaga 2' },
-      { value: 'DCI Ouaga 3',        label: 'DCI Ouaga 3' },
-      { value: 'DCI Ouaga 4',        label: 'DCI Ouaga 4' },
-      { value: 'DCI Ouaga 5',        label: 'DCI Ouaga 5' },
-      { value: 'DCI Ouaga 6',        label: 'DCI Ouaga 6' },
-      { value: 'DCI Ouaga 7',        label: 'DCI Ouaga 7' },
-      { value: 'DCI Ouaga 8',        label: 'DCI Ouaga 8' },
-      { value: 'DCI Ouaga 9',        label: 'DCI Ouaga 9' },
-      { value: 'DCI Bobo 1',         label: 'DCI Bobo 1' },
-      { value: 'DCI Bobo 2',         label: 'DCI Bobo 2' },
-      { value: 'DCI Bobo 3',         label: 'DCI Bobo 3' },
-      { value: 'DCI Bobo 4',         label: 'DCI Bobo 4' },
-      { value: "DCI de N'Dorola",    label: "DCI de N'Dorola" },
-      { value: 'DCI de Samorogouan', label: 'DCI de Samorogouan' },
-    ],
-  },
-  {
-    label: 'DRI — Directions Régionales des Impôts',
-    options: [
-      { value: 'DRI du Centre-Est',           label: 'DRI du Centre-Est' },
-      { value: 'DRI du Centre-Ouest',         label: 'DRI du Centre-Ouest' },
-      { value: 'DRI du Centre-Nord',          label: 'DRI du Centre-Nord' },
-      { value: 'DRI du Centre-Sud',           label: 'DRI du Centre-Sud' },
-      { value: 'DRI des Cascades',            label: 'DRI des Cascades' },
-      { value: 'DRI de la Boucle du Mouhoun', label: 'DRI de la Boucle du Mouhoun' },
-      { value: 'DRI du Sahel',                label: 'DRI du Sahel' },
-      { value: "DRI de l'Est",                label: "DRI de l'Est" },
-      { value: 'DRI du Sud-Ouest',            label: 'DRI du Sud-Ouest' },
-      { value: 'DRI du Nord',                 label: 'DRI du Nord' },
-      { value: 'DRI du Plateau central',      label: 'DRI du Plateau central' },
-    ],
-  },
-  {
-    label: 'DPI — Directions Provinciales des Impôts',
-    options: [
-      { value: 'DPI du Kénédougou', label: 'DPI du Kénédougou' },
-      { value: 'DPI du Tuy',        label: 'DPI du Tuy' },
-      { value: 'DPI du Boulgou',    label: 'DPI du Boulgou' },
-    ],
-  },
-];
-
-const ALL_OPTIONS: Option[] = GROUPS.flatMap(g => g.options);
-
-export function fiscalDivisionLabel(value: string): string {
-  return ALL_OPTIONS.find(o => o.value === value)?.label ?? value;
-}
+// eslint-disable-next-line react-refresh/only-export-components -- kept here for the existing imports
+export { fiscalDivisionLabel };
 
 interface Props {
   value: string;

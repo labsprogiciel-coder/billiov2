@@ -15,6 +15,13 @@ export function toUserRole(dbRole: string | null | undefined): UserRole {
 /** Create and edit documents, clients, products, accounting entries. */
 export const canWrite = (role: UserRole) => role !== 'observer';
 
+/**
+ * Edit this client's record: writers, but a member only on the clients they are « Responsable » of (the policy
+ * « clients: writers update », 20261120_members_own_records.sql).
+ */
+export const canEditClient = (role: UserRole, userId: string | null | undefined, ownerId: string | null | undefined) =>
+  canWrite(role) && (role !== 'member' || (!!userId && ownerId === userId));
+
 /** Delete documents, clients, products. */
 export const canDelete = (role: UserRole) => role === 'admin';
 

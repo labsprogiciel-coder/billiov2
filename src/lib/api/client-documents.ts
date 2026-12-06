@@ -40,7 +40,13 @@ function toReadFields(raw: unknown): KybFieldMetas {
     if (m.source !== 'ocr' && m.source !== 'user') continue;
     const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
     const str = (x: unknown) => (typeof x === 'string' ? x : null);
-    out[k as KybFieldKey] = { source: m.source, confidence: num(m.confidence), p_null: num(m.p_null), by: str(m.by), by_name: str(m.by_name), at: str(m.at) } satisfies KybFieldMeta;
+    const meta: KybFieldMeta = { source: m.source, confidence: num(m.confidence), p_null: num(m.p_null), by: str(m.by), by_name: str(m.by_name), at: str(m.at) };
+    // « Garder la fiche »: the record's value kept against this value (20261212_kyb_keep_record.sql)
+    const kept = asObject(m.kept);
+    if (typeof kept.value === 'string' && kept.value.trim()) {
+      meta.kept = { value: kept.value, by: str(kept.by), by_name: str(kept.by_name), at: str(kept.at) };
+    }
+    out[k as KybFieldKey] = meta;
   }
   return out;
 }
@@ -157,6 +163,9 @@ const MOCK_READING: Record<KybReadDocType, KybValues> = {
   rib: { bank_name: 'Coris Bank International', account_last4: '0421' },
 };
 
+/** How sure the demo « is » of a value: the IFU is read with a doubt, so the demo shows a value to compare. */
+const MOCK_CONFIDENCE: Partial<Record<KybFieldKey, number>> = { ifu_number: 0.62 };
+
 /** Asks the Worker to read the document now. Throws with the Worker's French message when it can't. */
 export async function requestKybReading(id: string): Promise<KybReadingResult> {
   if (MOCK) {
@@ -171,7 +180,7 @@ export async function requestKybReading(id: string): Promise<KybReadingResult> {
     for (const k of keys) {
       if (d.readFields[k]?.source === 'user') continue;
       d.readValues[k] = read[k] ?? null;
-      d.readFields[k] = { source: 'ocr', confidence: 0.92, p_null: 0.02, at: now() };
+      d.readFields[k] = { source: 'ocr', confidence: MOCK_CONFIDENCE[k] ?? 0.92, p_null: 0.02, at: now() };
     }
     const today = now().slice(0, 10);
     d.readStatus = kybReadingStatus(d.docType, d.readValues, d.readFields, today);
@@ -200,6 +209,9 @@ export const KYB_FILE_CHANGED_MESSAGE = 'Le fichier a été remplacé entre-temp
  * written, since the reading's result would not count the correction. The list must be fetched again.
  */
 export const KYB_READING_IN_PROGRESS_MESSAGE = 'Lecture en cours : réessayez dans un instant.';
+
+/** keepKybRecord's error when the value read was corrected since the user saw it (the list must be fetched again). */
+export const KYB_VALUE_CHANGED_MESSAGE = 'Cette information de la pièce a été corrigée entre-temps : vérifiez à nouveau la différence.';
 
 const invalidMessage = (key: KybFieldKey) =>
   key === 'account_last4' ? 'Indiquez seulement les 4 derniers chiffres du compte.'
@@ -233,6 +245,46 @@ export async function correctKybValue(id: string, key: KybFieldKey, value: KybVa
     if (error.message.includes('kyb_file_changed')) throw new Error(KYB_FILE_CHANGED_MESSAGE);
     if (error.message.includes('kyb_reading_in_progress')) throw new Error(KYB_READING_IN_PROGRESS_MESSAGE);
     if (error.message.includes('kyb_not_allowed')) throw new Error('Vous ne pouvez pas modifier ce document.');
+    throw error;
+  }
+  return dbToClientDocument(data as Record<string, unknown>);
+}
+
+/**
+ * « Garder la fiche »: the client record's value is kept against the value read on the piece, for the whole team
+ * (read_fields[key].kept, stamped by the database: kyb_keep_record in 20261212_kyb_keep_record.sql). The difference is
+ * then no longer shown while the record holds that value. `readValue`: the value read the user looked at
+ * (KYB_VALUE_CHANGED_MESSAGE when it was corrected since); `filePath`: the file the user looked at (KYB_FILE_CHANGED_MESSAGE
+ * when it was replaced since); nothing is written while the piece is being read (KYB_READING_IN_PROGRESS_MESSAGE).
+ */
+export async function keepKybRecord(
+  id: string, key: KybFieldKey, recordValue: string, readValue: string, filePath: string,
+): Promise<ClientDocument> {
+  if (MOCK) {
+    const d = mockDocs.find(x => x.id === id);
+    if (!d) throw new Error('Document introuvable.');
+    if (d.filePath !== filePath) throw new Error(KYB_FILE_CHANGED_MESSAGE);
+    const meta = d.readFields[key];
+    const read = d.readValues[key];
+    if (!kybFieldKeys(d.docType).includes(key) || !meta || read === null || read === undefined || read === '') {
+      throw new Error('Cette information ne concerne pas ce document.');
+    }
+    if (String(read) !== readValue) throw new Error(KYB_VALUE_CHANGED_MESSAGE);
+    if (d.readStatus === 'reading' && !readingIsStale(d.readStatus, d.readAt)) throw new Error(KYB_READING_IN_PROGRESS_MESSAGE);
+    const value = recordValue.replace(/\s+/g, ' ').trim();
+    if (!value || value.length > 1000) throw new Error('Cette information ne peut pas être gardée.');
+    d.readFields = { ...d.readFields, [key]: { ...meta, kept: { value, by_name: MOCK_TEAM[0].name, at: now() } } };
+    return { ...d, readFields: { ...d.readFields } };
+  }
+  const { data, error } = await supabase.rpc('kyb_keep_record', {
+    p_id: id, p_key: key, p_record_value: recordValue, p_read_value: readValue, p_file_path: filePath,
+  });
+  if (error) {
+    if (error.message.includes('kyb_file_changed')) throw new Error(KYB_FILE_CHANGED_MESSAGE);
+    if (error.message.includes('kyb_value_changed')) throw new Error(KYB_VALUE_CHANGED_MESSAGE);
+    if (error.message.includes('kyb_reading_in_progress')) throw new Error(KYB_READING_IN_PROGRESS_MESSAGE);
+    if (error.message.includes('kyb_not_allowed')) throw new Error('Vous ne pouvez pas modifier ce document.');
+    if (error.message.includes('kyb_invalid')) throw new Error('Cette information ne peut pas être gardée.');
     throw error;
   }
   return dbToClientDocument(data as Record<string, unknown>);

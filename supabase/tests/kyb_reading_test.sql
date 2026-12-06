@@ -48,6 +48,10 @@ grant select, insert, delete on storage.objects to authenticated;
 \i ../migrations/20261211_kyb_reading.sql
 -- Twice: safe to run again
 \i ../migrations/20261211_kyb_reading.sql
+-- run_kyb_keep_record.sh runs these checks again with 20261212's trigger, which must keep them all
+\if :{?with_keep_record}
+\i ../migrations/20261212_kyb_keep_record.sql
+\endif
 
 grant select, insert, update, delete on public.client_documents to authenticated, service_role;
 
