@@ -225,22 +225,23 @@ textarea.inv-ed { resize: none; overflow: hidden; }
 /* Moderne template */
 .inv[data-tpl="moderne"] .inv-logo-zone { border-radius: 50%; }
 .inv[data-tpl="moderne"] .inv-doctitle { display: inline-block; background: var(--acc); color: #fff; padding: 5px 16px; border-radius: 9px; font-size: 18px; letter-spacing: 2px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-.inv[data-tpl="moderne"] .inv-party:last-child { border-left: 4px solid var(--acc); }
-.inv[data-tpl="moderne"] .inv-meta { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--acc); }
+/* The client box carries a light tint of the accent instead of a side stripe */
+.inv[data-tpl="moderne"] .inv-party:last-child { background: color-mix(in srgb, var(--acc) 10%, #fff); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.inv[data-tpl="moderne"] .inv-meta { background: #fff; border: 1px solid var(--line); }
 
-/* Encadré template — all-borders */
-.inv[data-tpl="encadre"] { --acc: #0C7A7A; --acc-l: #1A9999; --acc-d: #085555; }
+/* Encadré template — all-borders, tinted with the accent (no top stripes) */
+.inv[data-tpl="encadre"] { --acc: #0C7A7A; --acc-l: #1A9999; --acc-d: #085555; --acc-box: color-mix(in srgb, var(--acc) 40%, #fff); }
 .inv[data-tpl="encadre"] .inv-top { padding-bottom: 22px; border-bottom: 2px solid var(--acc); margin-bottom: 4px; }
-.inv[data-tpl="encadre"] .inv-party { background: transparent; border: 1.5px solid var(--line); border-top: 3px solid var(--acc); }
-.inv[data-tpl="encadre"] .inv-meta { border: 1.5px solid var(--line); border-top: 3px solid var(--acc); }
+.inv[data-tpl="encadre"] .inv-party { background: transparent; border: 1.5px solid var(--acc-box); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.inv[data-tpl="encadre"] .inv-meta { border: 1.5px solid var(--acc-box); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 /* box-shadow works on collapsed tables where border: doesn't render */
-.inv[data-tpl="encadre"] .inv-table { box-shadow: 0 0 0 1.5px var(--line); border-radius: 10px; }
-.inv[data-tpl="encadre"] .inv-table thead th { border-top: 3px solid var(--acc); border-bottom: 2px solid var(--acc); padding: 10px; }
+.inv[data-tpl="encadre"] .inv-table { box-shadow: 0 0 0 1.5px var(--acc-box); border-radius: 10px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.inv[data-tpl="encadre"] .inv-table thead th { border-bottom: 2px solid var(--acc); padding: 10px; }
 .inv[data-tpl="encadre"] .inv-table thead th:not(.th-x),
 .inv[data-tpl="encadre"] .inv-table tbody td:not(.li-x-c) { border-right: 1px solid var(--line); }
 .inv[data-tpl="encadre"] .inv-table tbody td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
-.inv[data-tpl="encadre"] .inv-notes { border: 1.5px solid var(--line); border-top: 3px solid var(--acc); border-radius: 10px; padding: 14px 16px; }
-.inv[data-tpl="encadre"] .inv-tot { border: 1.5px solid var(--line); border-top: 3px solid var(--acc); border-radius: 10px; padding: 4px 16px; }
+.inv[data-tpl="encadre"] .inv-notes { border: 1.5px solid var(--acc-box); border-radius: 10px; padding: 14px 16px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.inv[data-tpl="encadre"] .inv-tot { border: 1.5px solid var(--acc-box); border-radius: 10px; padding: 4px 16px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .inv[data-tpl="encadre"] .tt-row.grand { border-top: 2px solid var(--acc); }
 .inv[data-tpl="encadre"] .inv-foot { border-top: 2px solid var(--acc); }
 
@@ -413,10 +414,9 @@ textarea.inv-ed { resize: none; overflow: hidden; }
 .tpl-opt[data-tpl="bandeau"] .th-title { background: rgba(255,255,255,.92); }
 .tpl-opt[data-tpl="epure"] .th-logo { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sw); }
 .tpl-opt[data-tpl="epure"] .th-title { width: 14px; height: 4px; }
-.tpl-opt[data-tpl="moderne"] .tpl-thumb { border-left: 4px solid var(--sw); }
 .tpl-opt[data-tpl="moderne"] .th-logo { border-radius: 50%; }
 .tpl-opt[data-tpl="moderne"] .th-title { width: 22px; height: 8px; border-radius: 3px; }
-.tpl-opt[data-tpl="encadre"] .tpl-thumb { border: 2px solid var(--sw); border-top: 3px solid var(--sw); }
+.tpl-opt[data-tpl="encadre"] .tpl-thumb { border: 2px solid var(--sw); }
 .tpl-opt[data-tpl="encadre"] .th-rows i { border: 1px solid var(--sw); background: transparent; height: 4px; border-radius: 2px; }
 /* center 5th item when grid has odd count */
 .tpl-opts .tpl-opt:last-child:nth-child(odd) { grid-column: span 2; max-width: 50%; justify-self: center; }

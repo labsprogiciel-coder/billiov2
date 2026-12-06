@@ -78,6 +78,39 @@ describe('no third-party fonts or icon webfont', () => {
   });
 });
 
+// Phase 5.3: no decorative coloured side or top stripes. Active-item indicators (inset box-shadows) stay.
+describe('no decorative stripes', () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = (css: string, selector: RegExp) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => selector.test(m[1])).map(m => m[2]);
+
+  it('an AI-read value has no left stripe', () => {
+    const css = read('../../index.css');
+    const decls = rules(css, /\.ai-value\b/);
+    expect(decls.length).toBeGreaterThan(0);
+    for (const d of decls) expect(d).not.toMatch(/border-left/);
+    for (const d of rules(css, /\.vault-field\b/)) expect(d).not.toMatch(/border-left/);
+  });
+
+  it('the nav dropdown has no 3px top stripe', () => {
+    const decls = rules(read('../../index.css'), /\.tn-menu\b/);
+    expect(decls.length).toBeGreaterThan(0);
+    for (const d of decls) expect(d).not.toMatch(/border-top\s*:\s*3px/);
+  });
+
+  it('the invoice templates draw no accent stripes', () => {
+    const css = read('../../pages/InvoiceGeneratorPage.css');
+    expect(css).not.toMatch(/border-left\s*:\s*4px\s+solid\s+var\(--acc\)/);
+    expect(css).not.toMatch(/border-top\s*:\s*3px\s+solid\s+var\(--acc\)/);
+    expect(css).not.toMatch(/border-left\s*:\s*4px\s+solid\s+var\(--sw\)/);
+    expect(css).not.toMatch(/border-top\s*:\s*3px\s+solid\s+var\(--sw\)/);
+  });
+
+  it('the active nav item keeps its inset indicator', () => {
+    expect(read('../../index.css')).toMatch(/\.tn-mi\.on\s*\{[^}]*box-shadow:\s*inset 3px 0 0 var\(--brand\)/);
+  });
+});
+
 // Phase 5.4 (type scale): the validated scale lives in :root, and the auth
 // screens size their text with it. Icon glyphs keep px sizes.
 describe('type scale', () => {

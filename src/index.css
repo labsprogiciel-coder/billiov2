@@ -1897,14 +1897,16 @@ html[data-ui="v2"] .page-section { display: none; }
 .tn-menu {
   position: absolute; top: 100%; left: 0; z-index: 40; min-width: 260px;
   background: var(--color-background-primary); color: var(--color-text-primary);
-  border: 1px solid var(--color-border-secondary); border-top: 3px solid var(--nav-accent);
-  border-radius: 0 0 4px 4px; box-shadow: 0 14px 32px -10px rgba(16,33,58,0.35);
-  padding: 6px; display: grid; gap: 2px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 0 0 6px 6px; box-shadow: 0 14px 32px -10px rgba(16,33,58,0.35);
+  overflow: hidden; display: grid;
 }
-.tn-menu.wide { grid-template-columns: repeat(3, 200px); gap: 4px; }
-.tn-menu-right { left: auto; right: 0; min-width: 240px; }
-.tn-group { display: grid; gap: 1px; align-content: start; }
-.tn-group-title { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-tertiary); padding: 6px 10px 4px; font-weight: 700; }
+/* Area menus hold groups: each group keeps the 6px inset of its items, and its title is a tinted header row
+   spanning the group's full width (one column of a wide menu). The account menu has no groups: padded itself. */
+.tn-menu.wide { grid-template-columns: repeat(3, 212px); }
+.tn-menu-right { left: auto; right: 0; min-width: 240px; padding: 6px; gap: 2px; }
+.tn-group { display: grid; gap: 1px; align-content: start; padding: 6px; }
+.tn-group-title { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-secondary); background: var(--color-background-secondary); border-bottom: 1px solid var(--color-border-tertiary); margin: -6px -6px 4px; padding: 9px 16px 7px; font-weight: 700; }
 .tn-mi {
   display: grid; gap: 1px; width: 100%; text-align: left; border: 0; background: none; border-radius: 3px;
   padding: 7px 10px; cursor: pointer; font: inherit; color: var(--color-text-primary);
@@ -2735,7 +2737,7 @@ html[data-ui="v2"] .page-section { display: none; }
 
 /* ── The Coffre (PRO-193): documents, automatic reading in the violet AI style ── */
 .ai-mark { color: var(--ai); flex-shrink: 0; }
-.ai-value { background: var(--ai-tint); border-left: 3px solid var(--ai); border-radius: 4px; }
+.ai-value { background: var(--ai-tint); border: 1px solid var(--ai-line); border-radius: 6px; }
 .vault-drop { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 12px; border: 1.5px dashed var(--color-border-secondary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-secondary); transition: border-color .12s, background .12s; }
 .vault-drop.over { border-color: var(--ai); background: var(--ai-tint); }
 .vault-drop-text { flex: 1; min-width: 0; font-size: 13px; }
@@ -2761,18 +2763,22 @@ html[data-ui="v2"] .page-section { display: none; }
 .vault-read-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ai); margin-bottom: 10px; }
 .vault-read-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .vault-read-foot { font-size: 12px; color: var(--color-text-tertiary); margin-top: 10px; }
-.vault-field { display: grid; gap: 2px; width: 100%; min-width: 0; padding: 7px 10px; border: 0; border-left: 3px solid transparent; border-radius: 4px; background: var(--color-background-secondary); font: inherit; text-align: left; color: var(--color-text-primary); }
+.vault-field { display: grid; gap: 2px; width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; background: var(--color-background-secondary); font: inherit; text-align: left; color: var(--color-text-primary); }
 button.vault-field { cursor: pointer; }
 button.vault-field:hover { box-shadow: inset 0 0 0 1px var(--color-border-secondary); }
 button.vault-field:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-.vault-field.ai-value { background: var(--ai-tint); border-left-color: var(--ai); }
-.vault-field.check { box-shadow: inset 0 0 0 1px var(--ai); }
+.vault-field.ai-value { background: var(--ai-tint); border-color: var(--ai-line); }
+.vault-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.vault-field-head .vault-field-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-ai-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--color-background-primary); border: 1px solid var(--ai-line); color: var(--ai); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.vault-field.check { border-color: var(--ai); }
 .vault-field.editing { grid-column: 1 / -1; background: var(--color-background-primary); box-shadow: inset 0 0 0 1px var(--color-border-secondary); gap: 6px; }
 .vault-field-label { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); }
 .vault-field-value { display: flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vault-field-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vault-field-note { font-size: 11px; color: var(--color-text-tertiary); }
 .vault-field-actions { display: flex; gap: 6px; }
-.vault-check { margin-left: auto; padding: 1px 6px; border-radius: 999px; background: var(--color-background-primary); border: 1px solid var(--ai-line); color: var(--ai); font-size: 10.5px; font-weight: 700; }
+.vault-check { flex-shrink: 0; margin-left: auto; padding: 1px 6px; border-radius: 999px; background: var(--color-background-primary); border: 1px solid var(--ai-line); color: var(--ai); font-size: 10.5px; font-weight: 700; }
 .vault-section { margin-bottom: 16px; display: grid; gap: 8px; justify-items: start; }
 .vault-section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--color-text-secondary); }
 .vault-note { font-size: 13px; color: var(--color-text-secondary); }
