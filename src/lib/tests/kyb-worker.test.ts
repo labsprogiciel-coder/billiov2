@@ -28,6 +28,8 @@ let row: unknown;
 let mayRead: boolean;
 let startError: string | null;
 let finishError: string | null;
+let claimOut: (() => unknown) | null;
+let finishOut: unknown;
 let fileStatus: number;
 let fileBytes: Uint8Array<ArrayBuffer>;
 let fileType: string;
@@ -40,6 +42,7 @@ let logged: unknown[][];
 
 beforeEach(() => {
   calls = []; row = ROW; aiOutput = () => RCCM; mayRead = true; startError = null; finishError = null;
+  claimOut = null; finishOut = null;
   fileStatus = 200; fileBytes = new Uint8Array([37, 80, 68, 70, 1, 2]); fileType = 'application/pdf'; fileLength = null; fileRead = false;
   run = vi.fn<AiRunner['run']>(async () => aiOutput());
   env = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'service', AI: { run } };
@@ -65,7 +68,10 @@ beforeEach(() => {
       const status = (JSON.parse(String(init!.body)) as { p_status: string }).p_status;
       if (status === 'reading' && startError) return new Response(startError, { status: 400 });
       if (status !== 'reading' && finishError) return new Response(finishError, { status: 400 });
-      return new Response('null');
+      // the row's values under the lock: by default, those of the row read before
+      const r = row as { read_values?: unknown; read_fields?: unknown };
+      const out = status === 'reading' ? (claimOut ? claimOut() : { values: r.read_values, fields: r.read_fields }) : finishOut;
+      return new Response(JSON.stringify(out));
     }
     throw new Error(`unexpected ${input}`);
   }));
@@ -352,6 +358,65 @@ describe('/api/kyb/:id/read', () => {
     expect(body.fields.denomination).toEqual(user);
     // every value read is still sent: protecting a user correction is the database function's job
     expect((rpcs()[1]!.body as { p_values: Record<string, unknown> }).p_values.denomination).toBe('K0SSI');
+  });
+
+  it('computes the status with the values the claim answers: a correction committed after the row was read', async () => {
+    // the row read first has no correction; one is committed before the claim, which answers it
+    const user = { source: 'user', confidence: null, p_null: null, by_name: 'Awa' };
+    claimOut = () => ({ values: { denomination: 'KOSSI BTP SARL' }, fields: { denomination: user } });
+    // the only value read with low confidence is the one the user corrected
+    aiOutput = () => ({ answers: { ...RCCM.answers, denomination: answer('K0SSI', 0.2) } });
+    const body = await (await call())!.json() as Body;
+    expect(body.status).toBe('read');
+    expect(body.values.denomination).toBe('KOSSI BTP SARL');
+    expect(body.fields.denomination).toEqual(user);
+    expect(rpcs()[1]!.body).toMatchObject({ p_status: 'read' });
+
+    // without it (the row as read before), the same reading asks for a check
+    claimOut = null;
+    expect((await (await call())!.json() as Body).status).toBe('to_check');
+  });
+
+  it('answers the values as the final write stored them, with the status it computed', async () => {
+    const stored = { values: { denomination: 'KOSSI BTP', siege: null }, fields: { denomination: { source: 'ocr', confidence: 0.95, p_null: 0.01 } } };
+    finishOut = stored;
+    const body = await (await call())!.json() as Body;
+    expect(body).toEqual({ status: 'read', ...stored });
+  });
+
+  it('answers 409 superseded without writing when a correction ended a stuck reading', async () => {
+    // the reading was stuck: a correction ended it ('failed', 'superseded'), so its late result is refused
+    row = { ...ROW, read_status: 'reading', read_at: new Date(Date.now() - 4 * 60_000).toISOString() };
+    finishError = '{"code":"55000","message":"kyb_not_reading","details":"failed"}';
+    const r = await call();
+    expect(r!.status).toBe(409);
+    expect(await r!.json()).toMatchObject({ error: 'superseded' });
+    expect(statuses()).toEqual(['reading', 'read']);
+    expect(logged).toEqual([]);
+  });
+
+  it('writes its result and its failures for its own reading only (the read_at its claim answered)', async () => {
+    const at = '2026-12-06T10:00:00.123456+00:00';
+    claimOut = () => ({ values: {}, fields: {}, read_at: at });
+    expect((await call())!.status).toBe(200);
+    expect(rpcs()[0]!.body).not.toHaveProperty('p_reading_at');
+    expect(rpcs()[1]!.body).toMatchObject({ p_status: 'read', p_reading_at: at });
+
+    calls = [];
+    aiOutput = () => { throw new Error('model overloaded'); };
+    expect((await call())!.status).toBe(502);
+    expect(rpcs()[1]!.body).toMatchObject({ p_status: 'failed', p_error: 'model overloaded', p_reading_at: at });
+  });
+
+  it('answers 409 superseded when a newer reading started after a correction ended this one', async () => {
+    // the database refuses a result whose read_at is no longer the row's (kyb_not_reading, the row is 'reading' again)
+    claimOut = () => ({ values: {}, fields: {}, read_at: '2026-12-06T10:00:00+00:00' });
+    finishError = '{"code":"55000","message":"kyb_not_reading","details":"reading"}';
+    const r = await call();
+    expect(r!.status).toBe(409);
+    expect(await r!.json()).toMatchObject({ error: 'superseded' });
+    expect(statuses()).toEqual(['reading', 'read']);
+    expect(logged).toEqual([]);
   });
 });
 

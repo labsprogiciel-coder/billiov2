@@ -146,6 +146,7 @@ declare
   v_fields  jsonb;
   v_stamp   jsonb;
   v_confirm text := nullif(current_setting('billio.kyb_correct_key', true), '');
+  v_ended   boolean := false;
   k text;
 begin
   if tg_op = 'INSERT' or new.file_path is distinct from old.file_path then
@@ -222,15 +223,24 @@ begin
                       and k is distinct from v_confirm;
         v_values := v_values || jsonb_build_object(k, public.kyb_clean_value(k, new.read_values -> k));
         v_fields := v_fields || jsonb_build_object(k, v_stamp);
+        -- A correction of a document whose reading is stuck (3 minutes, checked above) ends that
+        -- reading: its late result is then refused (kyb_not_reading), since it was computed
+        -- without the correction and its status could disagree with the values stored.
+        v_ended := old.read_status = 'reading';
       end loop;
     end if;
     new.read_values := v_values;
     new.read_fields := v_fields;
-    if not (old.read_status = 'to_check' and new.read_status = 'read') then
-      new.read_status := old.read_status;
+    if v_ended then
+      new.read_status := 'failed';
+      new.read_error := 'superseded';
+    else
+      if not (old.read_status = 'to_check' and new.read_status = 'read') then
+        new.read_status := old.read_status;
+      end if;
+      new.read_error := old.read_error;
     end if;
     new.read_at := old.read_at;
-    new.read_error := old.read_error;
   end if;
   return new;
 end;
@@ -247,8 +257,10 @@ create trigger client_document_stamps
 -- p_file_path: the file the user looked at; when the document's file has been replaced since,
 -- nothing is written (kyb_file_changed): the value belongs to the old file. Nor while the
 -- document is being read (kyb_reading_in_progress, until the reading is 3 minutes old): the
--- Worker's result would not count the correction. The reading state is kept as it is (a
--- correction of an 'unreadable' document leaves it so; the app shows the values a user set).
+-- Worker's result would not count the correction. A correction of a reading stuck longer ends
+-- it (the trigger, on the locked row: 'failed', read_error 'superseded'), so the stuck Worker's
+-- late result is refused. Otherwise the reading state is kept as it is (a correction of an
+-- 'unreadable' document leaves it so; the app shows the values a user set).
 drop function if exists public.correct_kyb_value(uuid, text, jsonb);
 create or replace function public.correct_kyb_value(p_id uuid, p_key text, p_value jsonb, p_file_path text)
 returns public.client_documents
@@ -307,9 +319,19 @@ grant execute on function public.correct_kyb_value(uuid, text, jsonb, text) to a
 -- (the same rules as kybCrossChecks: issued between 2000 and today, valid until no earlier
 -- than 2000 nor later than 15 years from today, and not before the issue date, whether that
 -- date is the one read or the one the document already has).
-create or replace function public.apply_kyb_reading(
-  p_id uuid, p_values jsonb, p_fields jsonb, p_status text, p_error text, p_file_path text default null)
-returns void
+-- p_reading_at: the read_at the Worker's claim answered; a result is then written only while
+-- the document is still in that same reading (kyb_not_reading otherwise): a reading a user's
+-- correction ended, then started again, belongs to the new claim, not to the stuck Worker.
+-- Returns the row's values as stored, under the row lock: {"values": read_values, "fields":
+-- read_fields, "read_at": read_at}. For the 'reading' claim, they carry every correction
+-- committed before it (none can come during the reading), so the Worker computes the status of
+-- its result with them.
+drop function if exists public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text);
+drop function if exists public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text, timestamptz);
+create function public.apply_kyb_reading(
+  p_id uuid, p_values jsonb, p_fields jsonb, p_status text, p_error text, p_file_path text default null,
+  p_reading_at timestamptz default null)
+returns jsonb
 language plpgsql
 security definer
 set search_path = public
@@ -326,6 +348,7 @@ declare
   v_issued  date;
   v_expires date;
   v_until   date;
+  v_at      timestamptz;
   v_from    date;
   v_to      date;
 begin
@@ -347,7 +370,8 @@ begin
           or (d.read_status = 'reading' and (d.read_at is null or d.read_at > now() - interval '3 minutes'))) then
     raise exception 'kyb_not_rereadable' using errcode = '55000', detail = d.read_status;
   end if;
-  if p_status <> 'reading' and d.read_status <> 'reading' then
+  if p_status <> 'reading' and (d.read_status <> 'reading'
+                                 or (p_reading_at is not null and d.read_at is distinct from p_reading_at)) then
     raise exception 'kyb_not_reading' using errcode = '55000', detail = d.read_status;
   end if;
   v_read   := d.read_values;
@@ -413,7 +437,9 @@ begin
      set read_values = v_read, read_fields = v_fields,
          read_status = p_status, read_at = now(), read_error = p_error,
          issued_on = coalesce(d.issued_on, v_issued), expires_on = coalesce(d.expires_on, v_expires)
-   where id = p_id;
+   where id = p_id
+  returning read_values, read_fields, read_at into v_read, v_fields, v_at;
+  return jsonb_build_object('values', v_read, 'fields', v_fields, 'read_at', v_at);
 end;
 $$;
 
@@ -432,11 +458,11 @@ as $$
 $$;
 revoke all on function public.kyb_trusted_date(jsonb, jsonb, text) from public, anon, authenticated;
 
-revoke all on function public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text) from public, anon, authenticated;
+revoke all on function public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text, timestamptz) from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    grant execute on function public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text) to service_role;
+    grant execute on function public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text, timestamptz) to service_role;
   end if;
 end $$;
 

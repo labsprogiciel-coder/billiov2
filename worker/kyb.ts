@@ -160,14 +160,28 @@ export function parseKybReading(docType: KybReadDocType, output: unknown): Parse
 interface KybRow {
   id: string; org_id: string; doc_type: string; file_path: string;
   read_status: string; read_at: string | null; read_values: unknown; read_fields: unknown;
+  /** The read_at this request's claim set: its results are written only while the row is still in that reading. */
+  reading_at?: string;
 }
 
 const ROW_COLUMNS = 'id,org_id,doc_type,file_path,read_status,read_at,read_values,read_fields';
 
+/** The row's values as apply_kyb_reading leaves them, read under its row lock. */
+interface StoredReading { values: unknown; fields: unknown; readAt?: string }
+
 const apply = (env: KybEnv, row: KybRow, values: KybValues, fields: Record<string, unknown>, status: string, error: string | null) =>
   serviceRpc<unknown>(env, 'apply_kyb_reading', {
     p_id: row.id, p_values: values, p_fields: fields, p_status: status, p_error: error, p_file_path: row.file_path,
+    // a result of this reading only (not of a newer one, started after a user's correction ended this one)
+    ...(status !== 'reading' && row.reading_at ? { p_reading_at: row.reading_at } : {}),
   });
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** apply_kyb_reading's answer, or null when it is not {values, fields, read_at?}. */
+const storedOf = (out: unknown): StoredReading | null =>
+  isObject(out) && isObject(out.values) && isObject(out.fields)
+    ? { values: out.values, fields: out.fields, ...(typeof out.read_at === 'string' ? { readAt: out.read_at } : {}) }
+    : null;
 
 /** Marks the reading failed; never throws (the file may have been replaced meanwhile: then nothing is changed). */
 const fail = (env: KybEnv, row: KybRow, error: string) =>
@@ -207,8 +221,11 @@ async function readKyb(request: Request, env: KybEnv, id: string): Promise<Respo
   }
   if (!mayStartReading(row.read_status, row.read_at)) return json(409, NOT_REREADABLE);
 
+  // the claim answers the row's values as committed under its lock: every correction made before it (none can be
+  // made during the reading, and one made once it is stuck ends it), unlike the row read above
+  let claimed: StoredReading;
   try {
-    await apply(env, row, {}, {}, 'reading', null);
+    claimed = storedOf(await apply(env, row, {}, {}, 'reading', null)) ?? { values: row.read_values, fields: row.read_fields };
   } catch (err) {
     const message = errorText(err);
     // another request started it first (the database checks the state under a row lock), or the file just changed
@@ -218,8 +235,10 @@ async function readKyb(request: Request, env: KybEnv, id: string): Promise<Respo
     return json(502, UNAVAILABLE);
   }
 
+  // from now on, every write is a result of this claim's reading
+  const reading: KybRow = { ...row, ...(claimed.readAt ? { reading_at: claimed.readAt } : {}) };
   try {
-    return await readFile(env, user, row, row.doc_type);
+    return await readFile(env, user, reading, row.doc_type, claimed);
   } catch (err) {
     const message = errorText(err);
     // the file was replaced while it was being read: the new file's reading owns the row now
@@ -229,7 +248,7 @@ async function readKyb(request: Request, env: KybEnv, id: string): Promise<Respo
     if (message.includes('kyb_not_reading')) return json(409, SUPERSEDED);
     // whatever broke after the row was marked 'reading', it must not stay 'reading'
     console.error('[kyb] reading failed', id, message);
-    await fail(env, row, 'unexpected error');
+    await fail(env, reading, 'unexpected error');
     return json(502, UNAVAILABLE);
   }
 }
@@ -241,7 +260,9 @@ function mimeOf(contentType: string | null, path: string): KybMime | null {
   return MIME_BY_EXT[(path.split('.').pop() ?? '').toLowerCase()] ?? null;
 }
 
-async function readFile(env: KybEnv, user: { Authorization: string; apikey: string }, row: KybRow, docType: KybReadDocType): Promise<Response> {
+async function readFile(
+  env: KybEnv, user: { Authorization: string; apikey: string }, row: KybRow, docType: KybReadDocType, claimed: StoredReading,
+): Promise<Response> {
   const id = row.id;
   const ai = env.AI!;
   // the file, as the user may download it: the storage policies decide
@@ -281,12 +302,14 @@ async function readFile(env: KybEnv, user: { Authorization: string; apikey: stri
     return json(502, { error: 'read_failed', message: 'La lecture du document a échoué. Réessayez dans quelques minutes.' });
   }
 
-  // the status describes the row as it will be: apply_kyb_reading keeps every value the user corrected
-  const merged = withUserCorrections(docType, parsed, row);
+  // the status describes the row as it will be: apply_kyb_reading keeps every value the user corrected, and those
+  // are the ones the claim answered (a correction made since ended this reading: its result is then refused)
+  const merged = withUserCorrections(docType, parsed, claimed);
   const status = kybReadingStatus(docType, merged.values, merged.fields, today);
   // a failure here is answered by readKyb, which also tries to mark the row 'failed'
-  await apply(env, row, parsed.values, parsed.fields, status, null);
-  return json(200, { status, values: merged.values, fields: merged.fields });
+  const stored = storedOf(await apply(env, row, parsed.values, parsed.fields, status, null));
+  // the answer is the row as written (the values as the database cleaned them), with the status computed above
+  return json(200, { status, values: stored?.values ?? merged.values, fields: stored?.fields ?? merged.fields });
 }
 
 /** The body of a response, or null as soon as it passes `max` bytes (the rest is not downloaded). */
@@ -311,12 +334,12 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array | null
   return out;
 }
 
-/** The reading with the row's user-corrected values (and their stamps) in place of what the model read. */
-function withUserCorrections(docType: KybReadDocType, parsed: ParsedKybReading, row: KybRow): { values: KybValues; fields: KybFieldMetas } {
+/** The reading with the stored user-corrected values (and their stamps) in place of what the model read. */
+function withUserCorrections(docType: KybReadDocType, parsed: ParsedKybReading, stored: StoredReading): { values: KybValues; fields: KybFieldMetas } {
   const values: KybValues = { ...parsed.values };
   const fields: KybFieldMetas = { ...parsed.fields };
-  const storedFields = (row.read_fields && typeof row.read_fields === 'object' ? row.read_fields : {}) as KybFieldMetas;
-  const storedValues = (row.read_values && typeof row.read_values === 'object' ? row.read_values : {}) as KybValues;
+  const storedFields = (isObject(stored.fields) ? stored.fields : {}) as KybFieldMetas;
+  const storedValues = (isObject(stored.values) ? stored.values : {}) as KybValues;
   for (const k of KYB_FIELDS[docType]) {
     const meta = storedFields[k];
     if (meta?.source !== 'user') continue;

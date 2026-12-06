@@ -223,6 +223,8 @@ export async function correctKybValue(id: string, key: KybFieldKey, value: KybVa
     if (clean === undefined) throw new Error(invalidMessage(key));
     d.readValues = { ...d.readValues, [key]: clean };
     d.readFields = { ...d.readFields, [key]: { source: 'user', confidence: null, p_null: null, by_name: MOCK_TEAM[0].name, at: now() } };
+    // like the database: a correction ends a stuck reading
+    if (d.readStatus === 'reading') { d.readStatus = 'failed'; d.readError = 'superseded'; }
     return { ...d };
   }
   const { data, error } = await supabase.rpc('correct_kyb_value', { p_id: id, p_key: key, p_value: value, p_file_path: filePath });

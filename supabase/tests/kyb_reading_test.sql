@@ -469,17 +469,71 @@ begin
   if r.read_values ->> 'bank_name' is distinct from 'Ecobank' or r.read_fields -> 'bank_name' ->> 'source' is distinct from 'user' then
     raise exception 'correction after a stuck reading refused: %', r;
   end if;
+  -- and it ends the stuck reading
+  if r.read_status is distinct from 'failed' or r.read_error is distinct from 'superseded' then
+    raise exception 'correction did not end the stuck reading: %', r;
+  end if;
 end $$;
 reset role;
 set role service_role;
 do $$
+declare
+  d2 constant uuid := '00000000-0000-0000-0000-0000000000d2';
+  before_ client_documents;
+  after_ client_documents;
+  claimed jsonb;
 begin
   perform pg_temp.as_service();
-  -- the stuck reading's late result never overwrites the correction
-  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2', '{"bank_name": "Coris Bank", "account_last4": "8901"}',
-                                   '{"bank_name": {"confidence": 0.9}}', 'read', null);
-  if (select read_values ->> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'Ecobank' then
-    raise exception 'late result overwrote the correction';
+  select * into before_ from client_documents where id = d2;
+  -- the stuck reading's late result is refused, and changes nothing
+  begin
+    perform public.apply_kyb_reading(d2, '{"bank_name": "Coris Bank", "account_last4": "8901"}',
+                                     '{"bank_name": {"confidence": 0.9}}', 'read', null);
+    raise exception 'late result after a correction accepted';
+  exception when object_not_in_prerequisite_state then
+    if sqlerrm is distinct from 'kyb_not_reading' then raise exception 'refused for another reason: %', sqlerrm; end if;
+  end;
+  select * into after_ from client_documents where id = d2;
+  if after_ is distinct from before_ then
+    raise exception 'refused late result changed the row: % -> %', before_, after_;
+  end if;
+  -- a new reading may start; its claim answers the values as committed, the correction included
+  claimed := public.apply_kyb_reading(d2, '{}', '{}', 'reading', null);
+  select * into after_ from client_documents where id = d2;
+  if claimed is distinct from jsonb_build_object('values', after_.read_values, 'fields', after_.read_fields, 'read_at', after_.read_at)
+     or claimed -> 'values' ->> 'bank_name' is distinct from 'Ecobank'
+     or claimed -> 'fields' -> 'bank_name' ->> 'source' is distinct from 'user'
+     or after_.read_at is not distinct from before_.read_at then
+    raise exception 'claim answered %', claimed;
+  end if;
+  -- the stuck Worker's late result, now that a new reading has started, is still refused (its
+  -- claim's read_at is not the row's): its status was computed without the correction
+  begin
+    perform public.apply_kyb_reading(d2, '{"bank_name": "Coris Bank", "account_last4": "8901"}',
+                                     '{"bank_name": {"confidence": 0.9}}', 'read', null, null, before_.read_at);
+    raise exception 'late result accepted during a newer reading';
+  exception when object_not_in_prerequisite_state then
+    if sqlerrm is distinct from 'kyb_not_reading' then raise exception 'refused for another reason: %', sqlerrm; end if;
+  end;
+  if (select c from client_documents c where id = d2) is distinct from after_ then
+    raise exception 'late result during a newer reading changed the row';
+  end if;
+  -- nor may it mark the newer reading failed
+  begin
+    perform public.apply_kyb_reading(d2, '{}', '{}', 'failed', 'unexpected error', null, before_.read_at);
+    raise exception 'late failure accepted during a newer reading';
+  exception when object_not_in_prerequisite_state then
+    if sqlerrm is distinct from 'kyb_not_reading' then raise exception 'refused for another reason: %', sqlerrm; end if;
+  end;
+  -- the final write of the newer reading (its own read_at) answers the values as stored (the corrections kept: both were set by a user)
+  claimed := public.apply_kyb_reading(d2, '{"bank_name": "Coris Bank", "account_last4": "8901"}',
+                                      '{"bank_name": {"confidence": 0.9}, "account_last4": {"confidence": 0.9}}', 'read', null,
+                                      '00000000-0000-0000-0000-00000000000a/KB/rib-1.pdf', (claimed ->> 'read_at')::timestamptz);
+  select * into after_ from client_documents where id = d2;
+  if claimed is distinct from jsonb_build_object('values', after_.read_values, 'fields', after_.read_fields, 'read_at', after_.read_at)
+     or claimed -> 'values' ->> 'bank_name' is distinct from 'Ecobank' or claimed -> 'values' ->> 'account_last4' is distinct from '4321'
+     or after_.read_status is distinct from 'read' then
+    raise exception 'final write answered % (row %)', claimed, after_;
   end if;
 end $$;
 reset role;
@@ -592,9 +646,9 @@ reset role;
 -- ── Grants ──────────────────────────────────────────────────────────────────
 do $$
 begin
-  if has_function_privilege('authenticated', 'public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text)', 'execute')
-     or has_function_privilege('anon', 'public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text)', 'execute')
-     or not has_function_privilege('service_role', 'public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text)', 'execute') then
+  if has_function_privilege('authenticated', 'public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text, timestamptz)', 'execute')
+     or has_function_privilege('anon', 'public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text, timestamptz)', 'execute')
+     or not has_function_privilege('service_role', 'public.apply_kyb_reading(uuid, jsonb, jsonb, text, text, text, timestamptz)', 'execute') then
     raise exception 'apply_kyb_reading grants';
   end if;
   if has_function_privilege('anon', 'public.can_request_kyb_reading(uuid)', 'execute')
