@@ -180,6 +180,23 @@ describe('the bank account', () => {
   });
 });
 
+describe('a piece whose reading is not done', () => {
+  it('shows the values a user set, never those read, on an unreadable piece', () => {
+    const rib = kybDoc('rib', { bank_name: 'Ecobank', account_last4: '0421' }, { readStatus: 'unreadable', status: 'pending' });
+    rib.readFields.bank_name = { source: 'user', confidence: null, p_null: null, by_name: 'Awa', at: '2026-12-06T10:00:00Z' };
+    const g = group([rib], 'banque')!;
+    expect(g.rows.map(r => [r.label, r.value, r.tone])).toEqual([['Banque', 'Ecobank', 'plain']]);
+    expect(g.sourceText).toBe('RIB · lecture impossible');
+  });
+
+  it('keeps showing a value a user set while the piece is read again', () => {
+    const ifu = kybDoc('ifu', { ifu_number: '00012345B', regime: 'RSI' }, { readStatus: 'reading', readAt: new Date().toISOString() });
+    ifu.readFields.ifu_number = { source: 'user', confidence: null, p_null: null, by_name: 'Awa', at: '2026-12-06T10:00:00Z' };
+    expect(group([ifu], 'fiscal')!.rows.map(r => r.value)).toEqual(['00012345B']);
+    expect(kybMismatches({ ifu: '00012346Y' }, [ifu])).toHaveLength(1);
+  });
+});
+
 describe('differences with the client record', () => {
   it('appears only when the IFU or the RCCM read differs, once normalised', () => {
     expect(kybMismatches({ ifu: '00012345 b', rccm: 'bf oua 2019 b 1234' }, [IFU, RCCM])).toEqual([]);
@@ -270,10 +287,17 @@ describe('kybDraftValue', () => {
     expect(kybDraftValue('siege', ' Ouaga ')).toBe('Ouaga');
   });
 
-  it('never takes a bank name that carries an account number', () => {
+  it('never takes a bank name that carries an account number, nor any run of 3 digits or more', () => {
     expect(kybDraftValue('bank_name', ' Coris Bank ')).toBe('Coris Bank');
-    expect(kybDraftValue('bank_name', 'Banque 2000')).toBe('Banque 2000');
+    expect(kybDraftValue('bank_name', 'Banque 2')).toBe('Banque 2');
+    expect(kybDraftValue('bank_name', 'BOA 12 Burkina')).toBe('BOA 12 Burkina');
     expect(kybDraftValue('bank_name', 'Coris Bank 0123 4567 8901')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Coris Bank 0123')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Coris Bank 01 23')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Coris 1.2-3')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Coris Bank 01/23')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Coris Bank 01\u00a023')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Banque 2000')).toBeUndefined();
     expect(kybDraftValue('bank_name', '')).toBeNull();
   });
 });

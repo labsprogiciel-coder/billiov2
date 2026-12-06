@@ -72,8 +72,11 @@ grant execute on function public.kyb_field_keys(text) to authenticated;
 
 -- A value as stored (JSON null when empty); raises kyb_invalid_value (22023) when the value
 -- cannot be right: a date that is not YYYY-MM-DD, a capital that is not a whole number, an
--- account that is not exactly 4 digits, a bank name with more than 4 digits (it may carry the
--- account number; worker/kyb-rules.ts, normaliseBankName, applies the same rule).
+-- account that is not exactly 4 digits, a bank name with a run of 3 digits or more, whatever
+-- is between them that is not a letter included (« 0123 », « 01 23 », « 01/23 »: it may carry part of the account
+-- number, of which only the last 4 digits are ever kept; no bank of Burkina Faso has one in
+-- its name; worker/kyb-rules.ts, isValidBankName, applies the same rule, and the Worker cuts
+-- such a run out of the name it reads before writing it).
 create or replace function public.kyb_clean_value(p_key text, p_value jsonb)
 returns jsonb
 language plpgsql immutable
@@ -114,7 +117,7 @@ begin
   elsif p_key = 'ifu_number' then
     return to_jsonb(upper(regexp_replace(v, '[^0-9A-Za-z]', '', 'g')));
   elsif p_key = 'bank_name' then
-    if length(regexp_replace(v, '[^0-9]', '', 'g')) > 4 then
+    if v ~ '[0-9][^[:alpha:]0-9]*[0-9][^[:alpha:]0-9]*[0-9]' then
       raise exception 'kyb_invalid_value' using errcode = '22023', detail = p_key;
     end if;
   end if;
@@ -206,6 +209,12 @@ begin
     v_fields := old.read_fields;
     if jsonb_typeof(new.read_values) = 'object'
        and (new.read_values is distinct from old.read_values or v_confirm is not null) then
+      -- Not while the Worker reads the document: its result, computed without the correction,
+      -- would be written after it (the same 3 minutes as apply_kyb_reading: a reading stuck
+      -- longer is over). The row is locked here, so a reading that starts now waits for this one.
+      if old.read_status = 'reading' and (old.read_at is null or old.read_at > now() - interval '3 minutes') then
+        raise exception 'kyb_reading_in_progress' using errcode = '55000';
+      end if;
       v_stamp := jsonb_build_object('source', 'user', 'confidence', null, 'p_null', null, 'by', v_uid,
                                     'by_name', case when v_uid is null then null else public.member_display_name(v_uid) end,
                                     'at', now());
@@ -237,7 +246,10 @@ create trigger client_document_stamps
 -- As the caller (RLS applies: writers only). The trigger cleans the value and stamps it
 -- « source: user », even when it is the value read (the user confirms it).
 -- p_file_path: the file the user looked at; when the document's file has been replaced since,
--- nothing is written (kyb_file_changed): the value belongs to the old file.
+-- nothing is written (kyb_file_changed): the value belongs to the old file. Nor while the
+-- document is being read (kyb_reading_in_progress, until the reading is 3 minutes old): the
+-- Worker's result would not count the correction. The reading state is kept as it is (a
+-- correction of an 'unreadable' document leaves it so; the app shows the values a user set).
 drop function if exists public.correct_kyb_value(uuid, text, jsonb);
 create or replace function public.correct_kyb_value(p_id uuid, p_key text, p_value jsonb, p_file_path text)
 returns public.client_documents
@@ -257,6 +269,10 @@ begin
   end if;
   if not (p_key = any (public.kyb_field_keys(d.doc_type))) then
     raise exception 'kyb_invalid_key' using errcode = '22023', detail = coalesce(p_key, 'null');
+  end if;
+  -- Not while the document is being read (the trigger checks it again on the locked row)
+  if d.read_status = 'reading' and (d.read_at is null or d.read_at > now() - interval '3 minutes') then
+    raise exception 'kyb_reading_in_progress' using errcode = '55000';
   end if;
   perform set_config('billio.kyb_correct_key', p_key, true);
   update public.client_documents

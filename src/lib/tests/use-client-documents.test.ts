@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/context/AppContext', () => ({ useApp: () => ({ orgId: 'org', showToast: m.showToast }) }));
 vi.mock('@/lib/api/client-documents', () => ({
   KYB_FILE_CHANGED_MESSAGE: 'file changed',
+  KYB_READING_IN_PROGRESS_MESSAGE: 'reading in progress',
   fetchClientDocuments: m.fetchClientDocuments,
   requestKybReading: m.requestKybReading,
   correctKybValue: m.correctKybValue,
@@ -121,5 +122,19 @@ describe('useClientDocuments', () => {
     await flush();
     expect(m.correctKybValue).toHaveBeenCalledWith('d1', 'denomination', 'X', 'org/KB/rccm-a.pdf');
     expect(api.docs[0]!.filePath).toBe('org/KB/rccm-b.pdf');
+  });
+
+  it('fetches the list again when a correction finds a reading under way', async () => {
+    const a = doc({ readStatus: 'to_check', readValues: { denomination: 'X' } });
+    await mount([a]);
+    m.correctKybValue.mockRejectedValueOnce(new Error('reading in progress'));
+    const reading = doc({ readStatus: 'reading', readAt: new Date().toISOString(), readValues: { denomination: 'X' } });
+    m.fetchClientDocuments.mockResolvedValueOnce([reading]);
+    let ok: boolean | undefined;
+    await act(async () => { ok = await api.correct(a, 'denomination', 'Y'); });
+    await flush();
+    expect(ok).toBe(false);
+    expect(m.fetchClientDocuments).toHaveBeenCalledTimes(2);
+    expect(api.docs[0]!.readStatus).toBe('reading');
   });
 });

@@ -25,7 +25,7 @@ import {
   type DocumentsEnv,
 } from './documents';
 import {
-  KYB_FIELDS, isKybReadDocType, kybReadingStatus, mayStartReading, normaliseBankName, normaliseFormeJuridique,
+  KYB_FIELDS, cleanReadBankName, isKybReadDocType, kybReadingStatus, mayStartReading, normaliseFormeJuridique,
   normaliseKybIfu, normaliseLast4, normaliseRccm, normaliseRegime,
   type KybFieldKey, type KybFieldMeta, type KybFieldMetas, type KybReadDocType, type KybValue, type KybValues,
 } from './kyb-rules';
@@ -127,7 +127,7 @@ function kybValueOf(key: KybFieldKey, raw: unknown): KybValue {
     case 'forme_juridique': { const t = toText(raw); return t ? normaliseFormeJuridique(t) : null; }
     case 'regime': { const t = toText(raw); return t ? normaliseRegime(t) : null; }
     // never a name carrying the account number
-    case 'bank_name': { const t = toText(raw); return t ? normaliseBankName(t) : null; }
+    case 'bank_name': { const t = toText(raw); return t ? cleanReadBankName(t) : null; }
     default: return toText(raw);
   }
 }

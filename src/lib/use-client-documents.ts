@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import {
-  KYB_FILE_CHANGED_MESSAGE, clientDocumentUrl, correctKybValue, fetchClientDocuments, removeClientDocument,
-  requestKybReading, setClientDocumentDates, setClientDocumentStatus, uploadClientDocument,
+  KYB_FILE_CHANGED_MESSAGE, KYB_READING_IN_PROGRESS_MESSAGE, clientDocumentUrl, correctKybValue, fetchClientDocuments,
+  removeClientDocument, requestKybReading, setClientDocumentDates, setClientDocumentStatus, uploadClientDocument,
 } from '@/lib/api/client-documents';
 import type { ClientDocument, KybFieldKey, KybValue } from '@/lib/kyb';
 import { readingUnderWay } from '@/lib/kyb-panel';
@@ -110,8 +110,8 @@ export function useClientDocuments(): ClientDocumentsApi {
       const same = (doc.readValues[key] ?? null) === value;
       try { put(await correctKybValue(doc.id, key, value, doc.filePath)); showToast(same ? 'Information confirmée' : 'Information corrigée'); return true; }
       catch (err) {
-        // the file was replaced since: show the new one
-        if (err instanceof Error && err.message === KYB_FILE_CHANGED_MESSAGE) refresh();
+        // the file was replaced since, or a reading runs (another tab): show the row as the database has it
+        if (err instanceof Error && (err.message === KYB_FILE_CHANGED_MESSAGE || err.message === KYB_READING_IN_PROGRESS_MESSAGE)) refresh();
         return fail(err, 'Correction');
       }
     },

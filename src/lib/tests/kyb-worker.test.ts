@@ -263,6 +263,15 @@ describe('/api/kyb/:id/read', () => {
     aiOutput = () => ({ answers: { bank_name: answer('Coris Bank'), account_number: answer('n° 12') } });
     const r2 = await call();
     expect((await r2!.json() as Body).values.account_last4).toBeNull();
+
+    // digits of the account in the bank's name (other than the last 4): cut out before anything is written
+    row = { ...ROW, doc_type: 'rib', file_path: 'org-1/KB/rib-3.pdf' };
+    aiOutput = () => ({ answers: { bank_name: answer('Coris Bank 0123'), account_number: answer(FULL_ACCOUNT) } });
+    const r3 = await call();
+    const text3 = await r3!.text();
+    expect((JSON.parse(text3) as Body).values).toEqual({ bank_name: 'Coris Bank', account_last4: '8901' });
+    expect(JSON.stringify(rpcs().map((c) => c.body))).not.toContain('0123');
+    expect(text3).not.toContain('0123');
   });
 
   it('never logs a value read when the result cannot be saved', async () => {
@@ -415,10 +424,28 @@ describe('parseKybReading', () => {
 
   it('never keeps a bank name that carries the account number', () => {
     const rib = (bank: string) => parseKybReading('rib', { answers: { bank_name: answer(bank), account_number: answer(FULL_ACCOUNT) } })!.values;
-    expect(rib(`Coris Bank ${FULL_ACCOUNT}`)).toEqual({ bank_name: null, account_last4: '8901' });
-    expect(rib('Coris Bank 0123 4567 8901')).toEqual({ bank_name: null, account_last4: '8901' });
+    expect(rib(`Coris Bank ${FULL_ACCOUNT}`)).toEqual({ bank_name: 'Coris Bank', account_last4: '8901' });
+    expect(rib('Coris Bank 0123 4567 8901')).toEqual({ bank_name: 'Coris Bank', account_last4: '8901' });
     expect(rib('Coris Bank International')).toEqual({ bank_name: 'Coris Bank International', account_last4: '8901' });
-    expect(rib('Banque 2000')!.bank_name).toBe('Banque 2000');
+  });
+
+  it('cuts any run of 3 digits or more out of the bank name (part of the account), keeping the name', () => {
+    const bank = (name: string) => parseKybReading('rib', { answers: { bank_name: answer(name), account_number: answer(FULL_ACCOUNT) } })!.values.bank_name;
+    expect(bank('Coris Bank 0123')).toBe('Coris Bank');
+    expect(bank('Coris Bank 01 23')).toBe('Coris Bank');
+    // whatever is between the digits that is not a letter: slashes, commas, a no-break space, brackets left empty
+    expect(bank('Coris Bank 01/23/45/67')).toBe('Coris Bank');
+    expect(bank('Coris Bank 01, 23')).toBe('Coris Bank');
+    expect(bank('Coris Bank 01\u00a023')).toBe('Coris Bank');
+    expect(bank('Coris Bank (0123)')).toBe('Coris Bank');
+    expect(bank('Coris Bank - 0123-4567')).toBe('Coris Bank');
+    expect(bank('Coris Bank, compte n° 0123 4567')).toBe('Coris Bank');
+    expect(bank('Coris Bank 0123 (Ouagadougou)')).toBe('Coris Bank (Ouagadougou)');
+    expect(bank('Banque 2000')).toBe('Banque');
+    expect(bank('0123 4567 8901')).toBeNull();
+    expect(bank('n° 0123')).toBeNull();
+    expect(bank('Banque 2')).toBe('Banque 2');
+    expect(bank('BOA 12 Burkina')).toBe('BOA 12 Burkina');
   });
 
   it('ignores answers for keys of other types, and accepts a list of answers', () => {

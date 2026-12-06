@@ -225,6 +225,12 @@ export function kybShownValue(key: KybFieldKey, value: ClientDocument['readValue
 /** Whether the reading of a stored piece is done, so its values can be shown and checked. */
 const readDone = (d: ClientDocument) => d.readStatus === 'read' || d.readStatus === 'to_check';
 
+/**
+ * Whether a value of a stored piece is shown: once its reading is done, or whatever the reading's state when a user
+ * set it (a value typed on an « unreadable » piece, or kept while the piece is read again).
+ */
+const valueShown = (d: ClientDocument, key: KybFieldKey) => readDone(d) || d.readFields[key]?.source === 'user';
+
 /** A row of a piece's validity (« Situation fiscale », « CNSS »), from the piece's own dates. */
 function statusRow(def: StatusDef, item: KybItem): { row: KybPanelRow; short: string } {
   const until = item.validUntil ? dateLabel(item.validUntil) : '';
@@ -253,7 +259,7 @@ function buildGroup(def: GroupDef, items: KybItem[], today: string, live: KybRea
   for (const f of def.fields) {
     const item = pieces.find(i => i.doc.key === f.doc);
     const s = item?.stored;
-    if (!s || !readDone(s)) continue;
+    if (!s || !valueShown(s, f.key)) continue;
     const value = kybShownValue(f.key, s.readValues[f.key]);
     if (!value) continue;
     const label = f.label ?? KYB_FIELD_LABEL[f.key];
@@ -322,7 +328,7 @@ function sameRccm(a: string, b: string): boolean {
 /** The values read that differ from the client's record (IFU, RCCM), once both are normalised. */
 export function kybMismatches(record: KybRecordIds, docs: ClientDocument[]): KybMismatch[] {
   const value = (docType: string, key: KybFieldKey) => {
-    const d = docs.find(x => x.docType === docType && readDone(x));
+    const d = docs.find(x => x.docType === docType && valueShown(x, key));
     const v = d?.readValues[key];
     return typeof v === 'string' && hasText(v) ? v : undefined;
   };
@@ -413,7 +419,7 @@ export function kybMissingLine(items: KybItem[]): { missing: string[]; expiring:
 
 /**
  * A value as typed in the editor → as sent to the database (which cleans and checks it again), or undefined for an
- * account that is not exactly 4 digits or a bank name carrying more digits than allowed: an account number is never
+ * account that is not exactly 4 digits or a bank name carrying a run of 3 digits or more: an account number is never
  * sent. A capital is a whole number, as typed
  * (« 1000000 ») or grouped by thousands (« 1 000 000 », « 1.000.000 »); anything else is sent as typed and refused.
  */

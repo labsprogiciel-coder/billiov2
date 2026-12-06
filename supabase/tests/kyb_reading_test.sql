@@ -126,6 +126,7 @@ do $$
 declare
   failures int := 0;
   r record;
+  v text;
 begin
   perform pg_temp.as_service();
   perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d1', '{}', '{}', 'reading', null,
@@ -199,6 +200,23 @@ begin
     '{"bank_name": "Coris Bank 012345678901", "account_last4": "8901"}', '{"bank_name": {"confidence": 0.9}}', 'read', null);
   if (select read_values -> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'null'::jsonb then
     failures := failures + 1; raise warning 'account number stored in the bank name';
+  end if;
+  -- nor 4 digits of the account other than the last 4 (« Coris Bank 0123 »; the Worker cuts them
+  -- out, the database refuses a run of 3 digits or more whatever reaches it): left empty
+  foreach v in array array['Coris Bank 0123', 'Coris Bank 01 23', 'Coris Bank 01.2-3', 'BANK 123', 'Coris Bank 01/23/45/67', E'Coris Bank 01\u00a023', 'Coris Bank 01, 23'] loop
+    perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
+    perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
+      jsonb_build_object('bank_name', v, 'account_last4', '8901'), '{"bank_name": {"confidence": 0.9}}', 'read', null);
+    if (select read_values -> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'null'::jsonb then
+      failures := failures + 1; raise warning 'digit run stored in the bank name: %', v;
+    end if;
+  end loop;
+  -- a name with fewer than 3 digits in a row is a name
+  perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
+    '{"bank_name": "Banque 12", "account_last4": "8901"}', '{"bank_name": {"confidence": 0.9}}', 'read', null);
+  if (select read_values ->> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'Banque 12' then
+    failures := failures + 1; raise warning 'bank name with 1-2 digits refused';
   end if;
   perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
   perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
@@ -299,6 +317,7 @@ declare
   p2 constant text := '00000000-0000-0000-0000-00000000000a/KB/rib-1.pdf';
   failures int := 0;
   r record;
+  v text;
 begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
   -- Awa corrects the name (with spaces to clean) and confirms the RCCM number as read
@@ -341,12 +360,17 @@ begin
     failures := failures + 1; raise warning 'full account number accepted from a user';
   exception when invalid_parameter_value then null;
   end;
-  -- nor in the bank's name
-  begin
-    perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'bank_name', '"Coris Bank 0123 4567 8901"', p2);
-    failures := failures + 1; raise warning 'account number accepted in the bank name';
-  exception when invalid_parameter_value then null;
-  end;
+  -- nor in the bank's name: not even 3 digits in a row (« 0123 », « 01 23 »)
+  foreach v in array array['Coris Bank 0123 4567 8901', 'Coris Bank 0123', 'Coris Bank 01 23', 'Coris 1-2-3', 'Coris Bank 01/23', E'Coris Bank 01\u00a023'] loop
+    begin
+      perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'bank_name', to_jsonb(v), p2);
+      failures := failures + 1; raise warning 'digit run accepted in the bank name: %', v;
+    exception when invalid_parameter_value then null;
+    end;
+  end loop;
+  if (select read_values ->> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'Coris Bank' then
+    failures := failures + 1; raise warning 'refused bank name changed the value';
+  end if;
   perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'account_last4', '"4321"', p2);
   if (select read_values ->> 'account_last4' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from '4321' then
     failures := failures + 1; raise warning 'last 4 digits not corrected';
@@ -382,6 +406,88 @@ begin
   exception when no_data_found then null;
   end;
   if failures > 0 then raise exception '% check(s) failed', failures; end if;
+end $$;
+reset role;
+
+-- ── No correction while the document is being read ─────────────────────────
+-- The Worker's result, computed without it, would be written after it. A reading stuck for 3
+-- minutes is over: a correction goes through. A correction of an unreadable document keeps it so.
+set role service_role;
+do $$
+begin
+  perform pg_temp.as_service();
+  perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
+  update client_documents set read_status = 'unreadable' where id = '00000000-0000-0000-0000-0000000000d4';
+end $$;
+reset role;
+set role authenticated;
+do $$
+declare
+  d2 constant uuid := '00000000-0000-0000-0000-0000000000d2';
+  d4 constant uuid := '00000000-0000-0000-0000-0000000000d4';
+  p2 constant text := '00000000-0000-0000-0000-00000000000a/KB/rib-1.pdf';
+  failures int := 0;
+  r record;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
+  begin
+    perform public.correct_kyb_value(d2, 'bank_name', '"Ecobank"', p2);
+    failures := failures + 1; raise warning 'correction during a reading';
+  exception when object_not_in_prerequisite_state then
+    if sqlerrm is distinct from 'kyb_reading_in_progress' then failures := failures + 1; raise warning 'refused for another reason: %', sqlerrm; end if;
+  end;
+  -- nor by a direct update of the values
+  begin
+    update client_documents set read_values = read_values || '{"bank_name": "Ecobank"}' where id = d2;
+    failures := failures + 1; raise warning 'direct correction during a reading';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  select * into r from client_documents where id = d2;
+  if r.read_values ->> 'bank_name' is distinct from 'Coris Bank' or r.read_fields -> 'bank_name' ->> 'source' is distinct from 'ocr'
+     or r.read_status is distinct from 'reading' then
+    failures := failures + 1; raise warning 'correction during a reading changed the row: %', r;
+  end if;
+  -- an unreadable document may be corrected; it stays unreadable, the value is the user's
+  perform public.correct_kyb_value(d4, 'full_name', '"OUEDRAOGO Awa"', '00000000-0000-0000-0000-00000000000a/KB/cnib-1.jpg');
+  select * into r from client_documents where id = d4;
+  if r.read_status is distinct from 'unreadable' or r.read_values ->> 'full_name' is distinct from 'OUEDRAOGO Awa'
+     or r.read_fields -> 'full_name' ->> 'source' is distinct from 'user' then
+    failures := failures + 1; raise warning 'correction of an unreadable document: %', r;
+  end if;
+  if failures > 0 then raise exception '% check(s) failed', failures; end if;
+end $$;
+reset role;
+set role service_role;
+do $$
+begin
+  perform pg_temp.as_service();
+  update client_documents set read_at = now() - interval '4 minutes' where id = '00000000-0000-0000-0000-0000000000d2';
+end $$;
+reset role;
+set role authenticated;
+do $$
+declare
+  d2 constant uuid := '00000000-0000-0000-0000-0000000000d2';
+  r record;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
+  perform public.correct_kyb_value(d2, 'bank_name', '"Ecobank"', '00000000-0000-0000-0000-00000000000a/KB/rib-1.pdf');
+  select * into r from client_documents where id = d2;
+  if r.read_values ->> 'bank_name' is distinct from 'Ecobank' or r.read_fields -> 'bank_name' ->> 'source' is distinct from 'user' then
+    raise exception 'correction after a stuck reading refused: %', r;
+  end if;
+end $$;
+reset role;
+set role service_role;
+do $$
+begin
+  perform pg_temp.as_service();
+  -- the stuck reading's late result never overwrites the correction
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2', '{"bank_name": "Coris Bank", "account_last4": "8901"}',
+                                   '{"bank_name": {"confidence": 0.9}}', 'read', null);
+  if (select read_values ->> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'Ecobank' then
+    raise exception 'late result overwrote the correction';
+  end if;
 end $$;
 reset role;
 

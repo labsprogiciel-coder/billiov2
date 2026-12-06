@@ -10,9 +10,9 @@ import type { ClientType } from '@/lib/client-type';
 import type { KybFieldKey, KybFieldMetas, KybReadStatus, KybValue, KybValues } from '../../worker/kyb-rules';
 
 export {
-  KYB_DATE_KEYS, KYB_FIELDS, KYB_FIELD_KEYS, KYB_READ_DOC_TYPES, KYB_READ_STATUSES, isKybReadDocType, kybCrossChecks,
-  kybFieldKeys, kybNeedsCheck, kybReadingStatus, normaliseBankName, normaliseFormeJuridique, normaliseKybIfu, normaliseLast4,
-  normaliseRccm, normaliseRegime,
+  KYB_DATE_KEYS, KYB_FIELDS, KYB_FIELD_KEYS, KYB_READ_DOC_TYPES, KYB_READ_STATUSES, cleanReadBankName, isKybReadDocType,
+  isValidBankName, kybCrossChecks, kybFieldKeys, kybNeedsCheck, kybReadingStatus, normaliseBankName, normaliseFormeJuridique,
+  normaliseKybIfu, normaliseLast4, normaliseRccm, normaliseRegime, readingIsStale,
 } from '../../worker/kyb-rules';
 export type {
   KybFieldKey, KybFieldMeta, KybFieldMetas, KybReadDocType, KybReadStatus, KybReadingStatus, KybValue, KybValues,

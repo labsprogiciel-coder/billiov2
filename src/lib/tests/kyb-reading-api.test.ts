@@ -115,7 +115,11 @@ describe('mockCleanKybValue', () => {
     expect(mockCleanKybValue('siege', '  Ouaga   2000 ')).toBe('Ouaga 2000');
     expect(mockCleanKybValue('siege', '   ')).toBeNull();
     expect(mockCleanKybValue('bank_name', 'Coris Bank 012345678901')).toBeUndefined();
+    expect(mockCleanKybValue('bank_name', 'Coris Bank 0123')).toBeUndefined();
+    expect(mockCleanKybValue('bank_name', 'Coris Bank 01  23')).toBeUndefined();
+    expect(mockCleanKybValue('bank_name', 'Coris Bank 01/23')).toBeUndefined();
     expect(mockCleanKybValue('bank_name', ' Coris Bank ')).toBe('Coris Bank');
+    expect(mockCleanKybValue('bank_name', 'Banque 2')).toBe('Banque 2');
   });
 });
 
@@ -136,5 +140,7 @@ describe('correctKybValue', () => {
     await expect(correctKybValue(ID, 'bank_name', 'X', 'p')).rejects.toThrow('Vous ne pouvez pas modifier ce document.');
     sb.rpc.mockResolvedValueOnce({ data: null, error: { message: 'kyb_file_changed' } });
     await expect(correctKybValue(ID, 'bank_name', 'X', 'p')).rejects.toThrow(KYB_FILE_CHANGED_MESSAGE);
+    sb.rpc.mockResolvedValueOnce({ data: null, error: { code: '55000', message: 'kyb_reading_in_progress' } });
+    await expect(correctKybValue(ID, 'bank_name', 'X', 'p')).rejects.toThrow('Lecture en cours : réessayez dans un instant.');
   });
 });
