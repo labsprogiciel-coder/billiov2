@@ -1,4 +1,4 @@
--- Checks 20261209_document_vault.sql (PRO-193, the « Coffre »): who sees, adds, corrects
+-- Checks 20261209_document_vault.sql and 20261210_document_link_visibility.sql (PRO-193, the « Coffre »): who sees, adds, corrects
 -- and deletes documents (as the signed-in roles, with row level security), the stamps on
 -- upload and on correction, the reading written by the service role only (never over a
 -- user correction), and access to the files in the private bucket.
@@ -71,6 +71,8 @@ insert into public.journal_entries values
 \i ../migrations/20261209_document_vault.sql
 -- Twice: safe to run again
 \i ../migrations/20261209_document_vault.sql
+\i ../migrations/20261210_document_link_visibility.sql
+\i ../migrations/20261210_document_link_visibility.sql
 
 grant select, insert, update, delete on public.documents to authenticated, service_role;
 
@@ -111,12 +113,21 @@ begin
      or (select uploaded_at from documents where id = d1) < now() - interval '1 minute' then
     failures := failures + 1; raise warning 'insert stamps';
   end if;
-  insert into documents (id, org_id, file_path, file_name, mime_type, size_bytes, invoice_id)
-  values (d2, a, a || '/d2.pdf', 'd2.pdf', 'application/pdf', 1000, 'I-AWA');
-  insert into documents (id, org_id, file_path, file_name, mime_type, size_bytes, payment_id)
-  values (d3, a, a || '/d3.pdf', 'd3.pdf', 'application/pdf', 1000, 'P-AWA');
-  insert into documents (id, org_id, file_path, file_name, mime_type, size_bytes, client_code)
-  values (d4, a, a || '/d4.pdf', 'd4.pdf', 'application/pdf', 1000, 'C-AWA');
+  -- (Paul may not link Awa's records himself, 20261210: the admin links them)
+  insert into documents (id, org_id, file_path, file_name, mime_type, size_bytes)
+  values (d2, a, a || '/d2.pdf', 'd2.pdf', 'application/pdf', 1000);
+  insert into documents (id, org_id, file_path, file_name, mime_type, size_bytes)
+  values (d3, a, a || '/d3.pdf', 'd3.pdf', 'application/pdf', 1000);
+  insert into documents (id, org_id, file_path, file_name, mime_type, size_bytes)
+  values (d4, a, a || '/d4.pdf', 'd4.pdf', 'application/pdf', 1000);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  update documents set invoice_id = 'I-AWA' where id = d2;
+  update documents set payment_id = 'P-AWA' where id = d3;
+  update documents set client_code = 'C-AWA' where id = d4;
+  if (select count(*) from documents where invoice_id = 'I-AWA' or payment_id = 'P-AWA' or client_code = 'C-AWA') <> 3 then
+    failures := failures + 1; raise warning 'admin links';
+  end if;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e2');
   -- …not a second row on a file that already has one
   begin
     insert into documents (org_id, file_path, file_name, mime_type, size_bytes) values (a, a || '/d1-recu.jpg', 'x.jpg', 'image/jpeg', 1000);
@@ -404,5 +415,260 @@ begin
   if has_function_privilege('anon', 'public.can_request_document_reading(uuid)', 'execute')
      or not has_function_privilege('authenticated', 'public.can_request_document_reading(uuid)', 'execute') then
     raise exception 'can_request_document_reading grants';
+  end if;
+end $$;
+
+-- ── Links: only to a record of the organisation that the user sees (20261210) ─
+-- More records: Paul's quote, a client Awa sees through her own invoice only, a client
+-- Awa owns with no invoice (reassigned below), and records of the other organisation.
+insert into public.quotes values (:a, 'Q-PAUL', 'C-PAUL', '00000000-0000-0000-0000-0000000000e2');
+insert into public.clients (org_id, code, owner_id) values
+  (:a, 'C-SHARED', '00000000-0000-0000-0000-0000000000e2'), (:a, 'C-AWA2', '00000000-0000-0000-0000-0000000000e1'),
+  (:b, 'C-B', '00000000-0000-0000-0000-0000000000b9'),
+  -- its owner's account was deleted: owner_id set to NULL (20261115_record_owner.sql)
+  (:a, 'C-ORPHAN', null);
+insert into public.invoices values
+  (:a, 'I-AWA2', 'C-SHARED', '00000000-0000-0000-0000-0000000000e1'),
+  (:b, 'I-B', 'C-B', '00000000-0000-0000-0000-0000000000b9');
+insert into public.quotes values (:b, 'Q-B', 'C-B', '00000000-0000-0000-0000-0000000000b9');
+insert into public.payments values (:b, 'P-B', 'I-B');
+
+-- Runs a statement; returns 'ok', or the error's code and message
+create function pg_temp.try_(q text) returns text language plpgsql as $$
+begin
+  execute q;
+  return 'ok';
+exception when others then
+  return sqlstate || ' ' || sqlerrm;
+end $$;
+-- A new document of the current user in organisation A, with one link column set
+create function pg_temp.new_doc(p_name text, p_col text, p_val text) returns text language plpgsql as $$
+begin
+  insert into storage.objects (bucket_id, name) values ('documents', '00000000-0000-0000-0000-00000000000a/' || p_name);
+  return pg_temp.try_(format(
+    'insert into public.documents (org_id, file_path, file_name, mime_type, size_bytes%s) '
+    || 'values (%L, %L, %L, %L, 1%s)',
+    case when p_col is null then '' else ', ' || quote_ident(p_col) end,
+    '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a/' || p_name, p_name,
+    'application/pdf',
+    case when p_col is null then '' else ', ' || quote_literal(p_val) end));
+end $$;
+create function pg_temp.set_link(p_name text, p_col text, p_val text) returns text language sql as $$
+  select pg_temp.try_(format('update public.documents set %I = %L where file_name = %L', p_col, p_val, p_name));
+$$;
+
+set role authenticated;
+do $$
+declare
+  failures int := 0;
+  got text;
+  t record;
+  hidden    constant text := '42501 document_link_not_visible';
+  other_org constant text := '42501 document_link_other_org';
+begin
+  -- Awa, a member
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
+  for t in select * from (values
+      -- what she sees: her client, invoice, quote, payment; a client on her own invoice
+      ('l-c.pdf',    'client_code',      'C-AWA',    'ok'),
+      ('l-c2.pdf',   'client_code',      'C-SHARED', 'ok'),
+      ('l-c3.pdf',   'client_code',      'C-AWA2',   'ok'),
+      ('l-i.pdf',    'invoice_id',       'I-AWA',    'ok'),
+      ('l-q.pdf',    'quote_id',         'Q-AWA',    'ok'),
+      ('l-p.pdf',    'payment_id',       'P-AWA',    'ok'),
+      ('l-none.pdf', null,               null,       'ok'),
+      -- another member's records
+      ('x-c.pdf',    'client_code',      'C-PAUL',   hidden),
+      ('x-i.pdf',    'invoice_id',       'I-PAUL',   hidden),
+      ('x-q.pdf',    'quote_id',         'Q-PAUL',   hidden),
+      ('x-p.pdf',    'payment_id',       'P-PAUL',   hidden),
+      -- a client with no owner (account deleted): sees_client gives NULL, still refused
+      ('x-co.pdf',   'client_code',      'C-ORPHAN', hidden),
+      -- another organisation's records, or none: to a member, like a record she does not see
+      -- (the codes must not tell her whether a record of her organisation exists)
+      ('o-c.pdf',    'client_code',      'C-B',      hidden),
+      ('o-i.pdf',    'invoice_id',       'I-B',      hidden),
+      ('o-q.pdf',    'quote_id',         'Q-B',      hidden),
+      ('o-p.pdf',    'payment_id',       'P-B',      hidden),
+      ('o-n.pdf',    'invoice_id',       'I-NONE',   hidden),
+      ('o-nc.pdf',   'client_code',      'C-NONE',   hidden),
+      -- supplier bills and journal entries: read by every member, of the organisation only
+      ('s-a.pdf',    'supplier_bill_id', '00000000-0000-0000-0000-0000000005a1', 'ok'),
+      ('j-a.pdf',    'journal_entry_id', '00000000-0000-0000-0000-0000000006a1', 'ok'),
+      ('s-b.pdf',    'supplier_bill_id', '00000000-0000-0000-0000-0000000005b1', other_org),
+      ('j-b.pdf',    'journal_entry_id', '00000000-0000-0000-0000-0000000006b1', other_org),
+      ('s-n.pdf',    'supplier_bill_id', '00000000-0000-0000-0000-0000000005ff', other_org)
+    ) as v(name, col, val, want) loop
+    got := pg_temp.new_doc(t.name, t.col, t.val);
+    if got <> t.want then failures := failures + 1; raise warning 'member insert % % %: got %', t.name, t.col, t.val, got; end if;
+  end loop;
+
+  -- …and by update: changing a link to a record she does not see is refused, the row unchanged
+  for t in select * from (values
+      ('l-none.pdf', 'client_code', 'C-PAUL', hidden),
+      ('l-none.pdf', 'invoice_id',  'I-PAUL', hidden),
+      ('l-none.pdf', 'quote_id',    'Q-PAUL', hidden),
+      ('l-none.pdf', 'payment_id',  'P-PAUL', hidden),
+      ('l-none.pdf', 'invoice_id',  'I-B',    hidden),
+      ('l-c.pdf',    'client_code', 'C-PAUL', hidden),
+      ('l-none.pdf', 'invoice_id',  'I-AWA2', 'ok'),
+      ('l-none.pdf', 'payment_id',  'P-AWA',  'ok')
+    ) as v(name, col, val, want) loop
+    got := pg_temp.set_link(t.name, t.col, t.val);
+    if got <> t.want then failures := failures + 1; raise warning 'member update % % %: got %', t.name, t.col, t.val, got; end if;
+  end loop;
+  if (select (client_code, invoice_id, quote_id, payment_id) from documents where file_name = 'l-none.pdf')
+     is distinct from (null::text, 'I-AWA2'::text, null::text, 'P-AWA'::text)
+     or (select client_code from documents where file_name = 'l-c.pdf') <> 'C-AWA' then
+    failures := failures + 1; raise warning 'refused link changed the row';
+  end if;
+
+  -- The accountant and the admin see every record: they link any of the organisation's
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000c1');
+  if pg_temp.set_link('l-none.pdf', 'client_code', 'C-PAUL') <> 'ok' or pg_temp.set_link('l-none.pdf', 'quote_id', 'Q-PAUL') <> 'ok' then
+    failures := failures + 1; raise warning 'accountant links';
+  end if;
+  if pg_temp.new_doc('acc-p.pdf', 'payment_id', 'P-PAUL') <> 'ok' then failures := failures + 1; raise warning 'accountant insert link'; end if;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  if pg_temp.set_link('l-none.pdf', 'invoice_id', 'I-PAUL') <> 'ok' or pg_temp.set_link('l-none.pdf', 'payment_id', 'P-PAUL') <> 'ok' then
+    failures := failures + 1; raise warning 'admin links';
+  end if;
+  -- …but not to another organisation's
+  got := pg_temp.set_link('l-none.pdf', 'client_code', 'C-B');
+  if got <> other_org then failures := failures + 1; raise warning 'admin cross-organisation link: %', got; end if;
+  got := pg_temp.new_doc('adm-o.pdf', 'quote_id', 'Q-B');
+  if got <> other_org then failures := failures + 1; raise warning 'admin cross-organisation insert: %', got; end if;
+  got := pg_temp.new_doc('adm-n.pdf', 'client_code', 'C-NONE');
+  if got <> other_org then failures := failures + 1; raise warning 'admin missing client: %', got; end if;
+
+  -- Awa still sees l-none.pdf (her upload), now linked by the admin to Paul's records: she can
+  -- still edit it, the links set by others are not checked again
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
+  got := pg_temp.try_($q$update public.documents set title = 'vu', client_code = 'C-PAUL', invoice_id = 'I-PAUL' where file_name = 'l-none.pdf'$q$);
+  if got <> 'ok' or (select title from documents where file_name = 'l-none.pdf') <> 'vu' then
+    failures := failures + 1; raise warning 'member edit of a document linked by the admin: %', got;
+  end if;
+  -- …and she may clear them
+  got := pg_temp.try_($q$update public.documents set client_code = null, invoice_id = null, quote_id = null, payment_id = null where file_name = 'l-none.pdf'$q$);
+  if got <> 'ok' or exists (select 1 from documents where file_name = 'l-none.pdf'
+                                and coalesce(client_code, invoice_id, quote_id, payment_id) is not null) then
+    failures := failures + 1; raise warning 'member clears links: %', got;
+  end if;
+  if failures > 0 then raise exception '% check(s) failed', failures; end if;
+end $$;
+reset role;
+
+-- The admin hands C-AWA2 over to Paul: Awa's document linked to it stays editable by her,
+-- the unchanged link is not checked again; once cleared, she may not set it back.
+update public.clients set owner_id = '00000000-0000-0000-0000-0000000000e2' where org_id = :a and code = 'C-AWA2';
+set role authenticated;
+do $$
+declare
+  failures int := 0;
+  got text;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
+  got := pg_temp.try_($q$update public.documents set title = 'après', client_code = 'C-AWA2' where file_name = 'l-c3.pdf'$q$);
+  if got <> 'ok' or (select title from documents where file_name = 'l-c3.pdf') <> 'après' then
+    failures := failures + 1; raise warning 'edit after owner reassignment: %', got;
+  end if;
+  got := pg_temp.set_link('l-c3.pdf', 'client_code', null);
+  if got <> 'ok' then failures := failures + 1; raise warning 'clear after owner reassignment: %', got; end if;
+  got := pg_temp.set_link('l-c3.pdf', 'client_code', 'C-AWA2');
+  if got <> '42501 document_link_not_visible' then failures := failures + 1; raise warning 'relink after owner reassignment: %', got; end if;
+  -- Paul, its new owner, may link it
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e2');
+  got := pg_temp.new_doc('paul-c.pdf', 'client_code', 'C-AWA2');
+  if got <> 'ok' then failures := failures + 1; raise warning 'new owner links: %', got; end if;
+  if failures > 0 then raise exception '% check(s) failed', failures; end if;
+end $$;
+reset role;
+
+-- A writer of another organisation learns nothing of A's records: whatever the link (existing in A,
+-- or not), the insert into A is refused by RLS with the same error, before any link check.
+set role authenticated;
+do $$
+declare
+  failures int := 0;
+  got text;
+  t record;
+  first_err text;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b9');
+  insert into storage.objects (bucket_id, name) values ('documents', '00000000-0000-0000-0000-00000000000b/probe.pdf');
+  for t in select * from (values
+      ('client_code',      'C-AWA'), ('client_code',      'C-NOPE'),
+      ('invoice_id',       'I-AWA'), ('invoice_id',       'I-NOPE'),
+      ('quote_id',         'Q-AWA'), ('quote_id',         'Q-NOPE'),
+      ('payment_id',       'P-AWA'), ('payment_id',       'P-NOPE'),
+      ('supplier_bill_id', '00000000-0000-0000-0000-0000000005a1'), ('supplier_bill_id', '00000000-0000-0000-0000-0000000005ff'),
+      ('journal_entry_id', '00000000-0000-0000-0000-0000000006a1'), ('journal_entry_id', '00000000-0000-0000-0000-0000000006ff')
+    ) as v(col, val) loop
+    got := pg_temp.try_(format(
+      'insert into public.documents (org_id, file_path, file_name, mime_type, size_bytes, %I) values (%L, %L, %L, %L, 1, %L)',
+      t.col, '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000b/probe.pdf', 'probe.pdf',
+      'application/pdf', t.val));
+    first_err := coalesce(first_err, got);
+    if got not like '42501 new row violates row-level security policy%' or got <> first_err then
+      failures := failures + 1; raise warning 'other organisation probe % %: got %', t.col, t.val, got;
+    end if;
+  end loop;
+  -- …nor by moving a document of its own into A: document_stamps keeps its organisation (B), so
+  -- the links are checked in B and both codes give the same answer, about B only
+  insert into public.documents (org_id, file_path, file_name, mime_type, size_bytes)
+  values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b/probe.pdf', 'probe.pdf', 'application/pdf', 1);
+  for t in select * from (values ('C-AWA'), ('C-NOPE')) as v(val) loop
+    got := pg_temp.try_(format(
+      'update public.documents set org_id = %L, client_code = %L where file_name = %L',
+      '00000000-0000-0000-0000-00000000000a', t.val, 'probe.pdf'));
+    if got <> '42501 document_link_other_org' then
+      failures := failures + 1; raise warning 'other organisation move probe %: got %', t.val, got;
+    end if;
+  end loop;
+  if (select org_id from public.documents where file_name = 'probe.pdf') <> '00000000-0000-0000-0000-00000000000b' then
+    failures := failures + 1; raise warning 'other organisation moved its document';
+  end if;
+  if failures > 0 then raise exception '% check(s) failed', failures; end if;
+end $$;
+reset role;
+
+-- The service role (the Worker) is unaffected: it reads documents linked to anything, and may link
+-- any record of the document's organisation, never another organisation's.
+set role service_role;
+do $$
+declare
+  failures int := 0;
+  v_id uuid;
+  got text;
+begin
+  perform set_config('request.jwt.claim.sub', '', false);
+  perform set_config('request.jwt.claim.role', 'service_role', false);
+  select id into v_id from documents where file_name = 'acc-p.pdf';
+  perform public.apply_document_reading(v_id, '{}', '{}', 'reading', null);
+  perform public.apply_document_reading(v_id, '{"amount_ttc": 5}', '{"amount_ttc": {"confidence": 0.9}}', 'read', null);
+  if (select (amount_ttc, read_status, payment_id) from documents where id = v_id)
+     is distinct from (5::numeric, 'read'::text, 'P-PAUL'::text) then
+    failures := failures + 1; raise warning 'service role reading on a linked document';
+  end if;
+  got := pg_temp.try_(format('update public.documents set invoice_id = %L where id = %L', 'I-PAUL', v_id));
+  if got <> 'ok' then failures := failures + 1; raise warning 'service role link: %', got; end if;
+  got := pg_temp.try_(format('update public.documents set invoice_id = %L where id = %L', 'I-B', v_id));
+  if got <> '42501 document_link_other_org' then failures := failures + 1; raise warning 'service role cross-organisation link: %', got; end if;
+  if failures > 0 then raise exception '% check(s) failed', failures; end if;
+end $$;
+reset role;
+
+-- The trigger still fires after document_stamps, on every link column and org_id
+do $$
+begin
+  if (select string_agg(tgname, ',' order by tgname) from pg_trigger
+       where tgrelid = 'public.documents'::regclass and not tgisinternal) <> 'document_stamps,document_zz_links_same_org' then
+    raise exception 'document triggers';
+  end if;
+  if (select array_agg(a.attname::text order by a.attname::text)
+        from pg_trigger g join pg_attribute a on a.attrelid = g.tgrelid and a.attnum = any (g.tgattr)
+       where g.tgrelid = 'public.documents'::regclass and g.tgname = 'document_zz_links_same_org')
+     <> array['client_code', 'invoice_id', 'journal_entry_id', 'org_id', 'payment_id', 'quote_id', 'supplier_bill_id'] then
+    raise exception 'link trigger columns';
   end if;
 end $$;
