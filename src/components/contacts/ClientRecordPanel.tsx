@@ -130,6 +130,7 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
           api={kyb}
           can={{ write: writable, check: postable, remove: deletable }}
           orgName={orgName}
+          coffreUrl={vault?.coffreUrl}
         />
       )}
 

@@ -71,7 +71,7 @@ describe('fieldState', () => {
   });
 
   it('never flags KYB rows', () => {
-    expect(fieldsToCheck(kybToVault({ id: 'k', clientCode: 'CLI-1', docType: 'ifu', filePath: 'p/a.pdf', fileName: 'a.pdf', status: 'pending' }, 'Attestation IFU'), TODAY)).toEqual([]);
+    expect(fieldsToCheck(kybToVault({ id: 'k', clientCode: 'CLI-1', docType: 'ifu', filePath: 'p/a.pdf', fileName: 'a.pdf', status: 'pending', readStatus: 'pending', readValues: {}, readFields: {} }, 'Attestation IFU'), TODAY)).toEqual([]);
   });
 });
 
@@ -177,6 +177,7 @@ describe('KYB rows', () => {
     const v = kybToVault({
       id: 'k1', clientCode: 'CLI-0001', docType: 'ifu', filePath: 'org/CLI-0001/ifu-x.png', fileName: 'ifu.png',
       issuedOn: '2026-01-10', status: 'verified', uploadedByName: 'Issa', uploadedAt: '2026-01-11T08:00:00Z',
+      readStatus: 'read', readValues: { ifu_number: '00012345B' }, readFields: {},
     }, 'Attestation IFU');
     expect(v).toMatchObject({
       id: 'kyb:k1', kind: 'attestation', title: 'Attestation IFU', mimeType: 'image/png', docDate: '2026-01-10',
@@ -252,7 +253,7 @@ describe('links', () => {
 });
 
 describe('clientVaultDocuments', () => {
-  const kyb = kybToVault({ id: 'k1', clientCode: 'C1', docType: 'rccm', filePath: 'C1/rccm.pdf', fileName: 'rccm.pdf', status: 'verified', issuedOn: '2026-01-10', uploadedAt: '2026-01-11T08:00:00Z' }, 'RCCM');
+  const kyb = kybToVault({ id: 'k1', clientCode: 'C1', docType: 'rccm', filePath: 'C1/rccm.pdf', fileName: 'rccm.pdf', status: 'verified', issuedOn: '2026-01-10', uploadedAt: '2026-01-11T08:00:00Z', readStatus: 'pending', readValues: {}, readFields: {} }, 'RCCM');
   const docs = [
     doc({ id: 'direct', links: { clientCode: 'C1' }, docDate: '2026-11-03' }),
     doc({ id: 'inv', links: { invoiceId: 'INV-1' }, uploadedAt: '2026-12-02T09:00:00Z' }),
@@ -301,7 +302,7 @@ describe('clientDocState', () => {
   });
 
   it('shows nothing for a KYB file', () => {
-    const k = kybToVault({ id: 'k1', clientCode: 'C1', docType: 'rccm', filePath: 'p', fileName: 'f.pdf', status: 'pending' }, 'RCCM');
+    const k = kybToVault({ id: 'k1', clientCode: 'C1', docType: 'rccm', filePath: 'p', fileName: 'f.pdf', status: 'pending', readStatus: 'pending', readValues: {}, readFields: {} }, 'RCCM');
     expect(clientDocState(k, TODAY)).toBeNull();
   });
 });

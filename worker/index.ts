@@ -9,9 +9,12 @@
 // /api/pay/*, /api/paygate/webhook: online payments through Paygate (worker/paygate.ts).
 //
 // /api/documents/:id/read: the Coffre's automatic reading of a document with Workers AI (worker/documents.ts, PRO-193).
+//
+// /api/kyb/:id/read: the automatic reading of a client's KYB document, the same way (worker/kyb.ts).
 
 import { BuiltInAgent, CopilotRuntime, createCopilotRuntimeHandler } from '@copilotkit/runtime/v2';
 import { handleDocuments, type DocumentsEnv } from './documents';
+import { handleKyb } from './kyb';
 import { handlePaygate, type PaygateEnv } from './paygate';
 import { supabaseUser } from './supabase';
 
@@ -65,6 +68,10 @@ export default {
     // automatic reading of the Coffre's documents (worker/documents.ts)
     const docs = await handleDocuments(request, env, url);
     if (docs) return docs;
+
+    // automatic reading of the clients' KYB documents (worker/kyb.ts)
+    const kyb = await handleKyb(request, env, url);
+    if (kyb) return kyb;
 
     if (url.pathname.startsWith('/api/')) return json(404, { error: 'not_found' });
     return env.ASSETS.fetch(request);
