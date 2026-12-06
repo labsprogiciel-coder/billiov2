@@ -48,6 +48,7 @@ import { formatCadastralRef } from '@/lib/cadastral';
 import { serialsNote } from '@/lib/stock';
 import { documentTerms } from '@/lib/invoice-editor';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
+import '@/lib/template-fonts';
 
 const BillioLogoSvg = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">

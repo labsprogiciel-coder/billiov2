@@ -13,6 +13,7 @@ import { createTemplate, fetchTemplates, setDefaultTemplate, updateTemplate, typ
 import { fetchPaymentSettings } from '@/lib/api/payment-settings';
 import { paymentMethodLines, type PaymentMethodLine } from '@/lib/payment-methods';
 import Page from '@/components/Page';
+import '@/lib/template-fonts';
 
 // ---------------------------------------------------------------------------
 // Constants

@@ -65,6 +65,7 @@ import TaxGroupSelect from '@/components/TaxGroupSelect';
 import { SERVICE_WITHHOLDING_RATE_LABEL } from '@/lib/tax-bf';
 import { fmt, newLineItem } from '@/data';
 import type { Activity, Invoice, LineItem, Product, Quote } from '@/lib/schemas';
+import '@/lib/template-fonts';
 
 const UNITS = ['unité', 'heure', 'jour', 'mois', 'an', 'projet', 'article', 'licence'];
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
