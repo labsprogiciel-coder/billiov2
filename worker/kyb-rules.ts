@@ -45,6 +45,8 @@ export const KYB_FIELDS: Record<KybReadDocType, readonly KybFieldKey[]> = {
 export const KYB_DATE_KEYS = ['registered_on', 'issued_on', 'valid_until', 'expires_on'] as const;
 /** Whole F CFA. */
 export const KYB_INTEGER_KEYS = ['capital'] as const;
+/** The largest capital the database takes (kyb_clean_value: at most 15 digits); a larger one is not a capital. */
+export const KYB_CAPITAL_MAX = 999_999_999_999_999;
 
 export type KybValue = string | number | null;
 export type KybValues = Partial<Record<KybFieldKey, KybValue>>;

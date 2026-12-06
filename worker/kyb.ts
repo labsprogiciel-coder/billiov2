@@ -25,6 +25,7 @@ import {
   type DocumentsEnv,
 } from './documents';
 import {
+  KYB_CAPITAL_MAX,
   KYB_FIELDS, cleanReadBankName, isKybReadDocType, kybReadingStatus, mayStartReading, normaliseFormeJuridique,
   normaliseKybIfu, normaliseLast4, normaliseRccm, normaliseRegime,
   type KybFieldKey, type KybFieldMeta, type KybFieldMetas, type KybReadDocType, type KybValue, type KybValues,
@@ -108,11 +109,11 @@ export interface ParsedKybReading {
  * (« 1 000 000 francs CFA »).
  */
 export function toCapital(raw: unknown): number | null {
-  if (typeof raw !== 'string') return toAmount(raw);
-  const s = raw.trim()
-    .replace(/\s*(francs?\s*(CFA)?|F\s*CFA|FCFA|XOF|F)\.?$/i, '')
-    .replace(/[.,]00$/, '');
-  return toAmount(s);
+  const n = typeof raw === 'string'
+    ? toAmount(raw.trim().replace(/\s*(francs?\s*(CFA)?|F\s*CFA|FCFA|XOF|F)\.?$/i, '').replace(/[.,]00$/, ''))
+    : toAmount(raw);
+  // as the database (kyb_clean_value): the status is computed on the values that will be stored
+  return n !== null && n <= KYB_CAPITAL_MAX ? n : null;
 }
 
 function kybValueOf(key: KybFieldKey, raw: unknown): KybValue {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { handleKyb, kybClairicFields, kybClairicRequest, parseKybReading, toCapital, type KybEnv } from '../../../worker/kyb';
 import type { AiRunner } from '../../../worker/documents';
-import { KYB_READ_DOC_TYPES } from '../../../worker/kyb-rules';
+import { KYB_READ_DOC_TYPES, kybReadingStatus } from '../../../worker/kyb-rules';
 
 // POST /api/kyb/:id/read, the automatic reading of a client's KYB document.
 
@@ -468,6 +468,15 @@ describe('toCapital', () => {
     expect(toCapital('1 000 000 F CFA')).toBe(1000000);
     expect(toCapital('1.000.000 FCFA')).toBe(1000000);
     expect(toCapital('un million')).toBeNull();
+  });
+
+  it('refuses a capital the database would refuse (more than 15 digits), so the status matches what is stored', () => {
+    expect(toCapital(999_999_999_999_999)).toBe(999_999_999_999_999);
+    expect(toCapital(1_000_000_000_000_000)).toBeNull();
+    expect(toCapital('1.000.000.000.000.000 F')).toBeNull();
+    const parsed = parseKybReading('statuts', { answers: { capital: answer('1000000000000000') } })!;
+    expect(parsed.values.capital).toBeNull();
+    expect(kybReadingStatus('statuts', parsed.values, parsed.fields, '2026-12-06')).toBe('unreadable');
   });
 });
 
