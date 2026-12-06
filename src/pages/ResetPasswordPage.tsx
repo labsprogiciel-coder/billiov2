@@ -67,7 +67,7 @@ export default function ResetPasswordPage({ onDone }: Props) {
               <div className="mi-top">Identité vérifiée</div>
               <div className="mi-sub">Lien de réinitialisation valide</div>
             </div>
-            <div className="mi-amt" style={{ color: 'var(--tofee-green, #22c55e)', fontSize: 13 }}>✓ OK</div>
+            <div className="mi-amt" style={{ color: 'var(--tofee-green, #22c55e)', fontSize: 'var(--fs-sm)' }}>✓ OK</div>
           </div>
         </aside>
 
