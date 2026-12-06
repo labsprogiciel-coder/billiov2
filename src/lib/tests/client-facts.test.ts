@@ -185,7 +185,9 @@ describe('the address', () => {
     const f = facts([RCCM]);
     expect(row(f.identity, 'siege')).toMatchObject({ value: 'Ouagadougou, secteur 15', proof: { kind: 'match', text: '✓ RCCM' } });
     expect(row(f.contact, 'city')).toBeUndefined();
-    expect(f.contact.map(r => r.label)).toEqual(['Contact principal', 'E-mail', 'Téléphone']);
+    // the country stays: the head office read rarely names it
+    expect(row(f.contact, 'country')!.value).toBe('Burkina Faso');
+    expect(f.contact.map(r => r.label)).toEqual(['Contact principal', 'E-mail', 'Téléphone', 'Pays']);
     const elsewhere = facts([RCCM], { city: 'Bobo-Dioulasso' });
     expect(row(elsewhere.identity, 'siege')).toMatchObject({ proof: { kind: 'read' } });
     expect(row(elsewhere.identity, 'siege')!.mismatch).toBeUndefined();
@@ -193,6 +195,9 @@ describe('the address', () => {
     expect(row(elsewhere.contact, 'city')!.value).toBe('Bobo-Dioulasso, Burkina Faso');
     // No city on the record: the head office read is enough
     expect(row(facts([RCCM], { city: '' }).contact, 'city')).toBeUndefined();
+    expect(row(facts([RCCM], { city: '' }).contact, 'country')!.value).toBe('Burkina Faso');
+    expect(row(facts([RCCM], { country: '' }).contact, 'country')).toBeUndefined();
+    expect(row(elsewhere.contact, 'country')).toBeUndefined();
     // No head office read: the city stays
     expect(row(facts([]).contact, 'city')!.value).toBe('Ouagadougou, Burkina Faso');
   });

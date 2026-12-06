@@ -358,7 +358,9 @@ export function clientFacts(
     // The head office read says more than the city when it holds it (or the record has none); a city the head
     // office does not hold stays, so the record's value is never hidden by another one read
     siegeRow?.value && (siegeRow.proof?.kind === 'match' || !city)
-      ? null : line('city', 'Ville', [client.city, client.country].filter(filled).join(', ')),
+      // the country stays: the head office read rarely names it
+      ? line('country', 'Pays', client.country)
+      : line('city', 'Ville', [client.city, client.country].filter(filled).join(', ')),
   ].filter((r): r is FactRow => !!r);
 
   return {

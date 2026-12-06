@@ -306,6 +306,21 @@ describe('KybPieces', () => {
     expect(host.querySelector('.kyb-status')!.textContent).toContain('Lecture à relancer : Attestation IFU');
   });
 
+  it('starts the readings to do again from the status line, for writers only', () => {
+    const failed = kybDoc('ifu', {}, { status: 'pending', readStatus: 'failed' });
+    pieces([RCCM, failed]);
+    const again = host.querySelector<HTMLButtonElement>('.kyb-status .kyb-reread')!;
+    expect(again.textContent).toBe('Relancer');
+    expect(again.getAttribute('aria-label')).toBe('Relancer la lecture : Attestation IFU');
+    click(again);
+    expect(api.reread).toHaveBeenCalledWith(failed);
+    expect(api.reread).toHaveBeenCalledTimes(1);
+    pieces([RCCM, failed], NONE);
+    expect(host.querySelector('.kyb-reread')).toBeNull();
+    pieces([RCCM]);
+    expect(host.querySelector('.kyb-reread')).toBeNull();
+  });
+
   it('asks the client for the missing pieces', () => {
     pieces([RCCM]);
     click(button('Demander (6)')!);

@@ -13,7 +13,7 @@ import {
   KYB_DATE_KEYS, addMonths, kybItems, kybRequestMessage, kybStateLabel, kybSummary, kybValueLabel, documentsToRequest,
   type ClientDocument, type KybFieldKey, type KybItem, type KybState, type KybValue,
 } from '@/lib/kyb';
-import { kybDraftValue, kybMissingLine, kybReadingLine, kybReadingNote } from '@/lib/kyb-panel';
+import { kybDraftValue, kybMissingLine, kybReadingLine, kybReadingNote, kybRereadable } from '@/lib/kyb-panel';
 import type { ClientDocumentsApi } from '@/lib/use-client-documents';
 import type { ClientType } from '@/lib/client-type';
 import type { StatusTone } from '@/lib/sales-tables';
@@ -44,6 +44,7 @@ export default function KybPieces({ client, type, docs, api, can, orgName, coffr
   const [uploading, setUploading] = useState<{ docKey?: string; datesOnly?: boolean } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [rereading, setRereading] = useState(false);
   const listId = useId();
   const toRequest = documentsToRequest(items);
   const missing = kybMissingLine(items);
@@ -59,6 +60,7 @@ export default function KybPieces({ client, type, docs, api, can, orgName, coffr
     );
   }
 
+  const rereadable = kybRereadable(items, api.readingLive);
   const status = [
     ...(summary.complete ? ['Dossier complet'] : []),
     ...(summary.toCheck ? [`${summary.toCheck} à vérifier`] : []),
@@ -83,6 +85,21 @@ export default function KybPieces({ client, type, docs, api, can, orgName, coffr
           {stored.length} sur {items.length}
         </b>
         {status.map(s => <span key={s}> · {s}</span>)}
+        {can.write && rereadable.length > 0 && (
+          <>
+            {' '}
+            <button
+              type="button" className="kyb-reread" disabled={rereading}
+              aria-label={`Relancer la lecture : ${items.filter(i => i.stored && rereadable.includes(i.stored)).map(i => i.doc.label).join(', ')}`}
+              onClick={() => {
+                setRereading(true);
+                void Promise.all(rereadable.map(d => api.reread(d))).finally(() => setRereading(false));
+              }}
+            >
+              Relancer
+            </button>
+          </>
+        )}
       </p>
       {((can.check && toCheck.length > 0) || (can.write && toRequest.length > 0) || stored.length > 0) && (
         <div className="kyb-buttons">

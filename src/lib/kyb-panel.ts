@@ -101,6 +101,11 @@ export function kybReadingNote(
   return key ? { text: READING_TEXT[key]!(item), rereadable: REREADABLE.includes(key) } : null;
 }
 
+/** The stored pieces whose reading failed, stopped or never started: « Relancer » on the status line starts them again. */
+export function kybRereadable(items: KybItem[], live: KybReadingLive = d => readingUnderWay(d)): ClientDocument[] {
+  return items.flatMap(i => (i.stored && REREADABLE.includes(readingKey(i.stored, live) ?? '') ? [i.stored] : []));
+}
+
 /**
  * Where the readings of the pieces stand, for the status line of « Pièces KYB » (seen without opening the list):
  * « 1 lecture en cours », « Lecture à relancer : Extrait RCCM », « Trop lourd pour la lecture : Statuts ».
