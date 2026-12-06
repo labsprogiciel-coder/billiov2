@@ -1,4 +1,5 @@
 import './SampleInvoice.css';
+import '@/lib/template-fonts';
 
 /**
  * An example invoice for the public pages, with what Billio puts on every

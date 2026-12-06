@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useEffect, useCallback, useId } from 'react';
 import { Link } from 'react-router-dom';
 import BillioMark from '@/components/BillioMark';
+import Icon from '@/components/Icon';
 import { getFiscalIdLabel, getFiscalIdPlaceholder, OHADA_COUNTRY_NAMES } from '@/lib/ohada';
 import './InvoiceGeneratorPage.css';
 
@@ -83,7 +84,7 @@ function Nav() {
         <div className="ig-nav-cta">
           <Link to="/login" className="ig-signin">Connexion</Link>
           <Link to="/login" className="ig-btn ig-btn--primary">
-            Commencer <i className="ti ti-arrow-right" />
+            Commencer <Icon name="arrow-right" />
           </Link>
         </div>
       </div>
@@ -283,14 +284,14 @@ export default function InvoiceGeneratorPage() {
         <section className="ig-hero">
           <div className="ig-wrap ig-hero-in">
             <div>
-              <span className="ig-eyebrow"><i className="ti ti-receipt" /> Outil gratuit</span>
+              <span className="ig-eyebrow"><Icon name="receipt" /> Outil gratuit</span>
               <h1>Générateur de <span className="hl">factures gratuit.</span></h1>
               <p>Créez une facture professionnelle et conforme — TVA, IFU, RCCM — en moins d'une minute. Cliquez n'importe où pour modifier, puis téléchargez en PDF.</p>
             </div>
             <div className="ig-trust">
-              <span><i className="ti ti-circle-check-filled" /> 100 % gratuit</span>
-              <span><i className="ti ti-circle-check-filled" /> Sans inscription</span>
-              <span><i className="ti ti-circle-check-filled" /> PDF prêt à envoyer</span>
+              <span><Icon name="circle-check-solid" /> 100 % gratuit</span>
+              <span><Icon name="circle-check-solid" /> Sans inscription</span>
+              <span><Icon name="circle-check-solid" /> PDF prêt à envoyer</span>
             </div>
           </div>
         </section>
@@ -300,7 +301,7 @@ export default function InvoiceGeneratorPage() {
           {/* ── Toolbar ── */}
           <div className="ig-bar">
             <span className="ig-bar-hint">
-              <i className="ti ti-click" /> Modifiable — cliquez sur n'importe quel champ
+              <Icon name="click" /> Modifiable — cliquez sur n'importe quel champ
             </span>
             <div className="ig-bar-right">
               <label className="ig-cur" htmlFor={`${uid}-cur`}>
@@ -315,13 +316,13 @@ export default function InvoiceGeneratorPage() {
                 </select>
               </label>
               <button className="ig-btn ig-btn--ghost" onClick={newInvoice}>
-                <i className="ti ti-plus" /> Nouvelle facture
+                <Icon name="plus" /> Nouvelle facture
               </button>
               <button className="ig-btn ig-btn--ghost" onClick={() => window.print()}>
-                <i className="ti ti-printer" /> Imprimer
+                <Icon name="printer" /> Imprimer
               </button>
               <button className="ig-btn ig-btn--primary" onClick={() => window.print()}>
-                <i className="ti ti-download" /> Télécharger en PDF
+                <Icon name="download" /> Télécharger en PDF
               </button>
             </div>
           </div>
@@ -351,7 +352,7 @@ export default function InvoiceGeneratorPage() {
                           ? <img src={logoData} alt="Logo" />
                           : <span>{initials(bizName)}</span>
                         }
-                        <span className="logo-hint"><i className="ti ti-camera" /></span>
+                        <span className="logo-hint"><Icon name="camera" /></span>
                       </div>
                       <input
                         ref={logoInputRef}
@@ -367,7 +368,7 @@ export default function InvoiceGeneratorPage() {
                           title="Retirer le logo"
                           onClick={() => { setLogoData(null); if (logoInputRef.current) logoInputRef.current.value = ''; }}
                         >
-                          <i className="ti ti-x" />
+                          <Icon name="x" />
                         </button>
                       )}
 
@@ -501,7 +502,7 @@ export default function InvoiceGeneratorPage() {
                             <td className="li-amt">{fmt(amt)}</td>
                             <td className="li-x-c">
                               <button type="button" className="li-del" title="Supprimer" onClick={() => removeItem(it.id)}>
-                                <i className="ti ti-x" />
+                                <Icon name="x" />
                               </button>
                             </td>
                           </tr>
@@ -510,7 +511,7 @@ export default function InvoiceGeneratorPage() {
                     </tbody>
                   </table>
                   <button type="button" className="ln-add" onClick={addItem}>
-                    <i className="ti ti-plus" /> Ajouter une ligne
+                    <Icon name="plus" /> Ajouter une ligne
                   </button>
 
                   {/* Totals + notes */}
@@ -572,7 +573,7 @@ export default function InvoiceGeneratorPage() {
             {/* ── Right rail ── */}
             <aside className="ig-rail">
               <div className="tpl-card">
-                <div className="tpl-h"><i className="ti ti-template" /> Modèle de facture</div>
+                <div className="tpl-h"><Icon name="template" /> Modèle de facture</div>
                 <div className="tpl-opts">
                   {(['classique', 'bandeau', 'epure', 'moderne', 'encadre'] as Template[]).map(tpl => (
                     <button
@@ -594,15 +595,15 @@ export default function InvoiceGeneratorPage() {
 
               <div className="ig-upsell">
                 <div className="ig-upsell-in">
-                  <span className="ig-uk"><i className="ti ti-sparkles" /> Passez en pilote automatique</span>
+                  <span className="ig-uk"><Icon name="sparkles" /> Passez en pilote automatique</span>
                   <h3>Cette facture, mais vivante.</h3>
                   <ul>
-                    <li><i className="ti ti-send" /> Envoyez par WhatsApp ou email</li>
-                    <li><i className="ti ti-robot" /> Relances automatiques</li>
-                    <li><i className="ti ti-shield-check" /> Encaissement comptabilisé</li>
+                    <li><Icon name="send" /> Envoyez par WhatsApp ou email</li>
+                    <li><Icon name="robot" /> Relances automatiques</li>
+                    <li><Icon name="shield-check" /> Encaissement comptabilisé</li>
                   </ul>
                   <Link to="/login" className="ig-btn ig-btn--white" style={{ width: '100%', marginTop: 18 }}>
-                    Créer mon compte gratuit <i className="ti ti-arrow-right" />
+                    Créer mon compte gratuit <Icon name="arrow-right" />
                   </Link>
                 </div>
               </div>
@@ -618,16 +619,16 @@ export default function InvoiceGeneratorPage() {
             <p>Gardez ce générateur autant que vous voulez. Quand vous serez prêt à suivre vos paiements et tenir une compta conforme sans effort, Billio prend le relais.</p>
             <div className="ig-foot-btns">
               <Link to="/login" className="ig-btn ig-btn--white ig-btn--lg">
-                Commencer gratuitement <i className="ti ti-arrow-right" />
+                Commencer gratuitement <Icon name="arrow-right" />
               </Link>
               <Link to="/#tarifs" className="ig-btn ig-btn--light ig-btn--lg">
-                <i className="ti ti-tag" /> Voir les tarifs
+                <Icon name="tag" /> Voir les tarifs
               </Link>
             </div>
             <div className="ig-foot-trust">
-              <span><i className="ti ti-circle-check-filled" /> Sans carte bancaire</span>
-              <span><i className="ti ti-circle-check-filled" /> Conforme SYSCOHADA</span>
-              <span><i className="ti ti-circle-check-filled" /> Prêt en 2 minutes</span>
+              <span><Icon name="circle-check-solid" /> Sans carte bancaire</span>
+              <span><Icon name="circle-check-solid" /> Conforme SYSCOHADA</span>
+              <span><Icon name="circle-check-solid" /> Prêt en 2 minutes</span>
             </div>
           </div>
         </section>
@@ -643,12 +644,12 @@ export default function InvoiceGeneratorPage() {
           onClick={e => { if (e.target === e.currentTarget) setShowModal(false); }}
         >
           <div className="ig-modal">
-            <div className="ig-modal-ico"><i className="ti ti-circle-check-filled" /></div>
+            <div className="ig-modal-ico"><Icon name="circle-check-solid" /></div>
             <h3>Votre facture est prête.</h3>
             <p>Avec Billio, vous l'envoyez en un clic, suivez le paiement et votre comptabilité se met à jour toute seule — prête pour la DGI.</p>
             <div className="ig-modal-cta">
               <Link to="/login" className="ig-btn ig-btn--primary ig-btn--lg" style={{ justifyContent: 'center' }}>
-                Suivre cette facture avec Billio <i className="ti ti-arrow-right" />
+                Suivre cette facture avec Billio <Icon name="arrow-right" />
               </Link>
               <button type="button" className="ig-modal-dismiss" onClick={() => setShowModal(false)}>
                 Continuer sans compte
