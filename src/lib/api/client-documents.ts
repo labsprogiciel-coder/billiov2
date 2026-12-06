@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { MOCK_TEAM } from '@/data';
 import { authHeaders } from '@/lib/api/worker-auth';
 import {
-  KYB_DATE_KEYS, KYB_READ_STATUSES, isKybReadDocType, kybFieldKeys, kybReadingStatus,
+  KYB_DATE_KEYS, KYB_READ_STATUSES, isKybReadDocType, kybFieldKeys, kybReadingStatus, normaliseBankName,
   type ClientDocument, type KybFieldKey, type KybFieldMeta, type KybFieldMetas, type KybReadStatus, type KybValue,
   type KybValues, type KybReadDocType,
 } from '@/lib/kyb';
@@ -192,26 +192,35 @@ export async function requestKybReading(id: string): Promise<KybReadingResult> {
   return { status: body.status ?? 'read', values: toReadValues(body.values), fields: toReadFields(body.fields) };
 }
 
+/** correctKybValue's error when the file was replaced since the user saw the value (the list must be fetched again). */
+export const KYB_FILE_CHANGED_MESSAGE = 'Le fichier a été remplacé entre-temps : vérifiez les informations du nouveau fichier.';
+
+const invalidMessage = (key: KybFieldKey) =>
+  key === 'account_last4' ? 'Indiquez seulement les 4 derniers chiffres du compte.'
+    : key === 'bank_name' ? 'Indiquez seulement le nom de la banque, sans numéro de compte.'
+      : 'Valeur invalide.';
+
 /**
  * Corrects (or confirms) one value read on a document. The database cleans it and stamps it « source: user » with
- * who and when; a later reading never overwrites it. A RIB's account takes its last 4 digits only.
+ * who and when; a later reading never overwrites it. A RIB's account takes its last 4 digits only. `filePath` is the
+ * file the user looked at: when it has been replaced since, nothing is written (KYB_FILE_CHANGED_MESSAGE).
  */
-export async function correctKybValue(id: string, key: KybFieldKey, value: KybValue): Promise<ClientDocument> {
+export async function correctKybValue(id: string, key: KybFieldKey, value: KybValue, filePath: string): Promise<ClientDocument> {
   if (MOCK) {
     const d = mockDocs.find(x => x.id === id);
     if (!d) throw new Error('Document introuvable.');
+    if (d.filePath !== filePath) throw new Error(KYB_FILE_CHANGED_MESSAGE);
     if (!kybFieldKeys(d.docType).includes(key)) throw new Error('Cette information ne concerne pas ce document.');
     const clean = mockCleanKybValue(key, value);
-    if (clean === undefined) throw new Error(key === 'account_last4' ? 'Indiquez seulement les 4 derniers chiffres du compte.' : 'Valeur invalide.');
+    if (clean === undefined) throw new Error(invalidMessage(key));
     d.readValues = { ...d.readValues, [key]: clean };
     d.readFields = { ...d.readFields, [key]: { source: 'user', confidence: null, p_null: null, by_name: MOCK_TEAM[0].name, at: now() } };
     return { ...d };
   }
-  const { data, error } = await supabase.rpc('correct_kyb_value', { p_id: id, p_key: key, p_value: value });
+  const { data, error } = await supabase.rpc('correct_kyb_value', { p_id: id, p_key: key, p_value: value, p_file_path: filePath });
   if (error) {
-    if (error.message.includes('kyb_invalid_value')) {
-      throw new Error(key === 'account_last4' ? 'Indiquez seulement les 4 derniers chiffres du compte.' : 'Valeur invalide.');
-    }
+    if (error.message.includes('kyb_invalid_value')) throw new Error(invalidMessage(key));
+    if (error.message.includes('kyb_file_changed')) throw new Error(KYB_FILE_CHANGED_MESSAGE);
     if (error.message.includes('kyb_not_allowed')) throw new Error('Vous ne pouvez pas modifier ce document.');
     throw error;
   }
@@ -220,7 +229,8 @@ export async function correctKybValue(id: string, key: KybFieldKey, value: KybVa
 
 /**
  * Demo mode: a corrected value as the database stores it (kyb_clean_value in 20261211_kyb_reading.sql), or undefined
- * when the database would refuse it: dates as YYYY-MM-DD, the capital as a whole number, the account as 4 digits.
+ * when the database would refuse it: dates as YYYY-MM-DD, the capital as a whole number, the account as 4 digits, a
+ * bank name with no more than 4 digits.
  */
 export function mockCleanKybValue(key: KybFieldKey, value: KybValue): KybValue | undefined {
   if (value === null) return null;
@@ -235,6 +245,7 @@ export function mockCleanKybValue(key: KybFieldKey, value: KybValue): KybValue |
   if (key === 'capital') return /^\d{1,15}$/.test(v) ? Number(v) : undefined;
   if (key === 'account_last4') return /^\d{4}$/.test(v) ? v : undefined;
   if (key === 'ifu_number') return v.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (key === 'bank_name') return normaliseBankName(v) ?? undefined;
   return v.slice(0, 200);
 }
 

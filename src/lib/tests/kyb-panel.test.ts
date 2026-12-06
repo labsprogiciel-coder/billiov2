@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientDocument, KybFieldMetas, KybValues } from '@/lib/kyb';
 import {
-  KYB_GROUPS_STORAGE_KEY, kybGroupDefaultOpen, kybGroupOpen, kybMismatches, kybMissingLine, kybPanel, kybShownValue,
+  KYB_GROUPS_STORAGE_KEY, kybDraftValue, kybGroupDefaultOpen, kybGroupOpen, kybMismatches, kybMissingLine, kybPanel, kybShownValue,
   loadKybGroupChoices, readingUnderWay, saveKybGroupChoices,
 } from '@/lib/kyb-panel';
 
@@ -130,6 +130,38 @@ describe('kybPanel groups', () => {
     expect(dated.summary).toBe('ASF à vérifier');
   });
 
+  it('shows each date read with a doubt as read, apart from the piece’s validity', () => {
+    // The ASF's expiry read with a doubt: the database did not copy it to the piece, which has no date
+    const asf = kybDoc('asf', { issued_on: '2026-11-02', valid_until: '2027-02-01' }, { status: 'pending', readStatus: 'to_check' });
+    asf.readFields.valid_until = { source: 'ocr', confidence: 0.4, p_null: 0.01 };
+    const g = group([asf], 'fiscal')!;
+    expect(g.rows.map(r => [r.label, r.value, r.tone])).toEqual([
+      ['Situation fiscale', 'Date inconnue', 'warn'], ['Valable jusqu’au (ASF)', '01/02/2027', 'check'],
+    ]);
+    expect(g.rows[0]!.field).toBeUndefined();
+    expect(g.rows[1]!.field).toMatchObject({ key: 'valid_until', label: 'Valable jusqu’au (ASF)' });
+    expect(g.rows[1]!.field!.doc).toBe(asf);
+    expect(g.attention).toBe(true);
+  });
+
+  it('says whether the person’s piece is valid from the same date as its source line', () => {
+    // An expiry misread (not trusted), the piece's own date entered by hand
+    const cnib = kybDoc('cnib-gerant', { full_name: 'KOSSI Ibrahim', expires_on: '2020-09-30' }, { expiresOn: '2030-09-30' });
+    cnib.readFields.expires_on = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    const g = group([cnib], 'gerant')!;
+    expect(g.summary).toBe('KOSSI Ibrahim · CNIB valide');
+    expect(g.sourceText).toBe('CNIB du gérant · vérifiée, valable jusqu’au 30/09/2030');
+    // No date on the piece: the date read says it
+    expect(group([kybDoc('cnib-gerant', { full_name: 'K', expires_on: '2020-09-30' })], 'gerant')!.summary).toBe('K · CNIB expirée');
+  });
+
+  it('does not offer to read again a file too large to be read', () => {
+    const big = group([kybDoc('rccm', {}, { readStatus: 'failed', readError: 'too_large_to_read' })], 'entreprise')!;
+    expect(big.sourceText).toBe('Extrait RCCM · trop lourd pour la lecture automatique (4 Mo max)');
+    expect(big.source[0]!.rereadable).toBe(false);
+    expect(group([kybDoc('rccm', {}, { readStatus: 'failed', readError: 'unexpected error' })], 'entreprise')!.source[0]!.rereadable).toBe(true);
+  });
+
   it('agrees the state with the pieces', () => {
     expect(group([RIB], 'banque')!.sourceText).toBe('RIB · vérifié');
     expect(group([kybDoc('rib', {}, { status: 'rejected' })], 'banque')!.sourceText).toBe('RIB · refusé');
@@ -214,5 +246,34 @@ describe('kybMissingLine', () => {
       missing: ['Attestation IFU', 'Statuts de la société', 'Attestation CNSS', 'CNIB du gérant', 'Relevé d’identité bancaire (RIB) (à renvoyer)'],
       expiring: ['Attestation de situation fiscale'],
     });
+  });
+});
+
+describe('kybDraftValue', () => {
+  it('takes a capital as typed or grouped by thousands, never a decimal', () => {
+    expect(kybDraftValue('capital', '1000000')).toBe(1000000);
+    expect(kybDraftValue('capital', '1 000 000')).toBe(1000000);
+    expect(kybDraftValue('capital', '1\u202f000\u202f000')).toBe(1000000);
+    expect(kybDraftValue('capital', '1.000.000')).toBe(1000000);
+    // sent as typed: the database refuses it, its magnitude is never changed
+    expect(kybDraftValue('capital', '100.50')).toBe('100.50');
+    expect(kybDraftValue('capital', '1.000,50')).toBe('1.000,50');
+    expect(kybDraftValue('capital', '10 00')).toBe('10 00');
+    expect(kybDraftValue('capital', '  ')).toBeNull();
+  });
+
+  it('takes an account as exactly 4 digits, never a longer number', () => {
+    expect(kybDraftValue('account_last4', ' 8901 ')).toBe('8901');
+    expect(kybDraftValue('account_last4', '012345678901')).toBeUndefined();
+    expect(kybDraftValue('account_last4', '890')).toBeUndefined();
+    expect(kybDraftValue('account_last4', '')).toBeNull();
+    expect(kybDraftValue('siege', ' Ouaga ')).toBe('Ouaga');
+  });
+
+  it('never takes a bank name that carries an account number', () => {
+    expect(kybDraftValue('bank_name', ' Coris Bank ')).toBe('Coris Bank');
+    expect(kybDraftValue('bank_name', 'Banque 2000')).toBe('Banque 2000');
+    expect(kybDraftValue('bank_name', 'Coris Bank 0123 4567 8901')).toBeUndefined();
+    expect(kybDraftValue('bank_name', '')).toBeNull();
   });
 });

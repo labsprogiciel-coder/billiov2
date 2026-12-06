@@ -5,9 +5,9 @@
 
 import type { ClientType } from '@/lib/client-type';
 import {
-  KYB_DOCS, KYB_FIELD_LABEL, documentsToRequest, kybItems, kybNeedsCheck, kybValueLabel, normaliseKybIfu,
-  normaliseRccm,
-  type ClientDocument, type KybFieldKey, type KybItem,
+  KYB_DOCS, KYB_FIELD_LABEL, documentsToRequest, kybItems, kybNeedsCheck, kybValueLabel, normaliseBankName,
+  normaliseKybIfu, normaliseRccm,
+  type ClientDocument, type KybFieldKey, type KybItem, type KybValue,
 } from '@/lib/kyb';
 
 export type KybGroupKey = 'entreprise' | 'fiscal' | 'gerant' | 'banque' | 'ecart';
@@ -135,6 +135,9 @@ function agree(base: string, items: KybItem[]): string {
 
 const dateLabel = (iso: string) => kybValueLabel('valid_until', iso);
 
+/** read_error of a file too large to be read (worker/kyb.ts, CLAIRIC_MAX_BYTES): kept, but never read. */
+export const KYB_TOO_LARGE_TO_READ = 'too_large_to_read';
+
 /** How long a reading may take: after this, a piece still « pending » or « reading » is not being read any more. */
 export const KYB_READING_WINDOW_MS = 3 * 60_000;
 
@@ -163,7 +166,8 @@ function pieceStateKey(item: KybItem, live: KybReadingLive): string {
     if (live(s)) return 'reading';
     return s.readStatus === 'pending' ? 'notread' : 'stopped';
   }
-  if (s.readStatus === 'failed') return 'failed';
+  // A file over the reading's size limit: reading it again would fail again
+  if (s.readStatus === 'failed') return s.readError === KYB_TOO_LARGE_TO_READ ? 'toolarge' : 'failed';
   if (s.readStatus === 'unreadable') return 'unreadable';
   if (item.state === 'expiring' && item.validUntil) return `expiring:${item.validUntil}`;
   if (item.state === 'verified' && item.validUntil) return `verified:${item.validUntil}`;
@@ -177,6 +181,7 @@ function stateText(key: string, items: KybItem[]): string {
     case 'notread': return `pas encore ${agree('lu', items)}`;
     case 'stopped': return 'lecture interrompue';
     case 'failed': return 'lecture échouée';
+    case 'toolarge': return 'trop lourd pour la lecture automatique (4 Mo max)';
     case 'unreadable': return 'lecture impossible';
     case 'expiring': return `valable jusqu’au ${dateLabel(date!)}`;
     case 'verified': return date ? `${agree('vérifié', items)}, valable jusqu’au ${dateLabel(date)}` : agree('vérifié', items);
@@ -220,8 +225,8 @@ export function kybShownValue(key: KybFieldKey, value: ClientDocument['readValue
 /** Whether the reading of a stored piece is done, so its values can be shown and checked. */
 const readDone = (d: ClientDocument) => d.readStatus === 'read' || d.readStatus === 'to_check';
 
-/** A row of a piece's validity (« Situation fiscale », « CNSS »), with the value read to check if any. */
-function statusRow(def: StatusDef, item: KybItem, flagged: KybFieldKey[]): { row: KybPanelRow; short: string } {
+/** A row of a piece's validity (« Situation fiscale », « CNSS »), from the piece's own dates. */
+function statusRow(def: StatusDef, item: KybItem): { row: KybPanelRow; short: string } {
   const until = item.validUntil ? dateLabel(item.validUntil) : '';
   let value: string; let tone: KybRowTone; let short: string;
   switch (item.state) {
@@ -232,13 +237,7 @@ function statusRow(def: StatusDef, item: KybItem, flagged: KybFieldKey[]): { row
     // Not checked yet: say nothing of the situation, only the date read if any
     default: value = until ? `Jusqu’au ${until}` : 'Date inconnue'; tone = until ? 'plain' : 'warn'; short = `${def.short} à vérifier`;
   }
-  const key = flagged.find(k => k === 'valid_until' || k === 'issued_on');
-  const row: KybPanelRow = { id: `${def.doc}-status`, label: def.label, value, tone };
-  if (key) {
-    row.tone = 'check';
-    row.field = { doc: item.stored!, key, label: `${KYB_FIELD_LABEL[key]} (${def.short})` };
-  }
-  return { row, short };
+  return { row: { id: `${def.doc}-status`, label: def.label, value, tone }, short };
 }
 
 function buildGroup(def: GroupDef, items: KybItem[], today: string, live: KybReadingLive): KybPanelGroup | null {
@@ -265,15 +264,24 @@ function buildGroup(def: GroupDef, items: KybItem[], today: string, live: KybRea
   for (const st of def.statuses ?? []) {
     const item = pieces.find(i => i.doc.key === st.doc);
     if (!item?.stored) continue;
-    const { row, short } = statusRow(st, item, flaggedOf.get(st.doc) ?? []);
+    const { row, short } = statusRow(st, item);
     rows.push(row);
     summary.push(short);
+    // Each date read with a doubt, as read: the value « Confirmer » keeps is the one shown
+    for (const key of ['issued_on', 'valid_until'] as const) {
+      if (!(flaggedOf.get(st.doc) ?? []).includes(key)) continue;
+      const value = kybShownValue(key, item.stored.readValues[key]);
+      if (!value) continue;
+      const label = `${KYB_FIELD_LABEL[key]} (${st.short})`;
+      rows.push({ id: `${st.doc}-${key}`, label, value, tone: 'check', field: { doc: item.stored, key, label } });
+    }
   }
   // The person's piece: say whether it is still valid
   if (def.key === 'gerant') {
     const item = pieces.find(i => i.stored);
     const exp = item?.stored?.readValues.expires_on;
-    const until = typeof exp === 'string' ? exp : item?.validUntil;
+    // the piece's own expiry, as the source line; the one read only when the piece has none
+    const until = item?.validUntil ?? (typeof exp === 'string' ? exp : undefined);
     if (item && until) summary.push(`${item.doc.key === 'cnib-gerant' ? 'CNIB' : 'Pièce'} ${until < today ? 'expirée' : 'valide'}`);
   }
   const source = kybSourceParts(pieces, live);
@@ -401,4 +409,20 @@ export function kybMissingLine(items: KybItem[]): { missing: string[]; expiring:
     i.state === 'rejected' ? `${i.doc.label} (à renvoyer)` : i.state === 'expired' ? `${i.doc.label} (à renouveler)` : i.doc.label);
   const expiring = ask.filter(i => i.state === 'expiring').map(i => i.doc.label);
   return { missing, expiring };
+}
+
+/**
+ * A value as typed in the editor → as sent to the database (which cleans and checks it again), or undefined for an
+ * account that is not exactly 4 digits or a bank name carrying more digits than allowed: an account number is never
+ * sent. A capital is a whole number, as typed
+ * (« 1000000 ») or grouped by thousands (« 1 000 000 », « 1.000.000 »); anything else is sent as typed and refused.
+ */
+export function kybDraftValue(key: KybFieldKey, draft: string): KybValue | undefined {
+  const v = draft.trim();
+  if (v === '') return null;
+  if (key === 'account_last4') return /^\d{4}$/.test(v) ? v : undefined;
+  if (key === 'bank_name') return normaliseBankName(v) ?? undefined;
+  // \s also matches the narrow no-break space of the display
+  if (key === 'capital' && (/^\d+$/.test(v) || /^\d{1,3}(?:[\s.]\d{3})+$/.test(v))) return Number(v.replace(/[\s.]/g, ''));
+  return v;
 }

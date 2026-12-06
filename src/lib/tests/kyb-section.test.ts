@@ -251,6 +251,77 @@ describe('KybSection', () => {
     expect(host.querySelector('.kyb-state')!.textContent).toBe('2 sur 7 vérifiés · 1 à vérifier · 4 manquants');
   });
 
+  it('opens by itself on a difference with the record or a value to check, even when every piece is checked', () => {
+    const show = (docs: ClientDocument[], client: { ifu?: string } = {}) => act(() => {
+      root.render(h(MemoryRouter, null, h(KybSection, {
+        client: { code: 'KB', name: 'Kossi BTP', ...client }, type: 'PC', docs, api, can: ALL, orgName: 'Billio',
+      })));
+    });
+    const all = [
+      kybDoc('rccm', { denomination: 'KOSSI BTP' }), kybDoc('ifu', { ifu_number: '00012345B' }),
+      kybDoc('asf', {}, { expiresOn: '2099-01-01' }), kybDoc('cnib', { full_name: 'KOSSI Ibrahim' }),
+    ];
+    const state = () => { click(host.querySelector('.cr-toggle')!); const t = host.querySelector('.kyb-state')!; return [t.textContent, t.className]; };
+    show(all, { ifu: '00012345B' });
+    expect(host.querySelector('.cr-toggle')!.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('.kyb-state')!.textContent).toBe('Dossier complet');
+
+    act(() => root.unmount()); root = createRoot(host);
+    show(all, { ifu: '00012346Y' });
+    expect(host.querySelector('.cr-toggle')!.getAttribute('aria-expanded')).toBe('true');
+    expect(state()).toEqual(['Dossier complet · écart avec la fiche', 'kyb-state attention']);
+
+    act(() => root.unmount()); root = createRoot(host);
+    const doubt = kybDoc('ifu', { ifu_number: '00012345B' }, { readStatus: 'to_check' });
+    doubt.readFields.ifu_number = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    show([...all.filter(d => d.docType !== 'ifu'), doubt]);
+    expect(host.querySelector('.cr-toggle')!.getAttribute('aria-expanded')).toBe('true');
+    expect(state()).toEqual(['Dossier complet · informations à vérifier', 'kyb-state attention']);
+  });
+
+  it('never sends a pasted account number, only 4 digits', () => {
+    const rib = kybDoc('rib', { bank_name: 'Coris Bank', account_last4: '0421' }, { readStatus: 'to_check' });
+    rib.readFields.account_last4 = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    render([rib]);
+    click(host.querySelector('button.kyb-value')!);
+    click(Array.from(host.querySelectorAll('.kyb-pop button')).find(b => b.textContent === 'Corriger')!);
+    const input = host.querySelector<HTMLInputElement>('.kyb-pop input')!;
+    const type = (v: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const submit = () => act(() => { host.querySelector('.kyb-pop form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(input.maxLength).toBe(-1);
+    type('012345678901');
+    submit();
+    expect(api.correct).not.toHaveBeenCalled();
+    expect(host.querySelector('.kyb-pop [role="alert"]')!.textContent).toBe('Indiquez seulement les 4 derniers chiffres du compte.');
+    type('8901');
+    submit();
+    expect(api.correct).toHaveBeenCalledWith(rib, 'account_last4', '8901');
+  });
+
+  it('never sends a bank name carrying an account number', () => {
+    const rib = kybDoc('rib', { bank_name: 'Coris Bank', account_last4: '0421' }, { readStatus: 'to_check' });
+    rib.readFields.bank_name = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    render([rib]);
+    click(host.querySelector('button.kyb-value')!);
+    click(Array.from(host.querySelectorAll('.kyb-pop button')).find(b => b.textContent === 'Corriger')!);
+    const input = host.querySelector<HTMLInputElement>('.kyb-pop input')!;
+    const type = (v: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const submit = () => act(() => { host.querySelector('.kyb-pop form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    type('Coris Bank 0123 4567 8901');
+    submit();
+    expect(api.correct).not.toHaveBeenCalled();
+    expect(host.querySelector('.kyb-pop [role="alert"]')!.textContent).toBe('Indiquez seulement le nom de la banque, sans numéro de compte.');
+    type('Coris Bank');
+    submit();
+    expect(api.correct).toHaveBeenCalledWith(rib, 'bank_name', 'Coris Bank');
+  });
+
   it('gives an observer no write action', () => {
     render([RCCM, ifuToCheck(), kybDoc('rib', {}, { readStatus: 'failed' })], NONE, {}, undefined);
     const all = buttons();

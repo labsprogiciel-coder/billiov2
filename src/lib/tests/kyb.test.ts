@@ -86,6 +86,9 @@ describe('values read on KYB documents', () => {
     expect(normaliseLast4('BF42 BF04 2010 0101 2345 6789 0123')).toBe('8901');
     expect(normaliseLast4('BF42BF0420100101234567890123')).toBe('8901');
     expect(normaliseLast4('BF042010010123456789012 3')).toBe('8901');
+    // a last group of 2 digits is the RIB key only after a whole account of 12 digits
+    expect(normaliseLast4('0123456789 01')).toBe('8901');
+    expect(normaliseLast4('0123 4567 8901 23')).toBe('8901');
     expect(normaliseLast4('12')).toBeNull();
     expect(normaliseLast4('n° 12 3')).toBeNull();
     expect(normaliseKybIfu('IFU N° 0001 2345-b')).toBe('00012345B');

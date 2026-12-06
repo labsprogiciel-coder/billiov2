@@ -85,9 +85,27 @@ export function normaliseLast4(raw: string): string | null {
   const rib = UEMOA_RIB.exec(raw.toUpperCase().replace(/[\s.\-/]/g, ''));
   if (rib) return rib[1]!.slice(-4);
   const groups = raw.match(/\d+/g) ?? [];
-  if (groups.length >= 2 && groups[groups.length - 1]!.length === 2 && groups[groups.length - 2]!.length >= 4) groups.pop();
+  // A last group of 2 digits is the RIB key only after a whole account (12 digits in the UEMOA): « 0123 4567 8901 23 »
+  // drops it, « 0123456789 01 » (an account written in two groups) keeps it
+  if (groups.length >= 2 && groups[groups.length - 1]!.length === 2 && groups.slice(0, -1).join('').length >= RIB_ACCOUNT_DIGITS) groups.pop();
   const digits = groups.join('');
   return digits.length >= 4 ? digits.slice(-4) : null;
+}
+
+/** The digits of a UEMOA account number. */
+const RIB_ACCOUNT_DIGITS = 12;
+
+/** More digits than this in a bank's name and it is not a name: it may carry the account number. */
+export const BANK_NAME_MAX_DIGITS = 4;
+
+/**
+ * A bank's name as read, or null when it carries more than BANK_NAME_MAX_DIGITS digits (an account number read with
+ * it must never be kept). The database applies the same rule (kyb_clean_value).
+ */
+export function normaliseBankName(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  return (t.match(/\d/g) ?? []).length > BANK_NAME_MAX_DIGITS ? null : t;
 }
 
 /** An IFU as printed → « 00123456X » (as the Coffre), or null when nothing is left. */

@@ -11,7 +11,7 @@ import type { KybFieldKey, KybFieldMetas, KybReadStatus, KybValue, KybValues } f
 
 export {
   KYB_DATE_KEYS, KYB_FIELDS, KYB_FIELD_KEYS, KYB_READ_DOC_TYPES, KYB_READ_STATUSES, isKybReadDocType, kybCrossChecks,
-  kybFieldKeys, kybNeedsCheck, kybReadingStatus, normaliseFormeJuridique, normaliseKybIfu, normaliseLast4,
+  kybFieldKeys, kybNeedsCheck, kybReadingStatus, normaliseBankName, normaliseFormeJuridique, normaliseKybIfu, normaliseLast4,
   normaliseRccm, normaliseRegime,
 } from '../../worker/kyb-rules';
 export type {

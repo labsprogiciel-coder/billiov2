@@ -13,7 +13,7 @@ import {
   type ClientDocument, type KybItem, type KybValue,
 } from '@/lib/kyb';
 import {
-  kybGroupOpen, kybMissingLine, kybPanel, loadKybGroupChoices, saveKybGroupChoices,
+  kybDraftValue, kybGroupOpen, kybMissingLine, kybPanel, loadKybGroupChoices, saveKybGroupChoices,
   type KybPanelGroup, type KybPanelRow,
 } from '@/lib/kyb-panel';
 import type { ClientDocumentsApi } from '@/lib/use-client-documents';
@@ -43,10 +43,19 @@ export default function KybSection({ client, type, docs, api, can, orgName, coff
   const today = todayISO();
   const { items, groups } = kybPanel(type, docs, { ifu: client.ifu, rccm: client.rccm }, today, api.readingLive);
   const summary = kybSummary(items);
+  // Something needs doing: a piece (to check, expired, missing), a value read to check, or a difference with the record
+  const valuesToCheck = groups.some(g => g.key !== 'ecart' && g.attention);
+  const ecart = groups.some(g => g.key === 'ecart');
+  const attention = summary.needsAttention || valuesToCheck || ecart;
+  const stateLine = [
+    summary.complete ? 'Dossier complet' : kybSummaryLabel(summary),
+    ...(valuesToCheck && !summary.needsAttention ? ['informations à vérifier'] : []),
+    ...(ecart ? ['écart avec la fiche'] : []),
+  ].join(' · ');
   // Opens by itself when something needs doing (per client)
-  const [open, setOpen] = useState(summary.needsAttention);
+  const [open, setOpen] = useState(attention);
   const [shownFor, setShownFor] = useState(client.code);
-  if (shownFor !== client.code) { setShownFor(client.code); setOpen(summary.needsAttention); }
+  if (shownFor !== client.code) { setShownFor(client.code); setOpen(attention); }
   const [choices, setChoices] = useState(() => loadKybGroupChoices(browserStorage()));
   const [uploading, setUploading] = useState<{ docKey?: string; datesOnly?: boolean } | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -87,9 +96,7 @@ export default function KybSection({ client, type, docs, api, can, orgName, coff
         )}
       </div>
       {!open && (
-        <p className={`kyb-state${summary.needsAttention ? ' attention' : ''}`}>
-          {summary.complete ? 'Dossier complet' : kybSummaryLabel(summary)}
-        </p>
+        <p className={`kyb-state${attention ? ' attention' : ''}`}>{stateLine}</p>
       )}
       {open && (
         <div id={bodyId} className="kyb-body">
@@ -347,6 +354,7 @@ function ValueEditor({ id, field, api, writable, outsideRef, onClose }: {
   const [fixing, setFixing] = useState(false);
   const [draft, setDraft] = useState(current === null ? '' : String(current));
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   usePopover(outsideRef, ref, true, how => { if (!busy) onClose(how); }, 'button');
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (fixing) inputRef.current?.focus(); }, [fixing]);
@@ -357,12 +365,16 @@ function ValueEditor({ id, field, api, writable, outsideRef, onClose }: {
     setBusy(false);
     if (ok) onClose('done');
   };
-  const parsed = (): KybValue => {
-    const v = draft.trim();
-    if (v === '') return null;
-    // « 1 000 000 » as typed (\s also matches the narrow no-break space of the display)
-    if (field.key === 'capital') { const digits = v.replace(/[\s.]/g, ''); return /^\d+$/.test(digits) ? Number(digits) : v; }
-    return v;
+  const submit = () => {
+    const v = kybDraftValue(field.key, draft);
+    if (v === undefined) {
+      setError(field.key === 'bank_name'
+        ? 'Indiquez seulement le nom de la banque, sans numéro de compte.'
+        : 'Indiquez seulement les 4 derniers chiffres du compte.');
+      return;
+    }
+    setError(null);
+    void save(v);
   };
   const isDate = DATE_KEYS.includes(field.key);
   const numeric = field.key === 'capital' || field.key === 'account_last4';
@@ -372,16 +384,17 @@ function ValueEditor({ id, field, api, writable, outsideRef, onClose }: {
       {fixing ? (
         <form
           className="kyb-pop-form"
-          onSubmit={e => { e.preventDefault(); if (!busy) void save(parsed()); }}
+          onSubmit={e => { e.preventDefault(); if (!busy) submit(); }}
         >
           <label className="kyb-pop-label" htmlFor={`${id}-in`}>{field.label}</label>
           <input
             ref={inputRef} id={`${id}-in`} className="form-input" disabled={busy}
             type={isDate ? 'date' : 'text'} inputMode={numeric ? 'numeric' : undefined}
-            maxLength={field.key === 'account_last4' ? 4 : undefined}
-            value={draft} onChange={e => setDraft(e.target.value)}
+            value={draft} onChange={e => { setDraft(e.target.value); setError(null); }}
+            aria-invalid={error ? true : undefined}
           />
           {field.key === 'account_last4' && <p className="form-hint">Les 4 derniers chiffres seulement.</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
           <div className="kyb-pop-actions">
             <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setFixing(false)}>Annuler</button>

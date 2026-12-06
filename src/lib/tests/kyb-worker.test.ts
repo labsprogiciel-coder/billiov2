@@ -413,6 +413,14 @@ describe('parseKybReading', () => {
     expect(p.fields.valid_until).toEqual({ source: 'ocr', confidence: 0.4, p_null: 0.7 });
   });
 
+  it('never keeps a bank name that carries the account number', () => {
+    const rib = (bank: string) => parseKybReading('rib', { answers: { bank_name: answer(bank), account_number: answer(FULL_ACCOUNT) } })!.values;
+    expect(rib(`Coris Bank ${FULL_ACCOUNT}`)).toEqual({ bank_name: null, account_last4: '8901' });
+    expect(rib('Coris Bank 0123 4567 8901')).toEqual({ bank_name: null, account_last4: '8901' });
+    expect(rib('Coris Bank International')).toEqual({ bank_name: 'Coris Bank International', account_last4: '8901' });
+    expect(rib('Banque 2000')!.bank_name).toBe('Banque 2000');
+  });
+
   it('ignores answers for keys of other types, and accepts a list of answers', () => {
     const p = parseKybReading('rib', { answers: [{ field: 'account_number', ...answer(123456789) }, { field: 'denomination', ...answer('X') }] })!;
     expect(p.values).toEqual({ bank_name: null, account_last4: '6789' });

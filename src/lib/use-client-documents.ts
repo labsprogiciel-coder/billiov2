@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import {
-  clientDocumentUrl, correctKybValue, fetchClientDocuments, removeClientDocument, requestKybReading,
-  setClientDocumentDates, setClientDocumentStatus, uploadClientDocument,
+  KYB_FILE_CHANGED_MESSAGE, clientDocumentUrl, correctKybValue, fetchClientDocuments, removeClientDocument,
+  requestKybReading, setClientDocumentDates, setClientDocumentStatus, uploadClientDocument,
 } from '@/lib/api/client-documents';
 import type { ClientDocument, KybFieldKey, KybValue } from '@/lib/kyb';
 import { readingUnderWay } from '@/lib/kyb-panel';
@@ -53,23 +53,35 @@ export function useClientDocuments(): ClientDocumentsApi {
     return () => { live = false; };
   }, [orgId]);
 
-  // The reading of a new file runs in the background (uploadClientDocument): fetch again until it is done
+  // The reading of a new file runs in the background (uploadClientDocument): fetch again until it is done (a failed
+  // fetch is tried again at the next tick, as long as the reading may still be under way)
   const waiting = docs.some(readingLive);
+  const [pollFailures, setPollFailures] = useState(0);
   useEffect(() => {
     if (!orgId || !waiting) return;
     let live = true;
     const t = setTimeout(() => {
       fetchClientDocuments(orgId)
         .then(d => { if (live) setDocs(d); })
-        .catch(err => console.error('[fetchClientDocuments]', err));
+        .catch(err => { console.error('[fetchClientDocuments]', err); if (live) setPollFailures(n => n + 1); });
     }, READING_POLL_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [orgId, waiting, docs]);
+  }, [orgId, waiting, docs, pollFailures]);
 
   const put = (d: ClientDocument) => { changes.current += 1; setDocs(prev => {
     const i = prev.findIndex(x => x.id === d.id || (x.clientCode === d.clientCode && x.docType === d.docType));
     return i >= 0 ? prev.map((x, j) => j === i ? d : x) : [...prev, d];
   }); };
+  /** Replaces a row only while it still holds the same file (a late answer never brings back a replaced file). */
+  const putSameFile = (doc: ClientDocument, next: ClientDocument) => {
+    changes.current += 1;
+    setDocs(prev => prev.map(x => (x.id === doc.id && x.filePath === doc.filePath ? next : x)));
+  };
+  /** The list as the database has it, unless something changed here meanwhile. */
+  const refresh = () => {
+    const at = changes.current;
+    fetchClientDocuments(orgId).then(d => { if (changes.current === at) setDocs(d); }).catch(err => console.error('[fetchClientDocuments]', err));
+  };
   const fail = useCallback((err: unknown, what: string) => {
     console.error(`[clientDocuments] ${what}`, err);
     showToast(err instanceof Error && err.message ? err.message : `${what} : une erreur est survenue. Veuillez réessayer.`, true);
@@ -96,21 +108,28 @@ export function useClientDocuments(): ClientDocumentsApi {
     },
     correct: async (doc, key, value) => {
       const same = (doc.readValues[key] ?? null) === value;
-      try { put(await correctKybValue(doc.id, key, value)); showToast(same ? 'Information confirmée' : 'Information corrigée'); return true; }
-      catch (err) { return fail(err, 'Correction'); }
+      try { put(await correctKybValue(doc.id, key, value, doc.filePath)); showToast(same ? 'Information confirmée' : 'Information corrigée'); return true; }
+      catch (err) {
+        // the file was replaced since: show the new one
+        if (err instanceof Error && err.message === KYB_FILE_CHANGED_MESSAGE) refresh();
+        return fail(err, 'Correction');
+      }
     },
     reread: async doc => {
       started.current.set(doc.id, Date.now());
-      put({ ...doc, readStatus: 'reading', readError: undefined });
+      putSameFile(doc, { ...doc, readStatus: 'reading', readError: undefined });
       try {
         const r = await requestKybReading(doc.id);
-        put({ ...doc, readStatus: r.status, readValues: r.values, readFields: r.fields, readError: undefined });
-        // The database may also have filled the piece's dates from the reading (unless something changed meanwhile)
-        const at = changes.current;
-        fetchClientDocuments(orgId).then(d => { if (changes.current === at) setDocs(d); }).catch(err => console.error('[fetchClientDocuments]', err));
+        putSameFile(doc, { ...doc, readStatus: r.status, readValues: r.values, readFields: r.fields, readError: undefined });
+        // The database may also have filled the piece's dates from the reading
+        refresh();
         return true;
       } catch (err) {
-        put({ ...doc, readStatus: 'failed' });
+        // Not necessarily a failed reading (another tab started it, the file was replaced, the network…): the row as
+        // it was until the database says how it is
+        started.current.delete(doc.id);
+        putSameFile(doc, doc);
+        refresh();
         return fail(err, 'Lecture du document');
       }
     },

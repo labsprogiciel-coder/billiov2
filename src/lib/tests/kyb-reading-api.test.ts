@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase', () => ({
 }));
 vi.mock('@/lib/api/worker-auth', () => ({ authHeaders: async () => ({ Authorization: 'Bearer t', 'X-Supabase-Apikey': 'anon' }) }));
 
-import { correctKybValue, dbToClientDocument, mockCleanKybValue, requestKybReading, uploadClientDocument } from '@/lib/api/client-documents';
+import { KYB_FILE_CHANGED_MESSAGE, correctKybValue, dbToClientDocument, mockCleanKybValue, requestKybReading, uploadClientDocument } from '@/lib/api/client-documents';
 
 const ID = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
 const ROW = {
@@ -114,21 +114,27 @@ describe('mockCleanKybValue', () => {
     expect(mockCleanKybValue('ifu_number', '0012 3456 x')).toBe('00123456X');
     expect(mockCleanKybValue('siege', '  Ouaga   2000 ')).toBe('Ouaga 2000');
     expect(mockCleanKybValue('siege', '   ')).toBeNull();
+    expect(mockCleanKybValue('bank_name', 'Coris Bank 012345678901')).toBeUndefined();
+    expect(mockCleanKybValue('bank_name', ' Coris Bank ')).toBe('Coris Bank');
   });
 });
 
 describe('correctKybValue', () => {
   it('asks the database to stamp the correction', async () => {
     sb.rpc.mockResolvedValueOnce({ data: ROW, error: null });
-    const d = await correctKybValue(ID, 'account_last4', '8901');
-    expect(sb.rpc).toHaveBeenCalledWith('correct_kyb_value', { p_id: ID, p_key: 'account_last4', p_value: '8901' });
+    const d = await correctKybValue(ID, 'account_last4', '8901', 'org/KB/rib-x.pdf');
+    expect(sb.rpc).toHaveBeenCalledWith('correct_kyb_value', { p_id: ID, p_key: 'account_last4', p_value: '8901', p_file_path: 'org/KB/rib-x.pdf' });
     expect(d.readValues.account_last4).toBe('8901');
   });
 
   it('explains a refused value in French', async () => {
     sb.rpc.mockResolvedValueOnce({ data: null, error: { message: 'kyb_invalid_value' } });
-    await expect(correctKybValue(ID, 'account_last4', '0123456789')).rejects.toThrow('Indiquez seulement les 4 derniers chiffres du compte.');
+    await expect(correctKybValue(ID, 'account_last4', '0123456789', 'p')).rejects.toThrow('Indiquez seulement les 4 derniers chiffres du compte.');
+    sb.rpc.mockResolvedValueOnce({ data: null, error: { message: 'kyb_invalid_value' } });
+    await expect(correctKybValue(ID, 'bank_name', 'Coris 0123 4567 8901', 'p')).rejects.toThrow('Indiquez seulement le nom de la banque, sans numéro de compte.');
     sb.rpc.mockResolvedValueOnce({ data: null, error: { message: 'kyb_not_allowed' } });
-    await expect(correctKybValue(ID, 'bank_name', 'X')).rejects.toThrow('Vous ne pouvez pas modifier ce document.');
+    await expect(correctKybValue(ID, 'bank_name', 'X', 'p')).rejects.toThrow('Vous ne pouvez pas modifier ce document.');
+    sb.rpc.mockResolvedValueOnce({ data: null, error: { message: 'kyb_file_changed' } });
+    await expect(correctKybValue(ID, 'bank_name', 'X', 'p')).rejects.toThrow(KYB_FILE_CHANGED_MESSAGE);
   });
 });

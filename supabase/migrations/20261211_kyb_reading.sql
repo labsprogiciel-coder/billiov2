@@ -72,7 +72,8 @@ grant execute on function public.kyb_field_keys(text) to authenticated;
 
 -- A value as stored (JSON null when empty); raises kyb_invalid_value (22023) when the value
 -- cannot be right: a date that is not YYYY-MM-DD, a capital that is not a whole number, an
--- account that is not exactly 4 digits.
+-- account that is not exactly 4 digits, a bank name with more than 4 digits (it may carry the
+-- account number; worker/kyb-rules.ts, normaliseBankName, applies the same rule).
 create or replace function public.kyb_clean_value(p_key text, p_value jsonb)
 returns jsonb
 language plpgsql immutable
@@ -112,6 +113,10 @@ begin
     return to_jsonb(v);
   elsif p_key = 'ifu_number' then
     return to_jsonb(upper(regexp_replace(v, '[^0-9A-Za-z]', '', 'g')));
+  elsif p_key = 'bank_name' then
+    if length(regexp_replace(v, '[^0-9]', '', 'g')) > 4 then
+      raise exception 'kyb_invalid_value' using errcode = '22023', detail = p_key;
+    end if;
   end if;
   return to_jsonb(left(v, 200));
 end;
@@ -231,7 +236,10 @@ create trigger client_document_stamps
 -- ── A user corrects (or confirms) one value ─────────────────────────────────
 -- As the caller (RLS applies: writers only). The trigger cleans the value and stamps it
 -- « source: user », even when it is the value read (the user confirms it).
-create or replace function public.correct_kyb_value(p_id uuid, p_key text, p_value jsonb)
+-- p_file_path: the file the user looked at; when the document's file has been replaced since,
+-- nothing is written (kyb_file_changed): the value belongs to the old file.
+drop function if exists public.correct_kyb_value(uuid, text, jsonb);
+create or replace function public.correct_kyb_value(p_id uuid, p_key text, p_value jsonb, p_file_path text)
 returns public.client_documents
 language plpgsql
 security invoker
@@ -244,24 +252,30 @@ begin
   if not found then
     raise exception 'kyb_not_found' using errcode = 'P0002';
   end if;
+  if d.file_path is distinct from p_file_path then
+    raise exception 'kyb_file_changed' using errcode = '55000';
+  end if;
   if not (p_key = any (public.kyb_field_keys(d.doc_type))) then
     raise exception 'kyb_invalid_key' using errcode = '22023', detail = coalesce(p_key, 'null');
   end if;
   perform set_config('billio.kyb_correct_key', p_key, true);
   update public.client_documents
      set read_values = read_values || jsonb_build_object(p_key, coalesce(p_value, 'null'::jsonb))
-   where id = p_id
+   where id = p_id and file_path = p_file_path
   returning * into d;
   if not found then
-    -- RLS: the caller reads the document but may not change it (an observer)
+    -- the file was replaced just now, or RLS: the caller reads the document but may not change it (an observer)
+    if exists (select 1 from public.client_documents where id = p_id and file_path is distinct from p_file_path) then
+      raise exception 'kyb_file_changed' using errcode = '55000';
+    end if;
     raise exception 'kyb_not_allowed' using errcode = '42501';
   end if;
   perform set_config('billio.kyb_correct_key', '', true);
   return d;
 end;
 $$;
-revoke all on function public.correct_kyb_value(uuid, text, jsonb) from public, anon;
-grant execute on function public.correct_kyb_value(uuid, text, jsonb) to authenticated;
+revoke all on function public.correct_kyb_value(uuid, text, jsonb, text) from public, anon;
+grant execute on function public.correct_kyb_value(uuid, text, jsonb, text) to authenticated;
 
 -- ── The automatic reading, written by the Worker (service role only) ────────
 -- p_values: the values read, by key; p_fields: {key: {confidence, p_null}}. Only the keys of
@@ -276,7 +290,8 @@ grant execute on function public.correct_kyb_value(uuid, text, jsonb) to authent
 -- are filled from the reading only when they are empty, only with a date read with
 -- confidence (0.8, CONFIDENCE_MIN) or confirmed by a user, and only when it is plausible
 -- (the same rules as kybCrossChecks: issued between 2000 and today, valid until no earlier
--- than 2000 nor later than 15 years from today, and not before the issue date).
+-- than 2000 nor later than 15 years from today, and not before the issue date, whether that
+-- date is the one read or the one the document already has).
 create or replace function public.apply_kyb_reading(
   p_id uuid, p_values jsonb, p_fields jsonb, p_status text, p_error text, p_file_path text default null)
 returns void
@@ -296,6 +311,8 @@ declare
   v_issued  date;
   v_expires date;
   v_until   date;
+  v_from    date;
+  v_to      date;
 begin
   if p_status is null or p_status not in ('reading', 'read', 'to_check', 'unreadable', 'failed') then
     raise exception 'invalid_read_status' using errcode = '22023', detail = coalesce(p_status, 'null');
@@ -366,6 +383,14 @@ begin
           v_expires := null;
         end if;
       end if;
+    end if;
+    -- the dates as they will be stored (those already there win): an expiry before the issue
+    -- date means one of them is wrong, so neither empty one is filled
+    v_from := coalesce(d.issued_on, v_issued);
+    v_to   := coalesce(d.expires_on, v_expires);
+    if v_from is not null and v_to is not null and v_to < v_from then
+      v_issued := null;
+      v_expires := null;
     end if;
   end if;
 

@@ -146,11 +146,11 @@ begin
   select * into r from client_documents where id = '00000000-0000-0000-0000-0000000000d1';
   if r.read_values is distinct from '{"denomination": "KOSSI BTP", "forme_juridique": "SARL", "rccm_number": "BF-OUA-2019-B-1234",
                                      "registered_on": "2019-03-12", "siege": "Ouaga 2000"}'::jsonb
-     or r.read_status <> 'to_check' or r.read_at is null then
+     or r.read_status is distinct from 'to_check' or r.read_at is null then
     failures := failures + 1; raise warning 'reading values: %', r;
   end if;
-  if r.read_fields -> 'denomination' ->> 'source' <> 'ocr' or (r.read_fields -> 'denomination' ->> 'confidence')::numeric <> 0.95
-     or r.read_fields -> 'registered_on' ->> 'source' <> 'ocr' or r.read_fields ? 'capital' then
+  if r.read_fields -> 'denomination' ->> 'source' is distinct from 'ocr' or (r.read_fields -> 'denomination' ->> 'confidence')::numeric is distinct from 0.95
+     or r.read_fields -> 'registered_on' ->> 'source' is distinct from 'ocr' or r.read_fields ? 'capital' then
     failures := failures + 1; raise warning 'reading fields: %', r.read_fields;
   end if;
   begin
@@ -190,9 +190,19 @@ begin
   perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
   perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
     '{"bank_name": "Coris Bank", "account_last4": "8901"}', '{"account_last4": {"confidence": 0.9}}', 'read', null);
-  if (select read_values ->> 'account_last4' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') <> '8901' then
+  if (select read_values ->> 'account_last4' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from '8901' then
     failures := failures + 1; raise warning 'last 4 digits not stored';
   end if;
+  -- nor an account number read in the bank's name (left empty)
+  perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
+    '{"bank_name": "Coris Bank 012345678901", "account_last4": "8901"}', '{"bank_name": {"confidence": 0.9}}', 'read', null);
+  if (select read_values -> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'null'::jsonb then
+    failures := failures + 1; raise warning 'account number stored in the bank name';
+  end if;
+  perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
+    '{"bank_name": "Coris Bank", "account_last4": "8901"}', '{"bank_name": {"confidence": 0.9}}', 'read', null);
 
   -- ASF: the document's dates are filled from a confident reading, only when empty
   perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d3',
@@ -214,8 +224,8 @@ begin
   perform pg_temp.reading('00000000-0000-0000-0000-0000000000d3');
   perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d3',
     '{"issued_on": "2026-02-30"}', '{"issued_on": {"confidence": 0.95}}', 'to_check', null);
-  if (select read_values -> 'issued_on' from client_documents where id = '00000000-0000-0000-0000-0000000000d3') <> 'null'::jsonb
-     or (select issued_on from client_documents where id = '00000000-0000-0000-0000-0000000000d3') <> '2026-11-02' then
+  if (select read_values -> 'issued_on' from client_documents where id = '00000000-0000-0000-0000-0000000000d3') is distinct from 'null'::jsonb
+     or (select issued_on from client_documents where id = '00000000-0000-0000-0000-0000000000d3') is distinct from '2026-11-02' then
     failures := failures + 1; raise warning 'impossible date';
   end if;
 
@@ -247,13 +257,33 @@ begin
   if (select expires_on from client_documents where id = '00000000-0000-0000-0000-0000000000d7') is not null then
     failures := failures + 1; raise warning 'cnib expiry decades away filled the document';
   end if;
+  -- The dates already on the document count: an expiry read before the issue date it has (or an
+  -- issue date read after the expiry it has) is not filled
+  insert into client_documents (id, org_id, client_code, doc_type, file_path, file_name, issued_on, expires_on) values
+    ('00000000-0000-0000-0000-0000000000d8', '00000000-0000-0000-0000-00000000000a', 'KE', 'asf', 'x/KE/asf.pdf', 'asf.pdf', '2026-11-20', null),
+    ('00000000-0000-0000-0000-0000000000d9', '00000000-0000-0000-0000-00000000000a', 'KF', 'asf', 'x/KF/asf.pdf', 'asf.pdf', null, '2026-11-15');
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d8', '{}', '{}', 'reading', null);
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d8',
+    '{"issued_on": "2026-11-02", "valid_until": "2026-11-15"}',
+    '{"issued_on": {"confidence": 0.95}, "valid_until": {"confidence": 0.95}}', 'read', null);
+  select * into r from client_documents where id = '00000000-0000-0000-0000-0000000000d8';
+  if (r.issued_on, r.expires_on) is distinct from ('2026-11-20'::date, null::date) then
+    failures := failures + 1; raise warning 'expiry before the stored issue date filled: % %', r.issued_on, r.expires_on;
+  end if;
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d9', '{}', '{}', 'reading', null);
+  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d9',
+    '{"issued_on": "2026-11-20"}', '{"issued_on": {"confidence": 0.95}}', 'read', null);
+  select * into r from client_documents where id = '00000000-0000-0000-0000-0000000000d9';
+  if (r.issued_on, r.expires_on) is distinct from (null::date, '2026-11-15'::date) then
+    failures := failures + 1; raise warning 'issue date after the stored expiry filled: % %', r.issued_on, r.expires_on;
+  end if;
   -- A late result (or a 'failed' after a result whose answer was lost) changes nothing
   begin
     perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d7', '{}', '{}', 'failed', 'unexpected error');
     failures := failures + 1; raise warning 'late failure overwrote a result';
   exception when object_not_in_prerequisite_state then null;
   end;
-  if (select read_status from client_documents where id = '00000000-0000-0000-0000-0000000000d7') <> 'to_check' then
+  if (select read_status from client_documents where id = '00000000-0000-0000-0000-0000000000d7') is distinct from 'to_check' then
     failures := failures + 1; raise warning 'late failure changed the status';
   end if;
   if failures > 0 then raise exception '% check(s) failed', failures; end if;
@@ -265,69 +295,89 @@ set role authenticated;
 do $$
 declare
   d1 constant uuid := '00000000-0000-0000-0000-0000000000d1';
+  p1 constant text := '00000000-0000-0000-0000-00000000000a/KB/rccm-1.pdf';
+  p2 constant text := '00000000-0000-0000-0000-00000000000a/KB/rib-1.pdf';
   failures int := 0;
   r record;
 begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
   -- Awa corrects the name (with spaces to clean) and confirms the RCCM number as read
-  perform public.correct_kyb_value(d1, 'denomination', '"  KOSSI   BTP SARL "');
-  perform public.correct_kyb_value(d1, 'rccm_number', '"BF-OUA-2019-B-1234"');
+  perform public.correct_kyb_value(d1, 'denomination', '"  KOSSI   BTP SARL "', p1);
+  perform public.correct_kyb_value(d1, 'rccm_number', '"BF-OUA-2019-B-1234"', p1);
   select * into r from client_documents where id = d1;
-  if r.read_values ->> 'denomination' <> 'KOSSI BTP SARL' or r.read_values ->> 'rccm_number' <> 'BF-OUA-2019-B-1234' then
+  if r.read_values ->> 'denomination' is distinct from 'KOSSI BTP SARL' or r.read_values ->> 'rccm_number' is distinct from 'BF-OUA-2019-B-1234' then
     failures := failures + 1; raise warning 'correction lost: %', r.read_values;
   end if;
   if (r.read_fields -> 'denomination' ->> 'source', r.read_fields -> 'denomination' ->> 'by_name', r.read_fields -> 'denomination' ->> 'by')
      is distinct from ('user'::text, 'Awa'::text, '00000000-0000-0000-0000-0000000000e1'::text)
-     or r.read_fields -> 'denomination' -> 'confidence' <> 'null'::jsonb
-     or r.read_fields -> 'rccm_number' ->> 'source' <> 'user' then
+     or r.read_fields -> 'denomination' -> 'confidence' is distinct from 'null'::jsonb
+     or r.read_fields -> 'rccm_number' ->> 'source' is distinct from 'user' then
     failures := failures + 1; raise warning 'correction stamp: %', r.read_fields;
   end if;
-  if r.read_fields -> 'siege' ->> 'source' <> 'ocr' or r.read_status <> 'to_check' then
+  if r.read_fields -> 'registered_on' ->> 'source' is distinct from 'ocr' or r.read_fields ? 'siege'
+     or r.read_status is distinct from 'to_check' then
     failures := failures + 1; raise warning 'other values changed: %', r;
   end if;
   -- An update of read_values is a correction too, cleaned and stamped; other keys are ignored
   update client_documents set read_values = read_values || '{"siege": "Ouaga 2000, secteur 15", "gerant": "X"}' where id = d1;
   select * into r from client_documents where id = d1;
-  if r.read_values ->> 'siege' <> 'Ouaga 2000, secteur 15' or r.read_fields -> 'siege' ->> 'source' <> 'user'
+  if r.read_values ->> 'siege' is distinct from 'Ouaga 2000, secteur 15' or r.read_fields -> 'siege' ->> 'source' is distinct from 'user'
      or r.read_values ? 'gerant' or r.read_fields ? 'gerant' then
     failures := failures + 1; raise warning 'direct correction: %', r;
   end if;
   -- Bad values and keys are refused
   begin
-    perform public.correct_kyb_value(d1, 'registered_on', '"12/03/2019"');
+    perform public.correct_kyb_value(d1, 'registered_on', '"12/03/2019"', p1);
     failures := failures + 1; raise warning 'bad date accepted';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.correct_kyb_value(d1, 'capital', '"1000000"');
+    perform public.correct_kyb_value(d1, 'capital', '"1000000"', p1);
     failures := failures + 1; raise warning 'key of another type accepted';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'account_last4', '"0123456789"');
+    perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'account_last4', '"0123456789"', p2);
     failures := failures + 1; raise warning 'full account number accepted from a user';
   exception when invalid_parameter_value then null;
   end;
-  perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'account_last4', '"4321"');
-  if (select read_values ->> 'account_last4' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') <> '4321' then
+  -- nor in the bank's name
+  begin
+    perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'bank_name', '"Coris Bank 0123 4567 8901"', p2);
+    failures := failures + 1; raise warning 'account number accepted in the bank name';
+  exception when invalid_parameter_value then null;
+  end;
+  perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'account_last4', '"4321"', p2);
+  if (select read_values ->> 'account_last4' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from '4321' then
     failures := failures + 1; raise warning 'last 4 digits not corrected';
   end if;
   -- « to_check » -> « read » is the one state change a user may make
   update client_documents set read_status = 'read' where id = d1;
-  if (select read_status from client_documents where id = d1) <> 'read' then failures := failures + 1; raise warning 'mark as read'; end if;
+  if (select read_status from client_documents where id = d1) is distinct from 'read' then failures := failures + 1; raise warning 'mark as read'; end if;
   update client_documents set read_status = 'to_check' where id = d1;
-  if (select read_status from client_documents where id = d1) <> 'read' then failures := failures + 1; raise warning 'read -> to_check by a user'; end if;
+  if (select read_status from client_documents where id = d1) is distinct from 'read' then failures := failures + 1; raise warning 'read -> to_check by a user'; end if;
+
+  -- A value seen on a file that has been replaced since is not written on the new file
+  begin
+    perform public.correct_kyb_value(d1, 'siege', '"Bobo"', '00000000-0000-0000-0000-00000000000a/KB/rccm-0.pdf');
+    failures := failures + 1; raise warning 'correction of a replaced file written';
+  exception when object_not_in_prerequisite_state then
+    if sqlerrm is distinct from 'kyb_file_changed' then failures := failures + 1; raise warning 'stale correction: %', sqlerrm; end if;
+  end;
+  if (select read_values ->> 'siege' from client_documents where id = d1) is distinct from 'Ouaga 2000, secteur 15' then
+    failures := failures + 1; raise warning 'stale correction changed the value';
+  end if;
 
   -- Observers and other organisations correct nothing
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
   begin
-    perform public.correct_kyb_value(d1, 'siege', '"Bobo"');
+    perform public.correct_kyb_value(d1, 'siege', '"Bobo"', p1);
     failures := failures + 1; raise warning 'observer corrected';
   exception when insufficient_privilege then null;
   end;
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b9');
   begin
-    perform public.correct_kyb_value(d1, 'siege', '"Bobo"');
+    perform public.correct_kyb_value(d1, 'siege', '"Bobo"', p1);
     failures := failures + 1; raise warning 'other organisation corrected';
   exception when no_data_found then null;
   end;
@@ -349,19 +399,26 @@ begin
                                    '{"denomination": {"confidence": 0.99}, "siege": {"confidence": 0.99}, "forme_juridique": {"confidence": 0.99}}',
                                    'read', null, '00000000-0000-0000-0000-00000000000a/KB/rccm-1.pdf');
   select * into r from client_documents where id = d1;
-  if r.read_values ->> 'denomination' <> 'KOSSI BTP SARL' or r.read_fields -> 'denomination' ->> 'by_name' <> 'Awa'
-     or r.read_values ->> 'siege' <> 'Ouaga 2000, secteur 15' then
+  if r.read_values ->> 'denomination' is distinct from 'KOSSI BTP SARL' or r.read_fields -> 'denomination' ->> 'by_name' is distinct from 'Awa'
+     or r.read_values ->> 'siege' is distinct from 'Ouaga 2000, secteur 15' then
     raise exception 'user correction overwritten: %', r.read_values;
   end if;
-  if r.read_values ->> 'forme_juridique' <> 'SA' then
+  if r.read_values ->> 'forme_juridique' is distinct from 'SA' then
     raise exception 'ocr value not updated: %', r.read_values;
   end if;
-  -- the Worker read the old file: nothing is written for the new one
+  -- the Worker read the old file while the new one is being read: nothing is written, the new reading goes on
+  perform pg_temp.reading(d1);
   begin
     perform public.apply_kyb_reading(d1, '{"forme_juridique": "SAS"}', '{}', 'read', null, '00000000-0000-0000-0000-00000000000a/KB/rccm-0.pdf');
     raise exception 'reading of a replaced file written';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state then
+    if sqlerrm is distinct from 'kyb_file_changed' then raise exception 'stale file refused for another reason: %', sqlerrm; end if;
   end;
+  select * into r from client_documents where id = d1;
+  if r.read_status is distinct from 'reading' or r.read_values ->> 'forme_juridique' is distinct from 'SA' then
+    raise exception 'reading of a replaced file changed the row: %', r;
+  end if;
+  update client_documents set read_status = 'read' where id = d1;
 end $$;
 reset role;
 
@@ -381,7 +438,7 @@ begin
   end if;
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
   update client_documents set status = 'rejected' where id = d1;
-  if (select status from client_documents where id = d1) <> 'verified' then
+  if (select status from client_documents where id = d1) is distinct from 'verified' then
     failures := failures + 1; raise warning 'member checked a document';
   end if;
   update client_documents set file_path = a || '/KB/rccm-2.pdf', file_name = 'rccm2.pdf' where id = d1;
@@ -422,10 +479,10 @@ do $$
 declare
   d7 constant uuid := '00000000-0000-0000-0000-0000000000d7';
 begin
-  if (select read_status from client_documents where id = d7) <> 'to_check' then
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
+  if (select read_status from client_documents where id = d7) is distinct from 'to_check' then
     raise exception 'reading of the new type not written';
   end if;
-  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000e1');
   update client_documents set client_code = 'KD' where id = d7;
   if (select (read_status, read_values) from client_documents where id = d7) is distinct from ('pending'::text, '{}'::jsonb) then
     raise exception 'client_code change kept the reading';
@@ -445,8 +502,8 @@ begin
      or not has_function_privilege('authenticated', 'public.can_request_kyb_reading(uuid)', 'execute') then
     raise exception 'can_request_kyb_reading grants';
   end if;
-  if has_function_privilege('anon', 'public.correct_kyb_value(uuid, text, jsonb)', 'execute')
-     or not has_function_privilege('authenticated', 'public.correct_kyb_value(uuid, text, jsonb)', 'execute') then
+  if has_function_privilege('anon', 'public.correct_kyb_value(uuid, text, jsonb, text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.correct_kyb_value(uuid, text, jsonb, text)', 'execute') then
     raise exception 'correct_kyb_value grants';
   end if;
 end $$;
