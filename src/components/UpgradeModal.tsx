@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import posthog from 'posthog-js';
 import Icon from '@/components/Icon';
 import { CERTIFIED_OFFER, PLANS, formatPrice, minPlanForFeature, planPrice, type BillingPeriod, type Feature, type PlanId } from '@/lib/plans';
 import BillingPeriodSwitch from '@/components/BillingPeriodSwitch';
 import { useApp } from '@/context/AppContext';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 // Re-export so consumers don't have to import plans separately
 export type { Feature };
@@ -20,17 +21,16 @@ export default function UpgradeModal({ feature, onClose }: Props) {
   const requiredPlan = minPlanForFeature(feature);
   const [period, setPeriod] = useState<BillingPeriod>('monthly');
 
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Starts on the billing period (the selected option of the switch)
+  useDialogFocus(dialogRef, { onClose, initial: '.upg-period [role="radio"][aria-checked="true"]' });
 
   return (
     <div className="inv-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="upg-modal" role="dialog" aria-modal="true" aria-label="Mettre à niveau">
+      <div ref={dialogRef} className="upg-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="inv-modal-head">
-          <div className="inv-modal-title">
+          <div className="inv-modal-title" id={titleId}>
             <Icon name="sparkles" size={17} />
             Passez à la vitesse supérieure
           </div>

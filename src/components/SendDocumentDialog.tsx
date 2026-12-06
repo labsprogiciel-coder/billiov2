@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import Icon from '@/components/Icon';
 import { mailtoUrl, whatsappUrl } from '@/lib/share-links';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 export type SendChannel = 'email' | 'whatsapp' | 'copy';
 
@@ -25,11 +26,11 @@ export default function SendDocumentDialog({
   const [text, setText]     = useState(message);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const titleId = useId();
+  const messageId = `${titleId}-message`;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Starts on the message, the one field of the dialog
+  useDialogFocus(dialogRef, { onClose, initial: 'textarea' });
 
   async function copy() {
     try {
@@ -43,9 +44,9 @@ export default function SendDocumentDialog({
 
   return (
     <div className="inv-overlay" onClick={onClose}>
-      <div className="inv-modal" role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} className="inv-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()}>
         <div className="inv-modal-head">
-          <div className="inv-modal-title">
+          <div className="inv-modal-title" id={titleId}>
             <Icon name="send" size={16} ariaHidden />
             {title}
           </div>
@@ -55,8 +56,8 @@ export default function SendDocumentDialog({
         </div>
         <div className="inv-modal-body">
           <div className="form-group">
-            <label className="form-label" htmlFor="send-doc-message">Message pour {recipientName}</label>
-            <textarea id="send-doc-message" className="form-input" rows={7} value={text} onChange={e => setText(e.target.value)} />
+            <label className="form-label" htmlFor={messageId}>Message pour {recipientName}</label>
+            <textarea id={messageId} className="form-input" rows={7} value={text} onChange={e => setText(e.target.value)} />
           </div>
           {onDownloadPdf && (
             <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', margin: 0 }}>

@@ -1,6 +1,7 @@
 import { BrandingCard } from '@/components/settings/BrandingCard';
 import { cadastralRequired, formatCadastralRef, parseCadastralRef } from '@/lib/cadastral';
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
+import { oneStopPerRadioGroup, useDialogFocus } from '@/lib/use-dialog-focus';
 import { Navigate, useBlocker, useSearchParams } from 'react-router-dom';
 import { SaveBarContext, useSaveBar, type SaveBarActions, type SaveBarApi, type SaveBarState } from '@/lib/use-save-bar';
 import { FIELD_IDS, cadastralProblem, checklistMissing, complianceChecklist, ifuProblem, type ChecklistFix, type ChecklistRow } from '@/lib/settings-checks';
@@ -827,18 +828,16 @@ function InviteModal({ orgId, userId, onClose, onDone }: InviteModalProps) {
     showToast('Invitation créée');
   }
 
-  // Close on Escape
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  // Focus stays inside (the email field has it first), Escape closes
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, { onClose });
 
   return (
     <div className="inv-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="inv-modal" role="dialog" aria-modal="true" aria-label="Inviter un membre">
+      <div ref={dialogRef} className="inv-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="inv-modal-head">
-          <div className="inv-modal-title">
+          <div className="inv-modal-title" id={titleId}>
             <Icon name="user-plus" size={17} />
             Inviter un membre
           </div>
@@ -956,30 +955,11 @@ function MemberDialog({ orgId, member, onClose, onUpdated, onRemoved }: {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const name = memberName(member);
 
+  const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Modal focus: start on the selected role, keep Tab inside, give focus back on close
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>('input:checked, button:not([disabled])')?.focus();
-    return () => opener?.focus();
-  }, []);
-
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) { onClose(); return; }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled])',
-      )).filter(el => !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked));
-      if (focusable.length === 0) return;
-      const first = focusable[0], last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose, busy]);
+  // Modal focus: start on the selected role, keep Tab inside (the roles are one stop), give focus back on close
+  useDialogFocus(dialogRef, { onClose, disabled: busy, initial: 'input:checked', order: oneStopPerRadioGroup });
 
   async function saveRole() {
     if (role === member.role) { onClose(); return; }
@@ -1010,9 +990,9 @@ function MemberDialog({ orgId, member, onClose, onUpdated, onRemoved }: {
 
   return (
     <div className="inv-overlay" onClick={() => { if (!busy) onClose(); }}>
-      <div ref={dialogRef} className="inv-modal" role="dialog" aria-modal="true" aria-label={`Gérer ${name}`} onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} className="inv-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()}>
         <div className="inv-modal-head">
-          <div className="inv-modal-title"><Icon name="user" size={16} ariaHidden /> {name}</div>
+          <div className="inv-modal-title" id={titleId}><Icon name="user" size={16} ariaHidden /> <span className="sr-only">Gérer </span>{name}</div>
           <button className="btn btn-icon" onClick={onClose} disabled={busy} aria-label="Fermer">
             <Icon name="x" size={16} ariaHidden />
           </button>

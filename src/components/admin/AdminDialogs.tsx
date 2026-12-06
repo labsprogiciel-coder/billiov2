@@ -1,7 +1,7 @@
 // The dialogs of an organisation's record on /admin (PRO-250): a payment received, the plan, a
 // trial, an extension, a suspension. Each saves through one database function and closes.
 
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Icon from '@/components/Icon';
 import {
   METHOD_LABEL, PAID_PLANS, addDays, adminErrorMessage, paymentPeriod, subscriptionEnd,
@@ -11,6 +11,7 @@ import { AdminError, adminExtend, adminGrantTrial, adminRecordPayment, adminSetP
 import { PLAN_LABELS, PLAN_ORDER, type PlanId } from '@/lib/plans';
 import { todayISO } from '@/lib/invoice-status';
 import { fmtDay } from '@/lib/admin-format';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 export type AdminDialog = 'payment' | 'plan' | 'trial' | 'extend' | 'suspend' | 'resume';
 
@@ -20,19 +21,18 @@ function Shell({ title, sub, submit, danger, busy, error, canSubmit = true, onCl
   title: string; sub: string; submit: string; danger?: boolean; busy: boolean; error: string | null; canSubmit?: boolean;
   onClose: () => void; onSubmit: () => void; children: ReactNode;
 }) {
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose, busy]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLFormElement>(null);
+  // A field with autoFocus keeps the focus (also across the StrictMode re-run); else the first control has it
+  useDialogFocus(dialogRef, { onClose, disabled: busy });
   const send = (e: FormEvent) => { e.preventDefault(); if (!busy && canSubmit) onSubmit(); };
 
   return (
     <div className="inv-overlay" onClick={() => { if (!busy) onClose(); }}>
-      <form className="inv-modal adm-modal" role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()} onSubmit={send}>
+      <form ref={dialogRef} className="inv-modal adm-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()} onSubmit={send}>
         <div className="inv-modal-head">
           <div>
-            <div className="inv-modal-title">{title}</div>
+            <div className="inv-modal-title" id={titleId}>{title}</div>
             <div className="adm-modal-sub">{sub}</div>
           </div>
           <button type="button" className="btn btn-icon" onClick={onClose} disabled={busy} aria-label="Fermer"><Icon name="x" size={16} ariaHidden /></button>

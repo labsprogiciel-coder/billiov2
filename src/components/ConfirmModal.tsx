@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useId, useRef } from 'react';
 import Icon from '@/components/Icon';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 
 interface Props {
   title: string;
@@ -10,23 +11,22 @@ interface Props {
 }
 
 export default function ConfirmModal({ title, body, confirmLabel = 'Supprimer', onConfirm, onClose }: Props) {
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, { onClose, initial: '[data-dialog-cancel]' });
 
   return (
     <div className="inv-overlay" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="inv-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
         onClick={e => e.stopPropagation()}
       >
         <div className="inv-modal-head">
-          <div className="inv-modal-title">
+          <div className="inv-modal-title" id={titleId}>
             <Icon name="alert-triangle" size={16} ariaHidden />
             {title}
           </div>
@@ -38,7 +38,7 @@ export default function ConfirmModal({ title, body, confirmLabel = 'Supprimer', 
           <p style={{ margin: 0, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>{body}</p>
         </div>
         <div className="inv-modal-foot">
-          <button className="btn" onClick={onClose}>Annuler</button>
+          <button type="button" className="btn" data-dialog-cancel onClick={onClose}>Annuler</button>
           <button
             className="btn btn-ghost btn-danger"
             onClick={() => { onConfirm(); onClose(); }}

@@ -15,6 +15,9 @@
   --brand: #185FA5;
   --brand-dark: #0C447C;
   --brand-tint: #E6F1FB;
+  /* A focused field: its edge and the soft ring around it */
+  --focus-border: #378ADD;
+  --focus-ring: rgba(24,95,165,0.13);
   --border-radius-md: 8px;
   --border-radius-lg: 13px;
   --shadow-sm: 0 1px 2px rgba(16,33,58,0.05);
@@ -117,7 +120,7 @@ i.ti svg { width: 1em; height: 1em; display: block; }
   transition: border-color .12s, box-shadow .12s;
 }
 .input::placeholder { color: var(--color-text-tertiary); }
-.input:focus { outline: none; border-color: #378ADD; box-shadow: 0 0 0 3px rgba(24,95,165,0.13); }
+.input:focus { outline: none; border-color: var(--focus-border); box-shadow: 0 0 0 3px var(--focus-ring); }
 .input.err { border-color: #D87171; box-shadow: 0 0 0 3px rgba(216,113,113,0.13); }
 
 select.input {
@@ -347,7 +350,7 @@ select.input {
   background: var(--color-background-primary); color: var(--color-text-primary);
   transition: border-color .12s, box-shadow .12s;
 }
-.form-input:focus { outline: none; border-color: #378ADD; box-shadow: 0 0 0 3px rgba(24,95,165,0.13); }
+.form-input:focus { outline: none; border-color: var(--focus-border); box-shadow: 0 0 0 3px var(--focus-ring); }
 select.form-input {
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235C687A' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
@@ -391,7 +394,7 @@ select.form-input {
 .product-picker-wrap { position: relative; }
 .product-picker-dropdown { position: absolute; top: calc(100% + 4px); left: 0; z-index: 200; background: var(--color-background-primary); border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); box-shadow: 0 8px 24px -4px rgba(16,33,58,0.14); min-width: 260px; max-height: 260px; overflow-y: auto; padding: 6px; }
 .product-picker-dropdown input { width: 100%; box-sizing: border-box; border: 0.5px solid var(--color-border-secondary); border-radius: 6px; padding: 7px 10px; font-size: 12.5px; font-family: inherit; background: var(--color-background-secondary); color: var(--color-text-primary); outline: none; margin-bottom: 5px; }
-.product-picker-dropdown input:focus { border-color: #378ADD; }
+.product-picker-dropdown input:focus { border-color: var(--focus-border); box-shadow: 0 0 0 2px var(--focus-ring); }
 .picker-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
 .picker-item:hover { background: var(--color-background-secondary); }
 .picker-item-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
@@ -581,7 +584,7 @@ select.form-input {
 
 /* Price input with unit suffix */
 .input-affix { display: flex; align-items: stretch; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); overflow: hidden; transition: border-color .12s, box-shadow .12s; }
-.input-affix:focus-within { border-color: #378ADD; box-shadow: 0 0 0 3px rgba(24,95,165,0.13); }
+.input-affix:focus-within { border-color: var(--focus-border); box-shadow: 0 0 0 3px var(--focus-ring); }
 .input-affix input { flex: 1; border: none; padding: 9px 12px; font-size: 13px; font-family: var(--font-sans); background: transparent; color: var(--color-text-primary); min-width: 0; }
 .input-affix input:focus { outline: none; }
 .input-affix .suffix { display: flex; align-items: center; padding: 0 11px; background: var(--color-background-secondary); color: var(--color-text-secondary); font-size: 12.5px; font-weight: 500; border-left: 0.5px solid var(--color-border-secondary); white-space: nowrap; }
@@ -961,7 +964,7 @@ select.form-input {
 .tp-toggle.on::after { transform: translateX(16px); }
 
 .ed-textarea { width: 100%; padding: 9px 11px; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); font-size: 12.5px; font-family: var(--font-sans); background: #fff; color: var(--color-text-primary); resize: none; line-height: 1.5; transition: border-color .12s, box-shadow .12s; }
-.ed-textarea:focus { outline: none; border-color: #378ADD; box-shadow: 0 0 0 3px rgba(24,95,165,0.13); }
+.ed-textarea:focus { outline: none; border-color: var(--focus-border); box-shadow: 0 0 0 3px var(--focus-ring); }
 
 /* preview canvas */
 
@@ -1319,7 +1322,7 @@ select.form-input {
 
 .acc-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
 .acc-search { display: flex; align-items: center; gap: 8px; background: var(--color-background-primary); border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 8px 12px; min-width: 240px; box-shadow: var(--shadow-sm); }
-.acc-search:focus-within { border-color: color-mix(in srgb, var(--brand) 70%, white); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent); }
+.acc-search:focus-within { border-color: var(--focus-border); box-shadow: 0 0 0 3px var(--focus-ring); }
 .acc-search input { border: none; outline: none; font-family: var(--font-sans); font-size: 13px; background: transparent; color: var(--color-text-primary); width: 100%; }
 
 .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
@@ -1646,18 +1649,26 @@ select.form-input {
 
 .fg-overlay-lock {
   position: absolute; inset: 0;
+  width: 100%; height: 100%;
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   gap: 10px;
+  margin: 0; padding: 0;
+  border: 0; border-radius: 0;
+  font: inherit; color: inherit; text-align: center;
   background: rgba(255,255,255,0.6);
   cursor: pointer;
   backdrop-filter: blur(1px);
 }
+/* The wrapper clips its overflow: the focus outline goes inside */
+.fg-overlay-lock:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
 
 .fg-lock-label {
+  display: block;
   font-size: 13px; font-weight: 700; color: var(--color-text-primary);
 }
 
+/* Looks like a button, inside the one button */
 .fg-lock-btn { pointer-events: none; }
 
 /* ── Plan status badge ────────────────────────────────────────── */
@@ -1916,7 +1927,7 @@ html[data-ui="v2"] .page-section { display: none; }
 .dt-chip-ct { font-size: 11px; opacity: 0.85; font-variant-numeric: tabular-nums; }
 .dt-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--color-border-input); border-radius: var(--border-radius-md); padding: 0 9px; color: var(--color-text-tertiary); background: var(--color-background-primary); }
 .dt-search input { border: 0; outline: none; background: none; font: inherit; font-size: 13px; padding: 6px 0; min-width: 200px; color: var(--color-text-primary); }
-.dt-search:focus-within { outline: 2px solid var(--brand); outline-offset: -1px; }
+.dt-search:focus-within { border-color: var(--focus-border); box-shadow: 0 0 0 3px var(--focus-ring); }
 .dt-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: var(--brand-tint); color: var(--brand); border-bottom: 1px solid color-mix(in srgb, var(--brand) 25%, transparent); }
 .dt-link { border: 0; background: none; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; margin-left: auto; text-decoration: underline; }
 .dt-scroll { overflow-x: auto; }
@@ -1986,6 +1997,8 @@ html[data-ui="v2"] .page-section { display: none; }
 .cmd-scrim { position: fixed; inset: 0; z-index: 200; background: rgba(16,33,58,0.35); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
 .cmd-panel { width: min(640px, 100%); max-height: min(560px, 76vh); display: flex; flex-direction: column; background: var(--color-background-primary); border: 1px solid var(--color-border-secondary); border-radius: var(--border-radius-md); box-shadow: 0 24px 60px -20px rgba(16,33,58,0.45); overflow: hidden; }
 .cmd-input { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--color-border-tertiary); color: var(--color-text-tertiary); }
+/* The palette's search row: only a bottom edge, always focused while open, so no ring */
+.cmd-input:focus-within { border-bottom-color: var(--focus-border); }
 .cmd-input input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 15px; padding: 14px 0; color: var(--color-text-primary); }
 .cmd-panel kbd { font: inherit; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--color-border-secondary); background: var(--color-background-secondary); color: var(--color-text-secondary); white-space: nowrap; }
 .cmd-list { overflow-y: auto; padding: 4px 6px 8px; }
@@ -2212,7 +2225,7 @@ html[data-ui="v2"] .page-section { display: none; }
 .ie-watermark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; overflow: hidden; font-size: 120px; font-weight: 800; letter-spacing: .08em; color: rgba(16, 33, 58, 0.045); transform: rotate(-30deg); }
 .ie-field { font: inherit; color: var(--color-text-primary); background: transparent; border: 0; border-bottom: 1px dashed #9FB4D3; border-radius: 0; padding: 1px 3px; min-width: 0; }
 .ie-field:hover:not(:disabled) { background: #F5F8FD; }
-.ie-field:focus { outline: none; border-bottom: 1px solid var(--brand); background: #F2F6FC; }
+.ie-field:focus { outline: none; border-bottom: 1px solid var(--brand); box-shadow: 0 1px 0 0 var(--brand); background: #F2F6FC; }
 .ie-field.bad, .ie-sheet tr.has-err .ie-field[aria-invalid] { border-bottom-color: var(--status-late, #B42318); }
 .ie-field.num { text-align: right; }
 .ie-grow { flex: 1; width: 100%; }
@@ -2771,6 +2784,18 @@ button.vault-field:focus-visible { outline: 2px solid var(--brand); outline-offs
 @media (max-width: 640px) {
   .vault-drop { flex-wrap: wrap; }
   .vault-read-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Keyboard focus ───────────────────────────────────────────── */
+/* A visible ring on whatever the keyboard reaches, unless a rule above draws its own
+   (zero specificity). Elements focused only by script (tabindex -1) are left out. */
+:where(button, a, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Forced colors (Windows high contrast) drop box-shadow: the focus rings of the
+   search wrappers and borderless fields need a real outline there */
+@media (forced-colors: active) {
+  .dt-search:focus-within, .acc-search:focus-within, .cmd-input:focus-within,
+  .product-picker-dropdown input:focus, .ie-field:focus { outline: 2px solid Highlight; outline-offset: 1px; }
 }
 
 /* ─── Reduced motion ─────────────────────────────────────────────
