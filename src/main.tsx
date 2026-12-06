@@ -3,8 +3,16 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import * as Sentry from '@sentry/react'
 import posthog from 'posthog-js'
-// The UI font, self-hosted (no render-blocking third-party CSS). 800 and the
+// Fonts are self-hosted (no render-blocking third-party CSS). 800 and the
 // 400 italic are in use (headings, .pp-words, .ie-later, <em> in rich text).
+// Source Sans 3 is the UI font of the v2 look (html[data-ui="v2"] --font-sans).
+import '@fontsource/source-sans-3/400.css'
+import '@fontsource/source-sans-3/500.css'
+import '@fontsource/source-sans-3/600.css'
+import '@fontsource/source-sans-3/700.css'
+import '@fontsource/source-sans-3/800.css'
+import '@fontsource/source-sans-3/400-italic.css'
+// Plus Jakarta Sans stays for the invoice previews (.tp-paper) and the base look.
 import '@fontsource/plus-jakarta-sans/400.css'
 import '@fontsource/plus-jakarta-sans/500.css'
 import '@fontsource/plus-jakarta-sans/600.css'

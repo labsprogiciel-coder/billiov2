@@ -316,3 +316,23 @@ describe('status colour tokens', () => {
     expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+// The v2 look named "Source Sans 3" for months without loading it, so every
+// screen fell back to Segoe UI / Helvetica. Each family that --font-sans names
+// first must be imported from @fontsource in main.tsx, in every weight in use.
+describe('UI fonts are loaded', () => {
+  const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../../main.tsx', import.meta.url), 'utf8');
+  const families = [...new Set([...css.matchAll(/--font-sans:\s*"([^"]+)"/g)].map(m => m[1]))];
+
+  it('finds the --font-sans families', () => {
+    expect(families).toEqual(expect.arrayContaining(['Plus Jakarta Sans', 'Source Sans 3']));
+  });
+
+  it.each(families)('%s is imported in 400–800 and 400 italic', family => {
+    const slug = family.toLowerCase().replace(/\s+/g, '-');
+    for (const file of ['400', '500', '600', '700', '800', '400-italic']) {
+      expect(main).toContain(`import '@fontsource/${slug}/${file}.css'`);
+    }
+  });
+});
