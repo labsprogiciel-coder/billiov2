@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { adoptOpeningBalances, balanceOpeningBalances, fetchOpeningBalanceAdopted, fetchOpeningBalances, openingPiece } from '@/lib/api/accounting';
 import { usePermissions } from '@/lib/use-permissions';
 import { exerciseYear } from '@/lib/period';
+import { prefersReducedMotion } from '@/lib/motion';
 import Page from '@/components/Page';
 import {
   ACCOUNTS, CLASSES, clsOf, acctOf, fmt,
@@ -247,7 +248,7 @@ function SuccessView({
           background: 'linear-gradient(155deg, #4FAE58, #276C2B)',
           color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
           fontSize: 34, boxShadow: '0 12px 28px -10px rgba(46,125,50,0.55)',
-          animation: 'ob-pop .5s cubic-bezier(.18,.89,.32,1.28)',
+          animation: 'ob-pop .5s cubic-bezier(.25,1,.5,1)',
         }}>
           <Icon name="circle-check-filled" size={34} />
         </div>
@@ -308,7 +309,7 @@ function SuccessView({
               transition: 'border-color .14s, box-shadow .14s, transform .14s',
               cursor: 'pointer',
             }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-2px)'; (e.currentTarget as HTMLElement).style.boxShadow = 'var(--shadow-md)'; }}
+            onMouseEnter={e => { if (!prefersReducedMotion()) (e.currentTarget as HTMLElement).style.transform = 'translateY(-2px)'; (e.currentTarget as HTMLElement).style.boxShadow = 'var(--shadow-md)'; }}
             onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = ''; (e.currentTarget as HTMLElement).style.boxShadow = 'var(--shadow-sm)'; }}
           >
             <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--brand-tint)', color: 'var(--brand)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -347,9 +348,12 @@ function SuccessView({
 
       <style>{`
         @keyframes ob-pop {
-          0%   { transform: scale(.4); opacity: 0; }
-          60%  { transform: scale(1.08); }
-          100% { transform: scale(1); opacity: 1; }
+          from { transform: scale(.4); opacity: 0; }
+          to   { transform: scale(1); opacity: 1; }
+        }
+        /* The animation is set inline, so reduced motion redefines the keyframes: fade only. */
+        @media (prefers-reduced-motion: reduce) {
+          @keyframes ob-pop { from { opacity: 0; } to { opacity: 1; } }
         }
       `}</style>
     </div>

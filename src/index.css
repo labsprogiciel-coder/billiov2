@@ -2774,3 +2774,32 @@ button.vault-field:focus-visible { outline: 2px solid var(--brand); outline-offs
   .vault-drop { flex-wrap: wrap; }
   .vault-read-grid { grid-template-columns: 1fr; }
 }
+
+/* ─── Reduced motion ─────────────────────────────────────────────
+   Users who ask the OS for less motion get the same state changes,
+   minus the movement: entrances become a short fade, decorative loops
+   stop, press/hover nudges stay put. Placed last so each rule wins
+   over the original at equal (or higher) specificity. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  /* Modals: slide-up entrance -> fade */
+  .inv-modal, .upg-modal { animation: inv-fade-in .15s ease; }
+
+  /* Drawers: slide-in -> fade (position jumps, opacity fades) */
+  .new-inv-panel, .acc-drawer { transition: opacity .15s ease; opacity: 0; }
+  .new-inv-panel.open, .acc-drawer.open { opacity: 1; }
+
+  /* Toast: rise -> fade */
+  .toast, .toast.show { transform: translateX(-50%); transition: opacity .15s ease; }
+
+  /* Skeleton shimmer loop -> static placeholder */
+  .skel { animation: none; background: var(--color-background-tertiary); }
+
+  /* Press / hover nudges */
+  .btn:active:not(:disabled),
+  .submit-btn:active:not(:disabled),
+  .mp-opt:active,
+  .tpl-card:hover,
+  .swatch:hover { transform: none; }
+}
