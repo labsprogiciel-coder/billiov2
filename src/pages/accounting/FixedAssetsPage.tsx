@@ -100,7 +100,7 @@ function DepreciationProgress({ pct }: { pct: number }) {
       <div style={{ flex: 1, height: 6, background: 'var(--color-background-tertiary)', borderRadius: 3, overflow: 'hidden' }}>
         <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg,#7C3AED,var(--c2))', borderRadius: 3, transition: 'width .4s ease' }} />
       </div>
-      <span className="mono" style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--color-text-secondary)', flexShrink: 0 }}>{pct.toFixed(0)}%</span>
+      <span className="mono" style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--color-text-secondary)', flexShrink: 0 }}>{pct.toFixed(0)}%</span>
     </div>
   );
 }
@@ -148,11 +148,11 @@ function AssetDrawer({ asset, onClose }: { asset: FixedAsset; onClose: () => voi
 
       <div className="dsec-label"><Icon name="calendar" size={13} />Plan d'amortissement</div>
       <div style={{ border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-md)', overflow: 'hidden' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '60px 1fr 1fr 1fr', gap: 8, padding: '8px 14px', background: 'var(--color-background-secondary)', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--color-text-secondary)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '60px 1fr 1fr 1fr', gap: 8, padding: '8px 14px', background: 'var(--color-background-secondary)', fontSize: 'var(--fs-2xs)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--color-text-secondary)' }}>
           <span>Année</span><span style={{ textAlign: 'right' }}>Dotation</span><span style={{ textAlign: 'right' }}>Cumulé</span><span style={{ textAlign: 'right' }}>VNC</span>
         </div>
         {schedule.map((row, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '60px 1fr 1fr 1fr', gap: 8, padding: '10px 14px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 12.5, background: row.year === currentYear ? 'var(--brand-tint)' : 'transparent', fontWeight: row.year === currentYear ? 600 : 400 }}>
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: '60px 1fr 1fr 1fr', gap: 8, padding: '10px 14px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-sm)', background: row.year === currentYear ? 'var(--brand-tint)' : 'transparent', fontWeight: row.year === currentYear ? 600 : 400 }}>
             <span style={{ color: row.year === currentYear ? 'var(--brand)' : 'var(--color-text-secondary)', fontWeight: 700 }}>{row.year}</span>
             <span className="mono" style={{ textAlign: 'right' }}>{fmt(row.annualDepreciation)}</span>
             <span className="mono" style={{ textAlign: 'right', color: 'var(--neg)' }}>{fmt(row.cumulative)}</span>
@@ -217,7 +217,7 @@ export default function FixedAssetsPage() {
         <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 120px 120px 180px 36px', gap: 14, padding: '10px 18px', background: 'var(--color-background-secondary)', borderBottom: '0.5px solid var(--color-border-tertiary)' }}>
             {['Immobilisation', 'Compte', 'Valeur brute', 'VNC', 'Amortissement', ''].map((h, i) => (
-              <div key={i} style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: 0.6, textAlign: i >= 2 && i <= 4 ? 'right' : 'left' }}>{h}</div>
+              <div key={i} style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: 0.6, textAlign: i >= 2 && i <= 4 ? 'right' : 'left' }}>{h}</div>
             ))}
           </div>
 
@@ -243,13 +243,13 @@ export default function FixedAssetsPage() {
                     <Icon name={asset.icon} size={17} />
                   </div>
                   <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{asset.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 1 }}>{asset.id}</div>
+                    <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{asset.name}</div>
+                    <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--color-text-secondary)', marginTop: 1 }}>{asset.id}</div>
                   </div>
                 </div>
-                <div className="mono" style={{ fontSize: 12.5, color: 'var(--brand)', fontWeight: 700 }}>{asset.acct}</div>
-                <div className="mono" style={{ textAlign: 'right', fontSize: 13, fontWeight: 600 }}>{fmt(asset.grossValue)}</div>
-                <div className="mono" style={{ textAlign: 'right', fontSize: 13, fontWeight: 700 }}>{fmt(net)}</div>
+                <div className="mono" style={{ fontSize: 'var(--fs-sm)', color: 'var(--brand)', fontWeight: 700 }}>{asset.acct}</div>
+                <div className="mono" style={{ textAlign: 'right', fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{fmt(asset.grossValue)}</div>
+                <div className="mono" style={{ textAlign: 'right', fontSize: 'var(--fs-sm)', fontWeight: 700 }}>{fmt(net)}</div>
                 <div><DepreciationProgress pct={pct} /></div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', color: 'var(--color-text-tertiary)' }}><Icon name="chevron-right" size={16} /></div>
               </div>

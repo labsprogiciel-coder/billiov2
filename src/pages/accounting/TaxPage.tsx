@@ -300,11 +300,11 @@ export default function TaxPage() {
       section={{ icon: 'percentage', label: 'Comptabilité' }}
       title={<>
         Fiscalité
-        <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: meta.isBg, color: meta.isColor, letterSpacing: 0.3 }}>
+        <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: meta.isBg, color: meta.isColor, letterSpacing: 0.3 }}>
           {meta.label}
         </span>
         {caduciteAlert && (
-          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: 'var(--status-late-tint)', color: 'var(--status-late)' }}>
+          <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: 'var(--status-late-tint)', color: 'var(--status-late)' }}>
             ⚠ Seuil dépassé — notifier la DGI sous 30 j
           </span>
         )}
@@ -344,11 +344,11 @@ export default function TaxPage() {
           }).filter((m, i) => m.c || m.d || i < new Date().getMonth() + 1 || EXERCISE_YEAR < new Date().getFullYear());
           return (
             <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden', marginBottom: 20 }}>
-              <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Icon name="calendar" size={15} />TVA par mois · Exercice {EXERCISE_YEAR}
               </div>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-                <thead><tr style={{ background: 'var(--color-background-secondary)', color: 'var(--color-text-secondary)', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-sm)' }}>
+                <thead><tr style={{ background: 'var(--color-background-secondary)', color: 'var(--color-text-secondary)', fontSize: 'var(--fs-2xs)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   <th style={{ textAlign: 'left', padding: '8px 18px' }}>Mois</th><th style={{ textAlign: 'right', padding: '8px 12px' }}>Collectée (443)</th><th style={{ textAlign: 'right', padding: '8px 12px' }}>Déductible (445)</th><th style={{ textAlign: 'right', padding: '8px 18px' }} title="Collectée − déductible − TVA retenue par les clients (4449)">Nette</th>
                 </tr></thead>
                 <tbody>
@@ -369,14 +369,14 @@ export default function TaxPage() {
         {/* TVA section — only for RNI */}
         {canInvoiceTVA ? (
           <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden', marginBottom: 20 }}>
-            <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Icon name="receipt" size={15} />Détail TVA · Exercice {EXERCISE_YEAR}
               <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: 'var(--brand-tint)', color: 'var(--brand)' }}>
+                <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: 'var(--brand-tint)', color: 'var(--brand)' }}>
                   Formulaire CA3 · eSINTAX
                 </span>
                 {!tvaCheck && (
-                  <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: 'var(--status-partial-tint)', color: 'var(--status-partial)' }}>
+                  <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: 'var(--status-partial-tint)', color: 'var(--status-partial)' }}>
                     Incohérence taux détectée
                   </span>
                 )}
@@ -384,7 +384,7 @@ export default function TaxPage() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '9px 18px', background: 'var(--color-background-secondary)', borderBottom: '0.5px solid var(--color-border-tertiary)' }}>
               {['Date', 'Journal', 'Libellé', 'Taux', 'Base HT', 'TVA', 'Type'].map((h, i) => (
-                <div key={i} style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: 0.6, textAlign: i >= 3 ? 'right' : 'left' }}>{h}</div>
+                <div key={i} style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: 0.6, textAlign: i >= 3 ? 'right' : 'left' }}>{h}</div>
               ))}
             </div>
 
@@ -392,18 +392,18 @@ export default function TaxPage() {
               const j = journals[l.journal];
               const isCollected = l.type === 'collected';
               return (
-                <div key={i} style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', alignItems: 'center', fontSize: 12.5 }}>
+                <div key={i} style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', alignItems: 'center', fontSize: 'var(--fs-sm)' }}>
                   <span style={{ color: 'var(--color-text-secondary)' }}>{l.date.slice(5)}</span>
                   {j ? <JournalBadge journal={j} /> : <span>{l.journal}</span>}
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.label}</span>
-                  <span className="mono" style={{ textAlign: 'right', color: 'var(--color-text-secondary)', fontSize: 11.5 }}>{(l.tvaRate * 100).toFixed(0)}%</span>
+                  <span className="mono" style={{ textAlign: 'right', color: 'var(--color-text-secondary)', fontSize: 'var(--fs-xs)' }}>{(l.tvaRate * 100).toFixed(0)}%</span>
                   <span className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>{fmt(l.htBase)}</span>
                   <span className="mono" style={{ textAlign: 'right', fontWeight: 700, color: isCollected ? 'var(--pos)' : 'var(--status-partial)' }}>
                     {/* Net effect on the VAT due: a sale adds, a credit note or a purchase takes off */}
                     {(isCollected ? l.tvaAmount : -l.tvaAmount) < 0 ? '−' : '+'}{fmt(Math.abs(l.tvaAmount))}
                   </span>
                   <div style={{ textAlign: 'right' }}>
-                    <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: isCollected ? 'var(--status-paid-tint)' : 'var(--status-partial-tint)', color: isCollected ? 'var(--status-paid)' : 'var(--status-partial)' }}>
+                    <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: isCollected ? 'var(--status-paid-tint)' : 'var(--status-partial-tint)', color: isCollected ? 'var(--status-paid)' : 'var(--status-partial)' }}>
                       {isCollected ? 'Collectée' : 'Déductible'}
                     </span>
                   </div>
@@ -412,24 +412,24 @@ export default function TaxPage() {
             })}
 
             {alreadyWithheld > 0 && (
-              <div style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', background: 'var(--color-background-secondary)', alignItems: 'center', fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', background: 'var(--color-background-secondary)', alignItems: 'center', fontSize: 'var(--fs-sm)', color: 'var(--color-text-secondary)' }}>
                 <span /><span />
                 <span>4449 — Ret. TVA versée par clients</span>
                 <span /><span />
                 <span className="mono" style={{ textAlign: 'right', color: 'var(--pos)' }}>−{fmt(alreadyWithheld)}</span>
-                <span style={{ textAlign: 'right' }}><span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'var(--status-paid-tint)', color: 'var(--status-paid)' }}>Déjà versé</span></span>
+                <span style={{ textAlign: 'right' }}><span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'var(--status-paid-tint)', color: 'var(--status-paid)' }}>Déjà versé</span></span>
               </div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '11px 18px', borderTop: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', fontWeight: 700, alignItems: 'center', fontSize: 12.5 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '80px 70px 1fr 100px 110px 60px 110px', gap: 12, padding: '11px 18px', borderTop: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', fontWeight: 700, alignItems: 'center', fontSize: 'var(--fs-sm)' }}>
               <span /><span />
               <span>TVA nette à verser (CA3)</span>
               <span /><span />
-              <span className="mono" style={{ textAlign: 'right', fontSize: 13, color: netDue >= 0 ? 'var(--pos)' : 'var(--neg)' }}>{netDue >= 0 ? '+' : ''}{fmt(netDue)}</span>
+              <span className="mono" style={{ textAlign: 'right', fontSize: 'var(--fs-sm)', color: netDue >= 0 ? 'var(--pos)' : 'var(--neg)' }}>{netDue >= 0 ? '+' : ''}{fmt(netDue)}</span>
               <span />
             </div>
           </div>
         ) : (
-          <div style={{ background: 'var(--status-partial-tint)', border: '0.5px solid #F0C070', borderRadius: 'var(--border-radius-lg)', padding: '14px 18px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12, fontSize: 13 }}>
+          <div style={{ background: 'var(--status-partial-tint)', border: '0.5px solid #F0C070', borderRadius: 'var(--border-radius-lg)', padding: '14px 18px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12, fontSize: 'var(--fs-sm)' }}>
             <Icon name="info-circle" size={18} />
             <div>
               <span style={{ fontWeight: 700, color: 'var(--status-partial)' }}>Régime {meta.label} — TVA non applicable.</span>
@@ -440,7 +440,7 @@ export default function TaxPage() {
 
         {/* IS estimate */}
         <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden', marginBottom: 20 }}>
-          <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 8 }}>
             <Icon name="building-bank" size={15} />IS / IBICA — Estimation période (27,5%)
           </div>
           {[
@@ -448,25 +448,25 @@ export default function TaxPage() {
             { label: 'Charges (comptes 6xx)',  value: periodExpenses, sign: '−', color: 'var(--neg)' },
             { label: 'Résultat fiscal estimé', value: taxableProfit,  sign: taxableProfit >= 0 ? '+' : '−', color: taxableProfit >= 0 ? 'var(--pos)' : 'var(--neg)', bold: true },
           ].map((row, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 12.5, fontWeight: row.bold ? 700 : 400 }}>
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-sm)', fontWeight: row.bold ? 700 : 400 }}>
               <span style={{ flex: 1 }}>{row.label}</span>
               <span className="mono" style={{ color: row.color, fontWeight: row.bold ? 700 : 600 }}>
                 {row.sign}{fmt(Math.abs(row.value))} F
               </span>
             </div>
           ))}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 18px', borderTop: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', fontSize: 12.5, fontWeight: 700 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 18px', borderTop: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', fontSize: 'var(--fs-sm)', fontWeight: 700 }}>
             <span style={{ flex: 1 }}>IS dû (taux 27,5% · minimum forfaitaire {regime === 'RNI' ? '1 000 000' : '300 000'} F)</span>
-            <span className="mono" style={{ color: 'var(--brand)', fontSize: 13 }}>{fmt(isEstimate)} F</span>
+            <span className="mono" style={{ color: 'var(--brand)', fontSize: 'var(--fs-sm)' }}>{fmt(isEstimate)} F</span>
           </div>
           {retServices > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 12.5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 18px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-sm)' }}>
               <span style={{ flex: 1 }}>4091 — Retenues services subies (20–25%)</span>
               <span className="mono" style={{ color: 'var(--status-partial)', fontWeight: 700 }}>−{fmt(retServices)} F</span>
-              <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: 'var(--status-partial-tint)', color: 'var(--status-partial)' }}>Imputable IS</span>
+              <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: 'var(--status-partial-tint)', color: 'var(--status-partial)' }}>Imputable IS</span>
             </div>
           )}
-          <div style={{ padding: '9px 18px', background: firstYear ? 'var(--status-paid-tint)' : 'var(--color-background-secondary)', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 11, color: firstYear ? 'var(--status-paid)' : 'var(--color-text-tertiary)', fontWeight: firstYear ? 600 : 400 }}>
+          <div style={{ padding: '9px 18px', background: firstYear ? 'var(--status-paid-tint)' : 'var(--color-background-secondary)', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-2xs)', color: firstYear ? 'var(--status-paid)' : 'var(--color-text-tertiary)', fontWeight: firstYear ? 600 : 400 }}>
             {firstYear
               ? '1ère année d\'exploitation — exonération du minimum forfaitaire IS applicable (Art.88-90 CGI).'
               : 'Estimation sur la base des écritures comptabilisées. Le résultat fiscal définitif inclut les réintégrations et déductions extra-comptables.'}
@@ -475,7 +475,7 @@ export default function TaxPage() {
 
         {/* Tax calendar */}
         <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
-          <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 8 }}>
             <Icon name="calendar" size={15} />Calendrier fiscal · {meta.label}
           </div>
           {deadlines.map((d, i) => {
@@ -490,16 +490,16 @@ export default function TaxPage() {
                   <Icon name="calendar" size={16} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 7, rowGap: 3 }}>
                     {d.label}
-                    <span style={{ fontSize: 9.5, fontWeight: 600, padding: '1px 6px', borderRadius: 12, background: 'var(--color-background-secondary)', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', letterSpacing: 0.4, flexShrink: 0 }}>{d.category}</span>
+                    <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, padding: '1px 6px', borderRadius: 12, background: 'var(--color-background-secondary)', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', letterSpacing: 0.4, flexShrink: 0 }}>{d.category}</span>
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginTop: 2 }}>Échéance : {d.date}</div>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--color-text-secondary)', marginTop: 2 }}>Échéance : <span style={{ whiteSpace: 'nowrap' }}>{d.date}</span></div>
                 </div>
-                <div className="mono" style={{ fontWeight: 700, fontSize: 13.5, textAlign: 'right', flexShrink: 0 }}>
-                  {fmt(d.amount)} <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--color-text-tertiary)' }}>F CFA</span>
+                <div className="mono" style={{ fontWeight: 700, fontSize: 'var(--fs-sm)', textAlign: 'right', flexShrink: 0 }}>
+                  {fmt(d.amount)} <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 500, color: 'var(--color-text-tertiary)' }}>F CFA</span>
                 </div>
-                <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: badgeBg, color: badgeColor, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: badgeBg, color: badgeColor, whiteSpace: 'nowrap', flexShrink: 0 }}>
                   {badgeLabel}
                 </span>
               </div>

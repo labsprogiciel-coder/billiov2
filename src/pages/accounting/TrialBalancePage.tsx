@@ -39,8 +39,8 @@ function LedgerDrawer({
     >
       {opening !== 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '0.5px solid var(--color-border-tertiary)', marginBottom: 4 }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--color-text-secondary)' }}>À-nouveau (01/01/{year})</div>
-          <div className="mono" style={{ fontSize: 12.5, fontWeight: 700 }}>{fmt(opening)}</div>
+          <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--color-text-secondary)' }}>À-nouveau (01/01/{year})</div>
+          <div className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>{fmt(opening)}</div>
         </div>
       )}
 
@@ -58,8 +58,8 @@ function LedgerDrawer({
             return (
               <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, padding: '11px 0', borderBottom: i < ledger.length - 1 ? '0.5px solid var(--color-border-tertiary)' : 'none' }}>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.entry.label}</div>
-                  <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.entry.label}</div>
+                  <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--color-text-secondary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
                     {j && <JournalBadge journal={j} />}
                     <span>{row.entry.piece}</span>
                     <span style={{ color: 'var(--color-text-tertiary)' }}>·</span>
@@ -67,10 +67,10 @@ function LedgerDrawer({
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: amt >= 0 ? 'var(--color-text-primary)' : 'var(--neg)' }}>
+                  <div className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: amt >= 0 ? 'var(--color-text-primary)' : 'var(--neg)' }}>
                     {amt >= 0 ? '+' : ''}{fmt(amt)}
                   </div>
-                  <div className="mono" style={{ fontSize: 10.5, color: 'var(--color-text-tertiary)', marginTop: 2 }}>Solde {fmt(row.running)}</div>
+                  <div className="mono" style={{ fontSize: 'var(--fs-2xs)', color: 'var(--color-text-tertiary)', marginTop: 2 }}>Solde {fmt(row.running)}</div>
                 </div>
               </div>
             );
@@ -172,7 +172,7 @@ export default function TrialBalancePage() {
         <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
           {/* Sticky header */}
           <div style={{ position: 'sticky', top: 0, zIndex: 2 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 200px 200px 36px', gap: 10, padding: '10px 18px', background: 'var(--color-background-secondary)', borderBottom: '0.5px solid var(--color-border-tertiary)', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--color-text-secondary)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 200px 200px 36px', gap: 10, padding: '10px 18px', background: 'var(--color-background-secondary)', borderBottom: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-2xs)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--color-text-secondary)' }}>
               <span>Compte</span>
               <span>Libellé</span>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, textAlign: 'center' }}>
@@ -198,14 +198,14 @@ export default function TrialBalancePage() {
                 {/* Class subtotal row */}
                 <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 200px 200px 36px', gap: 10, padding: '10px 18px', background: 'var(--color-background-tertiary)', borderTop: '0.5px solid var(--color-border-tertiary)', alignItems: 'center' }}>
                   <span className="cls-tag" style={{ background: cls?.color }}>{k}</span>
-                  <span style={{ fontSize: 12, fontWeight: 700 }}>{cls?.name}</span>
+                  <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700 }}>{cls?.name}</span>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 600, textAlign: 'right' }}>{fmt(clsDMvt)}</span>
-                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 600, textAlign: 'right' }}>{fmt(clsCMvt)}</span>
+                    <span className="mono" style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, textAlign: 'right' }}>{fmt(clsDMvt)}</span>
+                    <span className="mono" style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, textAlign: 'right' }}>{fmt(clsCMvt)}</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 700, textAlign: 'right' }}>{clsDClose > 0 ? fmt(clsDClose) : '—'}</span>
-                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 700, textAlign: 'right' }}>{clsCClose > 0 ? fmt(clsCClose) : '—'}</span>
+                    <span className="mono" style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, textAlign: 'right' }}>{clsDClose > 0 ? fmt(clsDClose) : '—'}</span>
+                    <span className="mono" style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, textAlign: 'right' }}>{clsCClose > 0 ? fmt(clsCClose) : '—'}</span>
                   </div>
                   <span />
                 </div>
@@ -221,15 +221,15 @@ export default function TrialBalancePage() {
                       onMouseEnter={e => (e.currentTarget.style.background = 'var(--color-background-secondary)')}
                       onMouseLeave={e => (e.currentTarget.style.background = '')}
                     >
-                      <span className="mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--color-text-secondary)' }}>{a.num}</span>
-                      <span style={{ fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.label}</span>
+                      <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--color-text-secondary)' }}>{a.num}</span>
+                      <span style={{ fontSize: 'var(--fs-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.label}</span>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                        <span className="mono" style={{ fontSize: 12, textAlign: 'right', color: m.debit > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{m.debit > 0 ? fmt(m.debit) : '—'}</span>
-                        <span className="mono" style={{ fontSize: 12, textAlign: 'right', color: m.credit > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{m.credit > 0 ? fmt(m.credit) : '—'}</span>
+                        <span className="mono" style={{ fontSize: 'var(--fs-xs)', textAlign: 'right', color: m.debit > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{m.debit > 0 ? fmt(m.debit) : '—'}</span>
+                        <span className="mono" style={{ fontSize: 'var(--fs-xs)', textAlign: 'right', color: m.credit > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{m.credit > 0 ? fmt(m.credit) : '—'}</span>
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                        <span className="mono" style={{ fontSize: 12.5, fontWeight: 700, textAlign: 'right', color: signed > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{signed > 0 ? fmt(signed) : '—'}</span>
-                        <span className="mono" style={{ fontSize: 12.5, fontWeight: 700, textAlign: 'right', color: signed < 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{signed < 0 ? fmt(-signed) : '—'}</span>
+                        <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, textAlign: 'right', color: signed > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{signed > 0 ? fmt(signed) : '—'}</span>
+                        <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, textAlign: 'right', color: signed < 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{signed < 0 ? fmt(-signed) : '—'}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', color: 'var(--color-text-tertiary)' }}><Icon name="chevron-right" size={16} /></div>
                     </div>
@@ -242,14 +242,14 @@ export default function TrialBalancePage() {
           {/* Grand total */}
           <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 200px 200px 36px', gap: 10, padding: '12px 18px', background: 'var(--color-background-secondary)', borderTop: '1px solid var(--color-border-secondary)', alignItems: 'center' }}>
             <span />
-            <span style={{ fontSize: 12.5, fontWeight: 700 }}>Total général</span>
+            <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>Total général</span>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-              <span className="mono" style={{ fontSize: 13, fontWeight: 800, textAlign: 'right' }}>{fmt(totalDebitMvt)}</span>
-              <span className="mono" style={{ fontSize: 13, fontWeight: 800, textAlign: 'right' }}>{fmt(totalCreditMvt)}</span>
+              <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, textAlign: 'right' }}>{fmt(totalDebitMvt)}</span>
+              <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, textAlign: 'right' }}>{fmt(totalCreditMvt)}</span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-              <span className="mono" style={{ fontSize: 13, fontWeight: 800, textAlign: 'right' }}>{fmt(totalDebitClose)}</span>
-              <span className="mono" style={{ fontSize: 13, fontWeight: 800, textAlign: 'right' }}>{fmt(totalCreditClose)}</span>
+              <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, textAlign: 'right' }}>{fmt(totalDebitClose)}</span>
+              <span className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, textAlign: 'right' }}>{fmt(totalCreditClose)}</span>
             </div>
             <span />
           </div>
