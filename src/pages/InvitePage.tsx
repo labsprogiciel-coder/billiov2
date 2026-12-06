@@ -108,7 +108,7 @@ export default function InvitePage() {
 
   if (loading) return (
     <div className="auth-root">
-      <div style={{ color: 'var(--color-text-tertiary)', fontSize: 14 }}>Chargement…</div>
+      <div style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--fs-md)' }}>Chargement…</div>
     </div>
   );
 
