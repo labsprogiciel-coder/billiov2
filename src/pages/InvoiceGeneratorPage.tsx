@@ -8,6 +8,15 @@ import './InvoiceGeneratorPage.css';
 /* ── Types ───────────────────────────────────────────────── */
 type Currency = 'XOF' | 'XAF' | 'GNF' | 'CDF' | 'EUR' | 'USD';
 type Template = 'classique' | 'bandeau' | 'epure' | 'moderne' | 'encadre';
+// Display names of the modèles (a naive "first e → é" used to print
+// "Classiqué", "Bandéau" and "Modérne").
+const TEMPLATE_LABELS: Record<Template, string> = {
+  classique: 'Classique',
+  bandeau: 'Bandeau',
+  epure: 'Épuré',
+  moderne: 'Moderne',
+  encadre: 'Encadré',
+};
 
 interface LineItem {
   id: number;
@@ -159,7 +168,7 @@ export default function InvoiceGeneratorPage() {
   const state = { bizName, bizTagline, bizAddr, bizCountry, bizIfu, bizRccm, bizPhone, bizEmail, bizDivision, bizRegime, cliName, cliAddr, cliCountry, cliIfu, cliRccm, cliPhone, cliEmail, cliDivision, cliRegime, invNum, invNumLocked, invDate, invDue, invTerms, invNotes, invTermsCond, currency, tvaOn, tvaRate, template, items, logoData };
 
   useEffect(() => {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch {}
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch { /* storage full or blocked: the draft just isn't saved */ }
   });
 
   useEffect(() => {
@@ -204,12 +213,11 @@ export default function InvoiceGeneratorPage() {
           hasLockedNum = true;
         }
       }
-    } catch {}
+    } catch { /* unreadable storage: fall back to the next local number */ }
     if (!hasLockedNum) {
       setInvNum(nextLocalInvNum());
       setInvNumLocked(true);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /* ── Calculations ───────────────────────────── */
@@ -587,7 +595,7 @@ export default function InvoiceGeneratorPage() {
                         <span className="th-head"><span className="th-logo" /><span className="th-title" /></span>
                         <span className="th-rows"><i /><i /><i /></span>
                       </span>
-                      {tpl.charAt(0).toUpperCase() + tpl.slice(1).replace('e', 'é')}
+                      {TEMPLATE_LABELS[tpl]}
                     </button>
                   ))}
                 </div>
