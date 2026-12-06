@@ -13,7 +13,7 @@ vi.mock('@/lib/api/worker-auth', () => ({ authHeaders: async () => ({}) }));
 import ClientIdentity, { PERSON_FOLD_STORAGE_KEY } from '@/components/contacts/ClientIdentity';
 import KybPieces, { type KybPermissions } from '@/components/contacts/KybPieces';
 import ClientVaultSection from '@/components/contacts/ClientVaultSection';
-import { clientFacts, type ClientFactsRecord } from '@/lib/client-facts';
+import { clientFacts, kybListedIds, type ClientFactsRecord } from '@/lib/client-facts';
 import { kybToVault, type VaultDocument } from '@/lib/vault';
 import type { ClientDocument, KybFieldMetas, KybValues } from '@/lib/kyb';
 import type { ClientDocumentsApi } from '@/lib/use-client-documents';
@@ -186,6 +186,52 @@ describe('ClientIdentity', () => {
     expect(buttons(pop)).toEqual(['Voir la pièce', 'Confirmer', 'Corriger']);
     click(button('Confirmer', pop)!);
     expect(api.correct).toHaveBeenCalledWith(doubt, 'ifu_number', '00012345B');
+  });
+
+  it('gives each doubt of a line its own editor: a draft never moves to the other value', () => {
+    const asf = kybDoc('asf', { issued_on: '2026-10-01', valid_until: '2027-01-31' }, { status: 'pending', readStatus: 'to_check' });
+    asf.readFields.issued_on = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    asf.readFields.valid_until = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    identity([asf]);
+    const [issued, until] = Array.from(line('Situation fiscale')!.querySelectorAll<HTMLButtonElement>('button.cf-chip.doubt'));
+    click(issued!);
+    click(button('Corriger', host.querySelector('.kyb-pop')!)!);
+    const input = host.querySelector<HTMLInputElement>('.kyb-pop input')!;
+    expect(input.value).toBe('2026-10-01');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2026-10-02');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // The other date of the line: its editor starts afresh, on its own value
+    click(until!);
+    const pop = host.querySelector<HTMLElement>('.kyb-pop')!;
+    expect(pop.querySelector('input')).toBeNull();
+    expect(buttons(pop)).toEqual(['Voir la pièce', 'Confirmer', 'Corriger']);
+    click(button('Corriger', pop)!);
+    expect(host.querySelector<HTMLInputElement>('.kyb-pop input')!.value).toBe('2027-01-31');
+    act(() => { host.querySelector<HTMLFormElement>('.kyb-pop form')!.requestSubmit(); });
+    expect(api.correct).toHaveBeenCalledTimes(1);
+    expect(api.correct).toHaveBeenCalledWith(asf, 'valid_until', '2027-01-31');
+  });
+
+  it('keeps the other doubt open when a save of the first one ends after it was opened', async () => {
+    const asf = kybDoc('asf', { issued_on: '2026-10-01', valid_until: '2027-01-31' }, { status: 'pending', readStatus: 'to_check' });
+    asf.readFields.issued_on = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    asf.readFields.valid_until = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
+    let finish!: (ok: boolean) => void;
+    api.correct = vi.fn(() => new Promise<boolean>(r => { finish = r; }));
+    identity([asf]);
+    const [issued, until] = Array.from(line('Situation fiscale')!.querySelectorAll<HTMLButtonElement>('button.cf-chip.doubt'));
+    click(issued!);
+    click(button('Confirmer', host.querySelector('.kyb-pop')!)!);
+    expect(api.correct).toHaveBeenCalledWith(asf, 'issued_on', '2026-10-01');
+    // While the save is in flight, the user opens the line's other date
+    click(until!);
+    expect(until!.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => { finish(true); });
+    expect(until!.getAttribute('aria-expanded')).toBe('true');
+    expect(host.querySelector('.kyb-pop')).not.toBeNull();
+    expect(buttons(host.querySelector('.kyb-pop')!)).toEqual(['Voir la pièce', 'Confirmer', 'Corriger']);
   });
 
   it('shows the value read with its chip when the record is empty', () => {
@@ -373,21 +419,44 @@ describe('KybPieces', () => {
   });
 });
 
+function vaultSection(docs: VaultDocument[], kybListed?: ReadonlySet<string>) {
+  act(() => {
+    root.render(h(MemoryRouter, null, h(ClientVaultSection, {
+      client: { code: 'KB', name: 'Kossi BTP' }, docs, kybListed,
+      api: { open: vi.fn(async () => {}), uploadMany: vi.fn(async () => {}), queued: 0 } as never,
+      invoiceRef: (id: string) => id, writable: false,
+    })));
+  });
+}
+const vaultTitles = () => Array.from(host.querySelectorAll('.cr-vault-title')).map(b => b.textContent);
+
 describe('ClientVaultSection', () => {
-  it('lists the Coffre’s documents without the KYB pieces', () => {
-    const own: VaultDocument = {
-      ...kybToVault(RCCM, 'Extrait RCCM'), id: 'v1', source: 'vault', kind: 'recu', title: 'Reçu FAC-2026-0004',
-      links: { clientCode: 'KB' }, uploadedAt: '2026-12-01T10:00:00Z',
-    };
-    act(() => {
-      root.render(h(MemoryRouter, null, h(ClientVaultSection, {
-        client: { code: 'KB', name: 'Kossi BTP' }, docs: [kybToVault(RCCM, 'Extrait RCCM'), own],
-        api: { open: vi.fn(async () => {}), uploadMany: vi.fn(async () => {}), queued: 0 } as never,
-        invoiceRef: (id: string) => id, writable: false,
-      })));
-    });
-    expect(Array.from(host.querySelectorAll('.cr-vault-title')).map(b => b.textContent)).toEqual(['Reçu FAC-2026-0004']);
+  const own: VaultDocument = {
+    ...kybToVault(RCCM, 'Extrait RCCM'), id: 'v1', source: 'vault', kind: 'recu', title: 'Reçu FAC-2026-0004',
+    links: { clientCode: 'KB' }, uploadedAt: '2026-12-01T10:00:00Z',
+  };
+
+  it('lists the Coffre’s documents without the KYB pieces « Pièces KYB » lists', () => {
+    vaultSection([kybToVault(RCCM, 'Extrait RCCM'), own], new Set([RCCM.id]));
+    expect(vaultTitles()).toEqual(['Reçu FAC-2026-0004']);
     expect(host.querySelector('.cr-count')!.textContent).toBe('1');
     expect(host.textContent).not.toContain('via Dossier KYB');
+  });
+
+  it('hides every KYB file while the KYB list is loading, so none flashes here', () => {
+    expect(kybListedIds(clientFacts(RECORD, 'PM', [], todayISO()), true)).toBeUndefined();
+    vaultSection([kybToVault(RCCM, 'Extrait RCCM'), own], undefined);
+    expect(vaultTitles()).toEqual(['Reçu FAC-2026-0004']);
+    // Loaded: the ids « Pièces KYB » lists
+    expect(kybListedIds(clientFacts(RECORD, 'PM', [RCCM], todayISO()), false)).toEqual(new Set([RCCM.id]));
+  });
+
+  it('keeps a KYB file the client’s type no longer asks for (« Pièces KYB » does not list it)', () => {
+    // A PM become CC: « Pièces KYB » asks for nothing, its RCCM must stay reachable
+    pieces([RCCM], ALL, 'CC');
+    expect(host.textContent).toContain('Aucun document demandé');
+    const listed = new Set(clientFacts(RECORD, 'CC', [RCCM], todayISO()).items.flatMap(i => (i.stored ? [i.stored.id] : [])));
+    vaultSection([kybToVault(RCCM, 'Extrait RCCM'), own], listed);
+    expect(vaultTitles()).toEqual(['Extrait RCCM', 'Reçu FAC-2026-0004']);
   });
 });

@@ -16,7 +16,7 @@ import { OwnerLine } from '@/components/owner/OwnerControls';
 import { usePermissions } from '@/lib/use-permissions';
 import { canEditClient } from '@/lib/permissions';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
-import { clientFacts } from '@/lib/client-facts';
+import { clientFacts, kybListedIds } from '@/lib/client-facts';
 import { todayISO } from '@/lib/invoice-status';
 import { invoiceRef } from '@/lib/invoice-number';
 import { withIntent } from '@/lib/command-intent';
@@ -58,6 +58,8 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
   const type = clientTypeDef(clientTypeOf(client));
   const kybDocs = kyb ? kyb.docs.filter(d => d.clientCode === client.code) : [];
   const facts = clientFacts(client, type.code, kybDocs, todayISO(), kyb?.readingLive);
+  // The KYB files « Pièces KYB » lists (those the client's type asks for): the others stay under « Documents »
+  const kybListed = kyb ? kybListedIds(facts, kyb.loading) : undefined;
   // « Modifier », « Reprendre » and « Garder la fiche »: only who may edit this client (a member, their own clients)
   const editable = canEditClient(userRole, userId, client.ownerId);
   const take: TakeFromPiece | undefined = onTake && (patch => onTake(client.code, patch));
@@ -113,7 +115,7 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
         />
       )}
 
-      {vault && <ClientVaultSection client={client} writable={writable} {...vault} />}
+      {vault && <ClientVaultSection client={client} writable={writable} kybListed={kybListed} {...vault} />}
 
       <section className="cr-section">
         <h3>Factures <span className="cr-count">{docs.invoiceCount}</span></h3>

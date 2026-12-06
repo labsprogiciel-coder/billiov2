@@ -5,7 +5,7 @@
 // that opens the small editor of the KYB pieces.
 // « Reprendre » and « Garder » are for those who may edit a client.
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '@/components/Icon';
 import { ValueEditor } from '@/components/contacts/KybPieces';
 import { kybValueLabel } from '@/lib/kyb';
@@ -124,6 +124,9 @@ function FactLine({ row, ctx }: { row: FactRow; ctx: Ctx }) {
   // The doubt whose editor is open (one at a time), and the chips that open them, to give the focus back on Escape
   const [openDoubt, setOpenDoubt] = useState<string | null>(null);
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
+  // The open doubt as of the last render, for an editor's close that arrives late (its save still in flight)
+  const openRef = useRef<string | null>(openDoubt);
+  useEffect(() => { openRef.current = openDoubt; }, [openDoubt]);
   const popId = useId();
   const take = async (t: FactTake) => {
     if (!onTake || busy) return;
@@ -204,10 +207,16 @@ function FactLine({ row, ctx }: { row: FactRow; ctx: Ctx }) {
       {opened && api && (
         <dd className="cf-wide">
           <ValueEditor
+            // one editor per value: its draft never carries over to the other doubt of the line
+            key={doubtKey(opened)}
             id={popId} field={{ doc: opened.doc, key: opened.key, label: opened.label }} api={api} writable={writable}
             outsideRef={rowRef}
             onClose={how => {
-              const chip = chipRefs.current.get(doubtKey(opened));
+              // A save that ends after the user opened the line's other doubt closes nothing: that editor stays open
+              const k = doubtKey(opened);
+              if (openRef.current !== k) return;
+              const chip = chipRefs.current.get(k);
+              openRef.current = null;
               setOpenDoubt(null);
               if (how === 'escape') chip?.focus(); else if (how === 'done') focusLine();
             }}

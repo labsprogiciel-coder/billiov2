@@ -120,6 +120,26 @@ describe('a difference with the piece', () => {
     expect(changed.mismatch).toBeDefined();
   });
 
+  it('is hidden too when the record kept is a tax office or a regime the comparison cannot map', () => {
+    const ifu = kybDoc('ifu', { regime: 'RSI', division_fiscale: 'DCI Ouaga 3' });
+    ifu.readFields.regime = { ...ifu.readFields.regime!, kept: { value: 'Forfait', by_name: 'Awa' } };
+    ifu.readFields.division_fiscale = { ...ifu.readFields.division_fiscale!, kept: { value: 'DME Ouaga I', by_name: 'Awa' } };
+    const record = { taxRegime: 'Forfait', fiscalDivision: 'DME  Ouaga I' };
+    // a difference before the keep (the value read maps, the record's does not)
+    const before = kybDoc('ifu', { regime: 'RSI', division_fiscale: 'DCI Ouaga 3' });
+    expect(row(facts([before], record).fiscal, 'regime')!.mismatch).toBeDefined();
+    expect(row(facts([before], record).fiscal, 'division')!.mismatch).toBeDefined();
+    const f = facts([ifu], record);
+    for (const id of ['regime', 'division']) {
+      expect(row(f.fiscal, id)!.mismatch).toBeUndefined();
+      expect(row(f.fiscal, id)!.kept).toMatchObject({ byName: 'Awa' });
+    }
+    // The record changed since: the difference shows again
+    const changed = facts([ifu], { taxRegime: 'Autre', fiscalDivision: 'DME Ouaga II' });
+    expect(row(changed.fiscal, 'regime')!.mismatch).toBeDefined();
+    expect(row(changed.fiscal, 'division')!.mismatch).toBeDefined();
+  });
+
   it('never compares a tax office or a regime that fits none of the record’s choices: information only', () => {
     const ifu = kybDoc('ifu', { regime: 'Forfait', division_fiscale: 'DME Ouaga I' });
     const f = facts([ifu], { taxRegime: 'RNI', fiscalDivision: 'DME du Centre 1' });

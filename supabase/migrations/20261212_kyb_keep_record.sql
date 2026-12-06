@@ -2,7 +2,8 @@
 -- client's record (IFU, RCCM, name, regime, tax office), a writer may decide the record is right.
 -- The decision is shared by the team: it is stamped on the piece, in read_fields[key].kept =
 --   {"value": the record's value kept, "by", "by_name", "at"}
--- and the app hides the difference while the record still holds that value. A new file clears
+-- on the value read the writer looked at (a value corrected meanwhile in another tab is refused:
+-- kyb_value_changed), and the app hides the difference while the record still holds that value. A new file clears
 -- read_fields (20261211), so the decision never outlives the file it was taken on; a user
 -- correction of the value read (correct_kyb_value) or a new reading of it replaces the value's
 -- metadata, kept included: the decision was about the value read before.
@@ -44,6 +45,7 @@ declare
   v_confirm text := nullif(current_setting('billio.kyb_correct_key', true), '');
   v_keep    text := nullif(current_setting('billio.kyb_keep_key', true), '');
   v_kept    text := nullif(btrim(regexp_replace(coalesce(current_setting('billio.kyb_keep_value', true), ''), '\s+', ' ', 'g')), '');
+  v_kept_on text := nullif(current_setting('billio.kyb_keep_read', true), '');
   v_ended   boolean := false;
   k text;
 begin
@@ -141,11 +143,17 @@ begin
          or coalesce(jsonb_typeof(v_values -> v_keep), 'null') = 'null' then
         raise exception 'kyb_invalid_key' using errcode = '22023', detail = v_keep;
       end if;
-      if v_kept is null then
+      -- The value read the writer looked at, checked on the locked row: a value corrected since
+      -- (another tab) was never reviewed against the record
+      if (v_values ->> v_keep) is distinct from v_kept_on then
+        raise exception 'kyb_value_changed' using errcode = '55000', detail = v_keep;
+      end if;
+      -- Kept whole (the app compares it with the whole record value); a bound, never a cut
+      if v_kept is null or char_length(v_kept) > 1000 then
         raise exception 'kyb_invalid_value' using errcode = '22023', detail = v_keep;
       end if;
       v_fields := jsonb_set(v_fields, array[v_keep, 'kept'], jsonb_build_object(
-        'value', left(v_kept, 200), 'by', v_uid,
+        'value', v_kept, 'by', v_uid,
         'by_name', case when v_uid is null then null else public.member_display_name(v_uid) end,
         'at', now()));
     end if;
@@ -174,9 +182,12 @@ create trigger client_document_stamps
 -- ── A writer keeps the record's value against the piece's ───────────────────
 -- As the caller (RLS applies: writers only; an observer gets kyb_not_allowed). p_key: the value
 -- read (kyb_field_keys of the piece, e.g. 'rccm_number'); p_record_value: the record's value
--- kept; p_file_path: the file the user looked at (kyb_file_changed when it has been replaced
--- since). Nothing is written while the piece is being read (kyb_reading_in_progress).
-create or replace function public.kyb_keep_record(p_id uuid, p_key text, p_record_value text, p_file_path text)
+-- kept; p_read_value: the value read the user looked at (kyb_value_changed when it has been
+-- corrected since); p_file_path: the file the user looked at (kyb_file_changed when it has been
+-- replaced since). Nothing is written while the piece is being read (kyb_reading_in_progress).
+-- (An earlier draft of this function had no p_read_value.)
+drop function if exists public.kyb_keep_record(uuid, text, text, text);
+create or replace function public.kyb_keep_record(p_id uuid, p_key text, p_record_value text, p_read_value text, p_file_path text)
 returns public.client_documents
 language plpgsql
 security invoker
@@ -195,10 +206,10 @@ begin
   if d.file_path is distinct from p_file_path then
     raise exception 'kyb_file_changed' using errcode = '55000';
   end if;
-  if not (p_key = any (public.kyb_field_keys(d.doc_type))) or not (p_key = any (public.kyb_keepable_keys())) then
+  if p_key is null or not (p_key = any (public.kyb_field_keys(d.doc_type))) or not (p_key = any (public.kyb_keepable_keys())) then
     raise exception 'kyb_invalid_key' using errcode = '22023', detail = coalesce(p_key, 'null');
   end if;
-  if nullif(btrim(coalesce(p_record_value, '')), '') is null then
+  if nullif(btrim(coalesce(p_record_value, '')), '') is null or p_read_value is null then
     raise exception 'kyb_invalid_value' using errcode = '22023', detail = p_key;
   end if;
   -- Only who may edit the client's record (the rule of « clients: writers update », 20261120): a member keeps
@@ -215,6 +226,7 @@ begin
   end if;
   perform set_config('billio.kyb_keep_key', p_key, true);
   perform set_config('billio.kyb_keep_value', p_record_value, true);
+  perform set_config('billio.kyb_keep_read', p_read_value, true);
   update public.client_documents
      set read_fields = read_fields
    where id = p_id and file_path = p_file_path
@@ -222,6 +234,7 @@ begin
   -- (PERFORM sets FOUND: an update that matched no row left d all null)
   perform set_config('billio.kyb_keep_key', '', true);
   perform set_config('billio.kyb_keep_value', '', true);
+  perform set_config('billio.kyb_keep_read', '', true);
   if d.id is null then
     -- the file was replaced just now, or RLS: the caller reads the document but may not change it (an observer)
     if exists (select 1 from public.client_documents where id = p_id and file_path is distinct from p_file_path) then
@@ -232,5 +245,5 @@ begin
   return d;
 end;
 $$;
-revoke all on function public.kyb_keep_record(uuid, text, text, text) from public, anon;
-grant execute on function public.kyb_keep_record(uuid, text, text, text) to authenticated;
+revoke all on function public.kyb_keep_record(uuid, text, text, text, text) from public, anon;
+grant execute on function public.kyb_keep_record(uuid, text, text, text, text) to authenticated;

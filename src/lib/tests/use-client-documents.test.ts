@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   fetchClientDocuments: vi.fn(),
   requestKybReading: vi.fn(),
   correctKybValue: vi.fn(),
+  keepKybRecord: vi.fn(),
   uploadClientDocument: vi.fn(),
   showToast: vi.fn(),
 }));
@@ -17,7 +18,9 @@ vi.mock('@/context/AppContext', () => ({ useApp: () => ({ orgId: 'org', showToas
 vi.mock('@/lib/api/client-documents', () => ({
   KYB_FILE_CHANGED_MESSAGE: 'file changed',
   KYB_READING_IN_PROGRESS_MESSAGE: 'reading in progress',
+  KYB_VALUE_CHANGED_MESSAGE: 'value changed',
   fetchClientDocuments: m.fetchClientDocuments,
+  keepKybRecord: m.keepKybRecord,
   requestKybReading: m.requestKybReading,
   correctKybValue: m.correctKybValue,
   clientDocumentUrl: vi.fn(), removeClientDocument: vi.fn(), setClientDocumentDates: vi.fn(),
@@ -44,7 +47,7 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  for (const f of [m.fetchClientDocuments, m.requestKybReading, m.correctKybValue, m.uploadClientDocument, m.showToast]) f.mockReset();
+  for (const f of [m.fetchClientDocuments, m.requestKybReading, m.correctKybValue, m.keepKybRecord, m.uploadClientDocument, m.showToast]) f.mockReset();
   host = document.createElement('div');
   root = createRoot(host);
 });
@@ -136,5 +139,40 @@ describe('useClientDocuments', () => {
     expect(ok).toBe(false);
     expect(m.fetchClientDocuments).toHaveBeenCalledTimes(2);
     expect(api.docs[0]!.readStatus).toBe('reading');
+  });
+
+  it('never lets the answer of « Garder la fiche » bring back a file replaced meanwhile', async () => {
+    const a = doc({ readStatus: 'read', readValues: { rccm_number: 'BF-OUA-2019-B-1234' } });
+    await mount([a]);
+    let settle!: (v: unknown) => void;
+    m.keepKybRecord.mockReturnValueOnce(new Promise(ok => { settle = ok; }));
+    let done!: Promise<boolean>;
+    act(() => { done = api.keep(a, 'rccm_number', 'BF-OUA-2015-B-1201'); });
+    expect(m.keepKybRecord).toHaveBeenCalledWith('d1', 'rccm_number', 'BF-OUA-2015-B-1201', 'BF-OUA-2019-B-1234', 'org/KB/rccm-a.pdf');
+    // the same row gets a new file before the answer comes back
+    const b = doc({ filePath: 'org/KB/rccm-b.pdf', readStatus: 'pending' });
+    m.uploadClientDocument.mockResolvedValueOnce(b);
+    m.fetchClientDocuments.mockReturnValue(new Promise(() => {}));
+    await act(async () => { await api.upload({ clientCode: 'KB', docType: 'rccm', file: new File(['x'], 'b.pdf') }); });
+    await act(async () => {
+      settle({ ...a, readFields: { rccm_number: { source: 'ocr', confidence: 0.95, kept: { value: 'BF-OUA-2015-B-1201' } } } });
+      await done;
+    });
+    expect(api.docs).toHaveLength(1);
+    expect(api.docs[0]).toMatchObject({ filePath: 'org/KB/rccm-b.pdf', readStatus: 'pending', readFields: {} });
+  });
+
+  it('fetches the list again when « Garder la fiche » finds the value read corrected', async () => {
+    const a = doc({ readStatus: 'read', readValues: { ifu_number: '00012345B' } });
+    await mount([a]);
+    m.keepKybRecord.mockRejectedValueOnce(new Error('value changed'));
+    const corrected = doc({ readStatus: 'read', readValues: { ifu_number: '00012345C' } });
+    m.fetchClientDocuments.mockResolvedValueOnce([corrected]);
+    let ok: boolean | undefined;
+    await act(async () => { ok = await api.keep(a, 'ifu_number', '00099999Z'); });
+    await flush();
+    expect(ok).toBe(false);
+    expect(m.showToast).toHaveBeenCalledWith('value changed', true);
+    expect(api.docs[0]!.readValues.ifu_number).toBe('00012345C');
   });
 });

@@ -112,6 +112,9 @@ const nameKey = (v: string) => fold(v).split(' ').filter(w => w && !NAME_NOISE.h
 
 const hasText = (v: string) => /[0-9A-Za-z]/.test(v);
 
+/** As the database stores a kept value: blanks run together, trimmed. */
+const spaced = (v: string) => v.replace(/\s+/g, ' ').trim();
+
 interface ReadOf extends FactRead {
   raw: KybValue;
   flagged: boolean;
@@ -184,9 +187,10 @@ function pairRow(p: Pair): FactRow | null {
   const same = p.same(record, read);
   if (same === null) return { ...base, value: recordShown, info: plain(r) };
   if (same) return { ...base, value: recordShown, proof: matchProof(r) };
-  // Someone kept the record against this value, and the record still holds it
+  // Someone kept the record against this value, and the record still holds it (as stored, whitespace aside, even a
+  // value the comparison cannot map, such as a tax office of no list; or the same value written another way)
   const kept = r.meta?.kept;
-  if (kept && p.same(record, kept.value) === true) {
+  if (kept && (spaced(kept.value) === spaced(record) || p.same(record, kept.value) === true)) {
     return { ...base, value: recordShown, kept: { read: plain(r), byName: kept.by_name ?? undefined, at: kept.at ?? undefined } };
   }
   const take = p.toRecord(read);
@@ -371,6 +375,15 @@ export function clientFacts(
 }
 
 /** The patch of the client record for « Reprendre »: only that one field. */
+/**
+ * The ids of the stored KYB files « Pièces KYB » lists (those the client's type asks for), which « Documents » does
+ * not repeat. Undefined while the KYB list is loading: « Documents » then hides every KYB file rather than flash them.
+ */
+export function kybListedIds(facts: Pick<ClientFacts, 'items'>, loading: boolean): ReadonlySet<string> | undefined {
+  if (loading) return undefined;
+  return new Set(facts.items.flatMap(i => (i.stored ? [i.stored.id] : [])));
+}
+
 export function takePatch(take: FactTake): Partial<ClientRecord> {
   return { [take.field]: take.value };
 }

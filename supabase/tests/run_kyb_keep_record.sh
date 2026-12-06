@@ -2,6 +2,8 @@
 # Checks supabase/migrations/20261212_kyb_keep_record.sql on a throwaway
 # Postgres cluster. Usage: supabase/tests/run_kyb_keep_record.sh
 set -euo pipefail
+# Only the throwaway cluster: no inherited connection settings, no psqlrc (this script drops schemas and roles)
+unset PGHOSTADDR PGPORT PGSERVICE PGSERVICEFILE
 here="$(cd "$(dirname "$0")" && pwd)"
 bin="$(dirname "$(command -v pg_ctl 2>/dev/null || ls /usr/lib/postgresql/*/bin/pg_ctl | tail -1)")"
 dir="$(mktemp -d)"
@@ -13,7 +15,7 @@ trap cleanup EXIT
 as_server "'$bin/initdb' -D '$dir/data' -A trust -U postgres" >/dev/null
 as_server "'$bin/pg_ctl' -D '$dir/data' -o \"-k '$dir' -c listen_addresses=''\" -l '$dir/log' start" >/dev/null
 export PGOPTIONS="-c client_min_messages=warning"
-psql_() { "$bin/psql" -h "$dir" -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
+psql_() { "$bin/psql" -X -h "$dir" -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
 cd "$here"
 # 20261211's checks again, with 20261212's trigger: every guarantee still holds
 psql_ -v with_keep_record=1 -f kyb_reading_test.sql
