@@ -110,3 +110,68 @@ describe('no decorative stripes', () => {
     expect(read('../../index.css')).toMatch(/\.tn-mi\.on\s*\{[^}]*box-shadow:\s*inset 3px 0 0 var\(--brand\)/);
   });
 });
+
+// Phase 5.4 (type scale): the validated scale lives in :root, and the auth
+// screens size their text with it. Icon glyphs keep px sizes.
+describe('type scale', () => {
+  const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rootBlock = css.match(/^:root\s*\{([^}]*)\}/)?.[1] ?? '';
+
+  it.each([
+    ['--fs-2xs', '11px'], ['--fs-xs', '12px'], ['--fs-sm', '13px'], ['--fs-md', '14px'],
+    ['--fs-lg', '16px'], ['--fs-xl', '20px'], ['--fs-2xl', '25px'],
+  ])('%s is %s in :root', (name, value) => {
+    expect(rootBlock).toMatch(new RegExp(`${name}:\\s*${value}\\s*;`));
+  });
+
+  // Rules of the auth area (sign-in, sign-up, reset, invitation).
+  const AUTH = [
+    '.brand-logo .name', '.brand-logo .tag', '.brand-sample p', '.brand-legal', '.brand-head h2', '.brand-head p',
+    '.bf', '.mini-invoice .mi-top', '.mini-invoice .mi-sub', '.mini-invoice .mi-amt',
+    '.fp-eyebrow', '.fp-title', '.fp-sub', '.field-label', '.input', '.checkbox', '.link', '.submit-btn',
+    '.auth-error', '.auth-success', '.field-err', '.fp-foot', '.fp-terms',
+  ];
+  // Icon glyphs (not text): sized in px on purpose.
+  const ICONS = ['.bf .ck', '.mini-invoice .dot', '.input-wrap > .lead', '.pw-toggle', '.submit-btn i'];
+
+  const ruleBody = (sel: string) => {
+    const esc = sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&');
+    return css.match(new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`))?.[1];
+  };
+
+  it.each(AUTH)('%s uses a --fs-* token', sel => {
+    const body = ruleBody(sel);
+    expect(body, `rule ${sel} not found`).toBeDefined();
+    expect(body).toMatch(/font-size:\s*var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)/);
+  });
+
+  it.each(ICONS)('%s (icon) is still found', sel => {
+    expect(ruleBody(sel)).toMatch(/font-size:\s*\d+px/);
+  });
+
+  // Whole auth range, from the .brand-logo rule to the Dashboard section:
+  // every font-size is a token, except the icon rules above. Catches new
+  // rules, combined selectors and media queries the lists above miss.
+  it('every font-size in the auth range is a token or an icon exception', () => {
+    const raw = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+    const start = raw.search(/\n\.brand-logo\s*\{/);
+    const end = raw.indexOf('/* ─── Dashboard');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const slice = raw.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '');
+    const offenders: string[] = [];
+    let found = 0;
+    for (const [, selector, body] of slice.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const sel = selector.trim().replace(/\s+/g, ' ');
+      for (const [, value] of body.matchAll(/font-size:\s*([^;]+)/g)) {
+        found++;
+        const v = value.trim();
+        if (/^var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)$/.test(v)) continue;
+        if (ICONS.includes(sel)) continue;
+        offenders.push(`${sel}: ${v}`);
+      }
+    }
+    expect(found).toBeGreaterThanOrEqual(AUTH.length);
+    expect(offenders).toEqual([]);
+  });
+});
