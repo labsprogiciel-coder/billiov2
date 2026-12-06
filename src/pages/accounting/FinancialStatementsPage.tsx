@@ -10,11 +10,11 @@ import Page from '@/components/Page';
 import LoadError from '@/components/accounting/LoadError';
 
 const card: React.CSSProperties = { background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', overflow: 'hidden', boxShadow: 'var(--shadow-sm)', flex: 1, minWidth: 0 };
-const head: React.CSSProperties = { padding: '12px 16px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontSize: 14, fontWeight: 700 };
+const head: React.CSSProperties = { padding: '12px 16px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-md)', fontWeight: 700 };
 
 function Row({ label, amount, bold, indent, muted }: { label: React.ReactNode; amount: number | null; bold?: boolean; indent?: boolean; muted?: boolean }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: `8px 16px 8px ${indent ? 30 : 16}px`, borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: bold ? 700 : 400, fontSize: 13, color: muted ? 'var(--color-text-secondary)' : undefined, background: bold && !indent ? 'var(--color-background-secondary)' : undefined }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: `8px 16px 8px ${indent ? 30 : 16}px`, borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: bold ? 700 : 400, fontSize: 'var(--fs-sm)', color: muted ? 'var(--color-text-secondary)' : undefined, background: bold && !indent ? 'var(--color-background-secondary)' : undefined }}>
       <span>{label}</span>
       {amount !== null && <span className="mono" style={{ color: amount < 0 ? 'var(--neg)' : undefined }}>{amount < 0 ? '−' : ''}{fmt(Math.abs(amount))}</span>}
     </div>
@@ -78,7 +78,7 @@ export default function FinancialStatementsPage() {
           <Row label="Résultat avant impôt" amount={income.beforeTax} bold />
           {isBooked
             ? <Row label="Impôt sur le résultat comptabilisé (89)" amount={-income.tax} indent />
-            : <Row label={<>IS estimé <span className="tag-estimate" style={{ fontSize: 11, fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'var(--status-partial-tint)', color: 'var(--status-partial)', marginLeft: 4 }}>estimation</span></>} amount={-isEstimate} indent muted />}
+            : <Row label={<>IS estimé <span className="tag-estimate" style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'var(--status-partial-tint)', color: 'var(--status-partial)', marginLeft: 4 }}>estimation</span></>} amount={-isEstimate} indent muted />}
           <Row label={isBooked ? 'Résultat net' : 'Résultat net estimé'} amount={income.beforeTax - isEstimate} bold />
         </section>
         <section style={card} aria-label="Bilan">
@@ -91,7 +91,7 @@ export default function FinancialStatementsPage() {
           <Row label="Total passif" amount={balance.totalLiabilities} bold />
         </section>
       </div>
-      <p style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', marginTop: 10, lineHeight: 1.5 }}>
+      <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--color-text-secondary)', marginTop: 10, lineHeight: 1.5 }}>
         {isBooked
           ? 'L’impôt sur le résultat est celui comptabilisé au compte 89.'
           : 'L’IS est une estimation (27,5 % du résultat avant impôt, avec le minimum forfaitaire) : il n’entre ni dans les totaux ni dans les écritures tant qu’il n’est pas comptabilisé au compte 89.'}
