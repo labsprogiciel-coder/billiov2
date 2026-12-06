@@ -176,6 +176,68 @@ describe('type scale', () => {
   });
 });
 
+// Phase 5.4, second area: the navigation (TopNav, its menus and account menu,
+// MoreMenu, the command box and palette) sizes its text with the scale too.
+// Its icons are SVGs sized by the Icon `size` prop, so no px exception here.
+describe('type scale — navigation', () => {
+  const raw = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+  const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+  const TOKEN = /^var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)$/;
+
+  const NAV = [
+    '.tn-name', '.tn-link', '.tn-count', '.tn-group-title', '.tn-mi-label', '.tn-mi-hint', '.tn-who small', '.tn-avatar',
+    '.nav-plan-badge', '.dt-mi', '.dt-status',
+    '.tn-cmd', '.tn-cmd kbd', '.cmd-input input', '.cmd-panel kbd', '.cmd-group', '.cmd-title', '.cmd-detail',
+    '.cmd-amount', '.cmd-amount small', '.cmd-empty', '.cmd-foot',
+  ];
+
+  const ruleBody = (sel: string) => {
+    const esc = sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&');
+    return css.match(new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`))?.[1];
+  };
+
+  it.each(NAV)('%s uses a --fs-* token', sel => {
+    const body = ruleBody(sel);
+    expect(body, `rule ${sel} not found`).toBeDefined();
+    expect(body).toMatch(/font-size:\s*var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)/);
+  });
+
+  // Every font-size inside the nav sections (top bar, command box) and the
+  // nav rules kept elsewhere (plan badge, MoreMenu's .dt-menu, the palette's
+  // StatusPill .dt-status) is a token.
+  const sliceBetween = (from: string, to: string) => {
+    const start = raw.indexOf(from);
+    const end = raw.indexOf(to, start);
+    expect(start, from).toBeGreaterThan(-1);
+    expect(end, to).toBeGreaterThan(start);
+    return raw.slice(start, end);
+  };
+  it('every font-size in the navigation rules is a token', () => {
+    const slices = [
+      sliceBetween('/* ── ERP top bar', '/* ── Shared dense table'),
+      sliceBetween('/* ── Command box', '/* ── « Responsable »'),
+      sliceBetween('/* ── Plan gating badges', '/* Higher contrast'),
+    ].map(s => s.replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+    const menuRules = [...css.matchAll(/\n(\.dt-menu[^{]*|\.dt-mi[^{]*|\.dt-status[^{]*)\{([^}]*)\}/g)].map(m => `${m[1]}{${m[2]}}`).join('\n');
+    const offenders: string[] = [];
+    let found = 0;
+    for (const [, selector, body] of `${slices}\n${menuRules}`.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const [, value] of body.matchAll(/font-size:\s*([^;]+)/g)) {
+        found++;
+        if (!TOKEN.test(value.trim())) offenders.push(`${selector.trim().replace(/\s+/g, ' ')}: ${value.trim()}`);
+      }
+    }
+    expect(found).toBeGreaterThanOrEqual(NAV.length);
+    expect(offenders).toEqual([]);
+  });
+
+  it.each(['TopNav', 'MoreMenu', 'CommandBox'])('inline fontSize in %s.tsx is a token', name => {
+    const src = readFileSync(new URL(`../../components/${name}.tsx`, import.meta.url), 'utf8');
+    const values = [...src.matchAll(/fontSize:\s*([^,}\n]+)/g)].map(m => m[1].trim());
+    expect(values.filter(v => !/^['"`]var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)['"`]$/.test(v))).toEqual([]);
+  });
+});
+
 // Phase 5.1: one colour per status role. The tokens live in the first :root;
 // the near-identical greens, reds and ambers they replaced must not come back
 // as raw hexes. Amounts keep --pos/--neg, payment methods --pm-*, charts
