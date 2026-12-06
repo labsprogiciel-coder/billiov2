@@ -210,7 +210,7 @@ function ComplianceChecklist({ seller, orgId }: { seller: SellerInfo; orgId: str
             return (
               <li key={r.key} style={{ display: 'flex', alignItems: 'center', gap: 8, color: ok ? 'var(--color-text-secondary)' : 'var(--color-text-primary, #1C2733)' }}>
                 <Icon name={unknown ? 'dots' : ok ? 'circle-check' : 'alert-triangle'} size={16} ariaHidden
-                  style={{ color: unknown ? 'var(--color-text-tertiary)' : ok ? '#276C2B' : '#8A5207', flexShrink: 0 }} />
+                  style={{ color: unknown ? 'var(--color-text-tertiary)' : ok ? 'var(--status-paid)' : 'var(--status-partial)', flexShrink: 0 }} />
                 <span>
                   {r.label}
                   <span className="sr-only">{unknown ? ' : non vérifié' : ok ? ' : renseigné' : ' : manquant'}</span>
@@ -1258,7 +1258,7 @@ function PlanSection() {
                   </button>
                 )}
                 {plan !== 'solo' && (
-                  <button className="btn btn-sm" style={{ color: '#A32D2D' }}>Annuler</button>
+                  <button className="btn btn-sm" style={{ color: 'var(--status-late)' }}>Annuler</button>
                 )}
               </div>
             )}
@@ -1268,7 +1268,7 @@ function PlanSection() {
           <div className="s-usage">
             <div className="s-usage-top">
               <span>Factures ce mois</span>
-              <span className="tnum" style={barWarning ? { color: '#B45309' } : undefined}>
+              <span className="tnum" style={barWarning ? { color: 'var(--status-partial)' } : undefined}>
                 {monthlyCount}
                 {usageLimit
                   ? <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 500 }}> / {usageLimit}</span>
@@ -1282,7 +1282,7 @@ function PlanSection() {
                 style={{
                   width: `${usagePct}%`,
                   background: barWarning
-                    ? 'linear-gradient(90deg,#D97706,#B45309)'
+                    ? 'linear-gradient(90deg,#D97706,var(--status-partial))'
                     : undefined,
                 }}
               />
@@ -1350,11 +1350,11 @@ function PlanSection() {
       {/* ── Danger zone ── */}
       <div className="s-card s-danger-card">
         <div className="s-card-head">
-          <div className="s-card-title" style={{ color: '#A32D2D' }}>Supprimer le workspace</div>
+          <div className="s-card-title" style={{ color: 'var(--status-late)' }}>Supprimer le workspace</div>
           <div className="s-card-desc">Supprime définitivement ce workspace et toutes les factures, clients et données associées.</div>
         </div>
         <div className="s-card-foot" style={{ justifyContent: 'flex-start', background: 'var(--color-background-primary)', borderTop: 'none', paddingTop: 0 }}>
-          <button className="btn" style={{ color: '#A32D2D', borderColor: 'var(--color-border-secondary)' }}>
+          <button className="btn" style={{ color: 'var(--status-late)', borderColor: 'var(--color-border-secondary)' }}>
             <Icon name="trash" size={14} /> Supprimer le workspace
           </button>
         </div>

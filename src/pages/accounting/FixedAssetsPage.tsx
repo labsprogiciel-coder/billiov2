@@ -98,7 +98,7 @@ function DepreciationProgress({ pct }: { pct: number }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <div style={{ flex: 1, height: 6, background: 'var(--color-background-tertiary)', borderRadius: 3, overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg,#7C3AED,#5B45C7)', borderRadius: 3, transition: 'width .4s ease' }} />
+        <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg,#7C3AED,var(--c2))', borderRadius: 3, transition: 'width .4s ease' }} />
       </div>
       <span className="mono" style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--color-text-secondary)', flexShrink: 0 }}>{pct.toFixed(0)}%</span>
     </div>
@@ -155,7 +155,7 @@ function AssetDrawer({ asset, onClose }: { asset: FixedAsset; onClose: () => voi
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '60px 1fr 1fr 1fr', gap: 8, padding: '10px 14px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 12.5, background: row.year === currentYear ? 'var(--brand-tint)' : 'transparent', fontWeight: row.year === currentYear ? 600 : 400 }}>
             <span style={{ color: row.year === currentYear ? 'var(--brand)' : 'var(--color-text-secondary)', fontWeight: 700 }}>{row.year}</span>
             <span className="mono" style={{ textAlign: 'right' }}>{fmt(row.annualDepreciation)}</span>
-            <span className="mono" style={{ textAlign: 'right', color: '#A32D2D' }}>{fmt(row.cumulative)}</span>
+            <span className="mono" style={{ textAlign: 'right', color: 'var(--neg)' }}>{fmt(row.cumulative)}</span>
             <span className="mono" style={{ textAlign: 'right', fontWeight: row.year === currentYear ? 700 : 500 }}>{fmt(row.netValue)}</span>
           </div>
         ))}
@@ -208,10 +208,10 @@ export default function FixedAssetsPage() {
       </>}
     >
         <KPIStrip items={[
-          { icon: 'building-warehouse', iconBg: '#ECE9FB', iconColor: '#5B45C7', label: 'Valeur brute totale', value: fmtCompact(totalGross), unit: 'F CFA', sub: `${fixedAssets.length} immobilisations` },
-          { icon: 'trending-down', iconBg: '#FCEBEB', iconColor: '#A32D2D', label: 'Amort. cumulé', value: fmtCompact(totalAmort), unit: 'F CFA', sub: 'Dépréciation totale' },
+          { icon: 'building-warehouse', iconBg: 'var(--c2-tint)', iconColor: 'var(--c2)', label: 'Valeur brute totale', value: fmtCompact(totalGross), unit: 'F CFA', sub: `${fixedAssets.length} immobilisations` },
+          { icon: 'trending-down', iconBg: 'var(--status-late-tint)', iconColor: 'var(--status-late)', label: 'Amort. cumulé', value: fmtCompact(totalAmort), unit: 'F CFA', sub: 'Dépréciation totale' },
           { icon: 'chart-bar', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Valeur nette (VNC)', value: fmtCompact(totalNet), unit: 'F CFA', sub: 'Valeur résiduelle' },
-          { icon: 'calendar', iconBg: '#FAEEDA', iconColor: '#8A5207', label: 'Dotation mensuelle', value: fmtCompact(monthlyAmort), unit: 'F CFA', sub: 'Amortissement du mois' },
+          { icon: 'calendar', iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)', label: 'Dotation mensuelle', value: fmtCompact(monthlyAmort), unit: 'F CFA', sub: 'Amortissement du mois' },
         ]} />
 
         <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
@@ -239,7 +239,7 @@ export default function FixedAssetsPage() {
                 onMouseLeave={e => (e.currentTarget.style.background = '')}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 9, background: '#ECE9FB', color: '#5B45C7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--c2-tint)', color: 'var(--c2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <Icon name={asset.icon} size={17} />
                   </div>
                   <div>

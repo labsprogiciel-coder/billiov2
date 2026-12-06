@@ -507,7 +507,7 @@ export default function InvoicePage() {
             <div className="pp-subject"><span className="pp-subject-label">Objet :</span>{invoice.subject}</div>
 
             {linesError && (
-              <div role="alert" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 8, background: '#FCEBEB', color: '#A32D2D', fontSize: 13 }}>
+              <div role="alert" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 8, background: 'var(--status-late-tint)', color: 'var(--status-late)', fontSize: 13 }}>
                 Impossible de charger les lignes de cette facture. Le détail et les totaux ci-dessous sont incomplets — rechargez la page.
               </div>
             )}
@@ -757,8 +757,8 @@ export default function InvoicePage() {
             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
               <div>Montant réglé : <b>{fmt(payAmount)} F CFA</b>{payAmount < balance && <> · reste ensuite {fmt(balance - payAmount)} F CFA</>}</div>
               {(tvaRetenue > 0 || serviceWithholding > 0) && (<>
-                {tvaRetenue > 0       && <div style={{ color: '#276C2B' }}>TVA retenue (4449) : −{fmt(tvaRetenue)} F</div>}
-                {serviceWithholding > 0 && <div style={{ color: '#8A5207' }}>Ret. services (4091) : −{fmt(serviceWithholding)} F</div>}
+                {tvaRetenue > 0       && <div style={{ color: 'var(--pos)' }}>TVA retenue (4449) : −{fmt(tvaRetenue)} F</div>}
+                {serviceWithholding > 0 && <div style={{ color: 'var(--status-partial)' }}>Ret. services (4091) : −{fmt(serviceWithholding)} F</div>}
                 <div style={{ fontWeight: 700 }}>Vous recevrez : {fmt(payAmount - tvaRetenue - serviceWithholding)} F CFA</div>
               </>)}
             </div>

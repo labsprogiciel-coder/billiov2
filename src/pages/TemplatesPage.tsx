@@ -577,7 +577,7 @@ export default function TemplatesPage() {
         </button>
       )}
     >
-      {loadError && <div className="gi-sub" role="alert" style={{ marginBottom: 12, color: 'var(--color-danger, #B42318)' }}>Vos modèles enregistrés n'ont pas pu être chargés. <button className="btn btn-sm" onClick={() => void load()}>Réessayer</button></div>}
+      {loadError && <div className="gi-sub" role="alert" style={{ marginBottom: 12, color: 'var(--status-late)' }}>Vos modèles enregistrés n'ont pas pu être chargés. <button className="btn btn-sm" onClick={() => void load()}>Réessayer</button></div>}
       <div className={`tpl-ws${managesOrg ? '' : ' readonly'}`}>
         <nav className="tpl-ws-list" aria-label="Modèles">
           {editorId === 'new' && (

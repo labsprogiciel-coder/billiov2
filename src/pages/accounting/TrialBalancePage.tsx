@@ -67,7 +67,7 @@ function LedgerDrawer({
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: amt >= 0 ? 'var(--color-text-primary)' : '#A32D2D' }}>
+                  <div className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: amt >= 0 ? 'var(--color-text-primary)' : 'var(--neg)' }}>
                     {amt >= 0 ? '+' : ''}{fmt(amt)}
                   </div>
                   <div className="mono" style={{ fontSize: 10.5, color: 'var(--color-text-tertiary)', marginTop: 2 }}>Solde {fmt(row.running)}</div>
@@ -157,9 +157,9 @@ export default function TrialBalancePage() {
     >
         <KPIStrip items={[
           { icon: 'trending-up', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Mouvement total', value: fmtCompact(totalDebitMvt), unit: 'F CFA', sub: 'Débit = Crédit' },
-          { icon: 'book-2', iconBg: '#E9F0FA', iconColor: 'var(--brand)', label: 'Comptes actifs', value: activeAccounts.length, sub: `${Object.keys(byClass).length} classes` },
-          { icon: 'chart-bar', iconBg: result >= 0 ? '#E7F3E2' : '#FCEBEB', iconColor: result >= 0 ? '#276C2B' : '#A32D2D', label: 'Résultat', value: fmtCompact(Math.abs(result)), unit: 'F CFA', sub: result >= 0 ? 'Bénéfice net' : 'Perte nette' },
-          { icon: isTied ? 'circle-check' : 'alert-triangle', iconBg: isTied ? '#E7F3E2' : '#FCEBEB', iconColor: isTied ? '#276C2B' : '#A32D2D', label: 'Équilibre', value: isTied ? 'Vérifié' : 'Erreur', sub: isTied ? 'Débit = crédit' : 'Déséquilibre détecté' },
+          { icon: 'book-2', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Comptes actifs', value: activeAccounts.length, sub: `${Object.keys(byClass).length} classes` },
+          { icon: 'chart-bar', iconBg: result >= 0 ? 'var(--status-paid-tint)' : 'var(--status-late-tint)', iconColor: result >= 0 ? 'var(--status-paid)' : 'var(--status-late)', label: 'Résultat', value: fmtCompact(Math.abs(result)), unit: 'F CFA', sub: result >= 0 ? 'Bénéfice net' : 'Perte nette' },
+          { icon: isTied ? 'circle-check' : 'alert-triangle', iconBg: isTied ? 'var(--status-paid-tint)' : 'var(--status-late-tint)', iconColor: isTied ? 'var(--status-paid)' : 'var(--status-late)', label: 'Équilibre', value: isTied ? 'Vérifié' : 'Erreur', sub: isTied ? 'Débit = crédit' : 'Déséquilibre détecté' },
         ]} />
 
         {isTied && (
