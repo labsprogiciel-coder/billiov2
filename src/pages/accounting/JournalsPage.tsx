@@ -48,17 +48,17 @@ function EntryDrawer({
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 18 }}>
         {j && <JournalBadge journal={j} />}
         <StatusPill status={entryStatus(entry)} />
-        <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)', marginLeft: 'auto' }}>{entry.piece}</span>
+        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--color-text-tertiary)', marginLeft: 'auto' }}>{entry.piece}</span>
       </div>
 
       <div style={{ border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-md)', overflow: 'hidden', marginBottom: 12 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 110px 110px', gap: 8, padding: '8px 14px', background: 'var(--color-background-secondary)', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--color-text-secondary)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 110px 110px', gap: 8, padding: '8px 14px', background: 'var(--color-background-secondary)', fontSize: 'var(--fs-2xs)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--color-text-secondary)' }}>
           <span>Compte</span><span>Libellé</span><span style={{ textAlign: 'right' }}>Débit</span><span style={{ textAlign: 'right' }}>Crédit</span>
         </div>
         {entry.lines.map((l, i) => {
           const a = accounts.find(x => x.num === l.acct) ?? acctOf(l.acct);
           return (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 110px 110px', gap: 8, padding: '10px 14px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 12.5, alignItems: 'center' }}>
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 110px 110px', gap: 8, padding: '10px 14px', borderTop: '0.5px solid var(--color-border-tertiary)', fontSize: 'var(--fs-sm)', alignItems: 'center' }}>
               <span className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{l.acct}</span>
               <span style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a?.label ?? '—'}</span>
               <span className="mono" style={{ textAlign: 'right', fontWeight: l.d > 0 ? 600 : 400, color: l.d > 0 ? 'var(--color-text-primary)' : 'var(--color-text-tertiary)' }}>{l.d > 0 ? fmt(l.d) : '—'}</span>
@@ -74,7 +74,7 @@ function EntryDrawer({
       </div>
 
       {entry.posted
-        ? <p style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', marginTop: 14, display: 'flex', gap: 6, alignItems: 'center' }}><Icon name="lock" size={14} />Écriture comptabilisée : elle ne se modifie plus. Pour la corriger, saisissez une autre écriture.</p>
+        ? <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--color-text-secondary)', marginTop: 14, display: 'flex', gap: 6, alignItems: 'center' }}><Icon name="lock" size={14} />Écriture comptabilisée : elle ne se modifie plus. Pour la corriger, saisissez une autre écriture.</p>
         : postable && (
           <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
             <button className="btn" style={{ flex: 1, justifyContent: 'center' }}

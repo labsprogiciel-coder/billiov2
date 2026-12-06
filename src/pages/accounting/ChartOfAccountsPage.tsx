@@ -18,7 +18,7 @@ function SideTag({ signed }: { signed: number }) {
   const isDebit = signed > 0;
   return (
     <span className="side" style={{
-      fontSize: 10, fontWeight: 800, marginLeft: 4, padding: '1px 5px',
+      fontSize: 'var(--fs-2xs)', fontWeight: 800, marginLeft: 4, padding: '1px 5px',
       borderRadius: 5, background: isDebit ? 'var(--brand-tint)' : '#F1ECFB',
       color: isDebit ? 'var(--brand)' : 'var(--c2)',
     }}>{isDebit ? 'D' : 'C'}</span>
@@ -98,17 +98,17 @@ function AccountDrawer({ account, classes, journals, onClose, mvtOf, signedOf, o
             return (
               <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, padding: '11px 0', borderBottom: i < ledger.length - 1 ? '0.5px solid var(--color-border-tertiary)' : 'none' }}>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.entry.label}</div>
-                  <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.entry.label}</div>
+                  <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--color-text-secondary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 7 }}>
                     {jInfo && <span className="jchip" style={{ background: jInfo.color }}>{jInfo.code}</span>}
                     {row.entry.piece} · {row.entry.date}
                   </div>
                 </div>
-                <div style={{ textAlign: 'right', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                <div style={{ textAlign: 'right', fontSize: 'var(--fs-sm)', fontWeight: 700, whiteSpace: 'nowrap' }}>
                   <div className="mono" style={{ color: amount >= 0 ? 'var(--color-text-primary)' : 'var(--neg)' }}>
                     {amount >= 0 ? '+' : ''}{fmt(amount)}
                   </div>
-                  <div className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--color-text-tertiary)', marginTop: 2 }}>
+                  <div className="mono" style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--color-text-tertiary)', marginTop: 2 }}>
                     Solde {fmt(row.running)}
                   </div>
                 </div>
@@ -303,7 +303,7 @@ export default function ChartOfAccountsPage() {
                   className={`chip-f${activeClass === k ? ' active' : ''}`}
                   onClick={() => { setActiveClass(k); setShortcut(null); }}
                 >
-                  <span className="cls-tag" style={{ background: c.color, width: 18, height: 18, fontSize: 10 }}>{k}</span>
+                  <span className="cls-tag" style={{ background: c.color, width: 18, height: 18, fontSize: 'var(--fs-2xs)' }}>{k}</span>
                   {c.short} <span className="cnt">{classCounts[k]}</span>
                 </button>
               ) : null
@@ -323,7 +323,7 @@ export default function ChartOfAccountsPage() {
             />
           ) : (
             <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '92px 1fr 120px 120px 120px 140px 28px', gap: 14, padding: '9px 18px', fontSize: 10.5, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--color-text-secondary)', borderBottom: '0.5px solid var(--color-border-tertiary)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '92px 1fr 120px 120px 120px 140px 28px', gap: 14, padding: '9px 18px', fontSize: 'var(--fs-2xs)', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--color-text-secondary)', borderBottom: '0.5px solid var(--color-border-tertiary)' }}>
                 <span>Compte</span><span>Intitulé</span><span style={{ textAlign: 'right' }}>Ouverture</span><span style={{ textAlign: 'right' }}>Débit</span><span style={{ textAlign: 'right' }}>Crédit</span><span style={{ textAlign: 'right' }}>Clôture</span><span />
               </div>
               {Object.keys(byClass).sort().map((k, gi) => {
@@ -339,11 +339,11 @@ export default function ChartOfAccountsPage() {
                     >
                       <span className="cls-tag" style={{ background: cls?.color }}>{k}</span>
                       <div>
-                        <div style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: -0.2 }}>{cls?.name}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', fontWeight: 500 }}>{clsAccounts.length} compte{clsAccounts.length > 1 ? 's' : ''}</div>
+                        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, letterSpacing: -0.2 }}>{cls?.name}</div>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{clsAccounts.length} compte{clsAccounts.length > 1 ? 's' : ''}</div>
                       </div>
                       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
+                        <div className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>
                           {fmt(Math.abs(clsSigned))}
                           <SideTag signed={clsSigned} />
                         </div>
@@ -367,17 +367,17 @@ export default function ChartOfAccountsPage() {
                           onMouseEnter={e => (e.currentTarget.style.background = 'var(--brand-tint)')}
                           onMouseLeave={e => (e.currentTarget.style.background = '')}
                         >
-                          <div className="mono" style={{ fontSize: 13, fontWeight: 700, letterSpacing: 0.3 }}>{a.num}</div>
+                          <div className="mono" style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, letterSpacing: 0.3 }}>{a.num}</div>
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.label}</div>
-                            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--color-text-tertiary)', marginTop: 2, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                            <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.label}</div>
+                            <div style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, color: 'var(--color-text-tertiary)', marginTop: 2, letterSpacing: 0.4, textTransform: 'uppercase' }}>
                               {a.nature === 'D' ? 'Débit' : 'Crédit'}
                             </div>
                           </div>
-                          <div className="mono" style={{ fontSize: 12, color: 'var(--color-text-secondary)', textAlign: 'right' }}>{openOf(a.num) ? fmt(openOf(a.num)) : '—'}</div>
-                          <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>{m.debit ? fmt(m.debit) : <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>}</div>
-                          <div className="mono" style={{ fontSize: 12, textAlign: 'right' }}>{m.credit ? fmt(m.credit) : <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>}</div>
-                          <div className="mono" style={{ textAlign: 'right', fontSize: 13.5, fontWeight: Math.abs(signed) < 0.5 ? 500 : 700, color: Math.abs(signed) < 0.5 ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)' }}>
+                          <div className="mono" style={{ fontSize: 'var(--fs-xs)', color: 'var(--color-text-secondary)', textAlign: 'right' }}>{openOf(a.num) ? fmt(openOf(a.num)) : '—'}</div>
+                          <div className="mono" style={{ fontSize: 'var(--fs-xs)', textAlign: 'right' }}>{m.debit ? fmt(m.debit) : <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>}</div>
+                          <div className="mono" style={{ fontSize: 'var(--fs-xs)', textAlign: 'right' }}>{m.credit ? fmt(m.credit) : <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>}</div>
+                          <div className="mono" style={{ textAlign: 'right', fontSize: 'var(--fs-sm)', fontWeight: Math.abs(signed) < 0.5 ? 500 : 700, color: Math.abs(signed) < 0.5 ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)' }}>
                             {Math.abs(signed) < 0.5 ? '0' : fmt(Math.abs(signed))}
                             {Math.abs(signed) >= 0.5 && <SideTag signed={signed} />}
                           </div>

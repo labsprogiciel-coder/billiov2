@@ -238,6 +238,101 @@ describe('type scale — navigation', () => {
   });
 });
 
+// Phase 5.4, third area: the tables. The shared dense table (DataTable), the
+// sales, contacts, catalogue, stock, admin and Coffre tables, the accounting
+// tables (journals, ledger, trial balance, chart of accounts, fixed assets,
+// statements, tax) size their text with the scale. Header cells are --fs-2xs
+// in the secondary text colour, body cells --fs-sm.
+describe('type scale — tables', () => {
+  const raw = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+  const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+  const TOKEN = /^var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)$/;
+
+  const ruleBody = (sel: string) => {
+    const esc = sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&');
+    return css.match(new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`))?.[1];
+  };
+  const fontSizeOf = (sel: string) => ruleBody(sel)?.match(/font-size:\s*([^;]+);/)?.[1].trim();
+
+  // Key rules: [selector, expected token].
+  const TABLE: [string, string][] = [
+    // Shared dense table and its toolbar, footer and figures strip
+    ['.dt-table', 'sm'], ['.dt-table th', '2xs'], ['.dt-switch button', 'sm'], ['.dt-chip', 'sm'], ['.dt-chip-ct', '2xs'],
+    ['.dt-search input', 'sm'], ['.dt-link', 'sm'], ['.dt-foot', 'sm'], ['.dt-pager button', 'sm'],
+    ['.dt-select', 'sm'], ['.dt-select select, .owner-assign select', 'sm'], ['.owner-assign', 'sm'],
+    ['.dt-strip dt', 'xs'], ['.dt-strip-value', 'xl'], ['.dt-strip-value small', 'xs'], ['.dt-strip-note', 'xs'],
+    // Cell content: sales, contacts, catalogue
+    ['.dt-warn', 'xs'], ['.dt-sub', 'xs'], ['.dt-credit-of', 'xs'], ['.dt-strip-text', 'lg'], ['.cl-cell small', 'xs'], ['.dt-tag', '2xs'],
+    // Accounting tables, their toolbars, badges and banners
+    ['.period-pill', 'sm'], ['.acc-search input', 'sm'], ['.chip-f', 'sm'], ['.chip-f .cnt', '2xs'], ['.acc-pill', '2xs'],
+    ['.cls-tag', '2xs'], ['.jchip', '2xs'], ['.tie-banner', 'sm'], ['.balance-banner', 'sm'], ['.tbl-empty', 'sm'],
+    ['.jr-row', 'sm'], ['.jr-th', '2xs'], ['.jr-label small', 'xs'], ['.jr-act', 'xs'], ['.jr-foot', 'sm'],
+    ['.ec-lines', 'sm'], ['.ec-lines th', '2xs'], ['.ec-n', 'xs'], ['.ec-warn', 'xs'],
+    // Online payments received, reconciliation, stock, platform admin, the Coffre
+    ['.incoming-head h2', 'md'], ['.incoming-sub', 'xs'], ['.incoming-table', 'sm'], ['.incoming-table th', '2xs'],
+    ['.incoming-ref, .incoming-detail', '2xs'], ['.op-badge', '2xs'], ['.reco-btn', 'xs'],
+    ['.stk-empty', 'sm'], ['.stk-sn', 'sm'], ['.iv-stock', 'sm'], ['.iv-stock th', '2xs'], ['.iv-stock-alert', 'xs'],
+    ['.iv-lines', 'xs'], ['.iv-lines th', '2xs'],
+    ['.adm-table', 'sm'], ['.adm-table th', '2xs'],
+    ['.vault-drop-text', 'sm'], ['.vault-drop-hint', 'xs'], ['.vault-drop-queue', 'xs'], ['.vault-doc-sub', 'xs'], ['.vault-client-filter', 'sm'],
+  ];
+
+  it.each(TABLE)('%s uses --fs-%s', (sel, token) => {
+    expect(ruleBody(sel), `rule ${sel} not found`).toBeDefined();
+    expect(fontSizeOf(sel)).toBe(`var(--fs-${token})`);
+  });
+
+  // The validated mockup: header cells read in the secondary text colour.
+  it.each(['.dt-table th', '.jr-th', '.ec-lines th', '.incoming-table th', '.adm-table th', '.iv-stock th', '.iv-lines th'])('%s is in the secondary text colour', sel => {
+    expect(ruleBody(sel)).toMatch(/(?:^|;)\s*color:\s*var\(--color-text-secondary\)/);
+  });
+
+  // Whole table sections: every font-size there is a token. Catches new rules
+  // and media queries the list above misses. No icon exception is needed.
+  const sliceBetween = (from: string, to: string) => {
+    const start = raw.indexOf(from);
+    const end = raw.indexOf(to, start);
+    expect(start, from).toBeGreaterThan(-1);
+    expect(end, to).toBeGreaterThan(start);
+    return raw.slice(start, end);
+  };
+  it('every font-size in the table sections is a token', () => {
+    const slices = [
+      sliceBetween('/* ── Shared dense table', '/* ── Command box'),
+      sliceBetween('/* ── Catalogue table', '/* Change of « Responsable »'),
+      sliceBetween('/* Journaux (PRO-180)', '/* Nouvelle écriture'),
+      sliceBetween('/* ── Reçus en ligne', '/* Stock (PRO-247)'),
+    ].map(s => s.replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+    const offenders: string[] = [];
+    let found = 0;
+    for (const [, selector, body] of slices.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const [, value] of body.matchAll(/font-size:\s*([^;]+)/g)) {
+        found++;
+        if (!TOKEN.test(value.trim())) offenders.push(`${selector.trim().replace(/\s+/g, ' ')}: ${value.trim()}`);
+      }
+    }
+    expect(found).toBeGreaterThanOrEqual(20);
+    expect(offenders).toEqual([]);
+  });
+
+  // Inline styles of the accounting tables. A few drawer headers, summary
+  // cards and modal texts are not table text: they wait for the cards phase
+  // and are listed here by their raw value, in file order.
+  const NOT_TABLE: Record<string, string[]> = {
+    JournalsPage: [],
+    FinancialStatementsPage: [],
+    TaxPage: [],
+    TrialBalancePage: ['12', '17', '12', '10'],
+    ChartOfAccountsPage: ['12', '18', '12', '10', '10.5', '19', '10.5', '14', '10.5', '22', '16', '12'],
+    FixedAssetsPage: ['12.5', '11', '17', '12', '10.5', '14', '10.5', '22', '13', '11.5'],
+  };
+  it.each(Object.keys(NOT_TABLE))('inline fontSize in accounting/%s.tsx is a token outside the listed exceptions', name => {
+    const src = readFileSync(new URL(`../../pages/accounting/${name}.tsx`, import.meta.url), 'utf8');
+    const values = [...src.matchAll(/fontSize:\s*([^,}\n]+)/g)].map(m => m[1].trim());
+    expect(values.filter(v => !/^['"`]var\(--fs-(2xs|xs|sm|md|lg|xl|2xl)\)['"`]$/.test(v))).toEqual(NOT_TABLE[name]);
+  });
+});
+
 // Phase 5.1: one colour per status role. The tokens live in the first :root;
 // the near-identical greens, reds and ambers they replaced must not come back
 // as raw hexes. Amounts keep --pos/--neg, payment methods --pm-*, charts
