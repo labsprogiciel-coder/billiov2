@@ -12,10 +12,10 @@ import type { KybFieldKey, KybFieldMetas, KybReadStatus, KybValue, KybValues } f
 export {
   KYB_DATE_KEYS, KYB_FIELDS, KYB_FIELD_KEYS, KYB_READ_DOC_TYPES, KYB_READ_STATUSES, cleanReadBankName, isKybReadDocType,
   isValidBankName, kybCrossChecks, kybFieldKeys, kybNeedsCheck, kybReadingStatus, normaliseBankName, normaliseFormeJuridique,
-  normaliseKybIfu, normaliseLast4, normaliseRccm, normaliseRegime, readingIsStale,
+  isValidRccm, normaliseKybIfu, normaliseLast4, normaliseRccm, normaliseRegime, readingIsStale, REGIMES,
 } from '../../worker/kyb-rules';
 export type {
-  KybFieldKey, KybFieldMeta, KybFieldMetas, KybReadDocType, KybReadStatus, KybReadingStatus, KybValue, KybValues,
+  KybFieldKey, KybFieldMeta, KybFieldMetas, KybKept, KybReadDocType, KybReadStatus, KybReadingStatus, KybValue, KybValues,
 } from '../../worker/kyb-rules';
 
 export interface KybDoc {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canDelete, canManageOrg, canPost, canWrite, toUserRole } from '@/lib/permissions';
+import { canDelete, canEditClient, canManageOrg, canPost, canWrite, toUserRole } from '@/lib/permissions';
 
 describe('toUserRole', () => {
   it('shows the owner as admin', () => expect(toUserRole('owner')).toBe('admin'));
@@ -26,4 +26,16 @@ describe('role permissions (match supabase/migrations/20261103_role_permissions.
       expect({ write: canWrite(r), del: canDelete(r), post: canPost(r), org: canManageOrg(r) }).toEqual(want);
     });
   }
+});
+
+describe('canEditClient', () => {
+  it('lets a member edit only the clients they are « Responsable » of', () => {
+    expect(canEditClient('member', 'u1', 'u1')).toBe(true);
+    expect(canEditClient('member', 'u1', 'u2')).toBe(false);
+    expect(canEditClient('member', 'u1', undefined)).toBe(false);
+    expect(canEditClient('member', '', '')).toBe(false);
+    expect(canEditClient('admin', 'u1', 'u2')).toBe(true);
+    expect(canEditClient('accountant', 'u1', undefined)).toBe(true);
+    expect(canEditClient('observer', 'u1', 'u1')).toBe(false);
+  });
 });

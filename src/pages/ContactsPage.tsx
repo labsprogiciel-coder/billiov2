@@ -169,6 +169,19 @@ export default function ContactsPage() {
       console.error('[updateClient]', err);
     }
   }
+  // « Reprendre » on the record: one field from a value read on a KYB piece, saved first (not optimistic)
+  async function takeFromPiece(code: string, patch: Partial<ClientRecord>): Promise<boolean> {
+    try {
+      await updateClient(orgId, code, patch);
+      setClients(prev => prev.map(c => c.code === code ? { ...c, ...patch } : c));
+      showToast('Fiche mise à jour');
+      return true;
+    } catch (err) {
+      console.error('[updateClient]', err);
+      showToast('La fiche n’a pas pu être mise à jour. Veuillez réessayer.', true);
+      return false;
+    }
+  }
   function handleDeleteClient(cl: ClientRecord | null) {
     if (!cl) return;
     setDeleteClient(cl);
@@ -252,6 +265,7 @@ export default function ContactsPage() {
                   kyb={kyb}
                   vault={selectedVault}
                   onClose={() => setSelectedCode(null)}
+                  onTake={takeFromPiece}
                   onEdit={code => { const cl = clients.find(c => c.code === code) ?? null; setClientPanel({ kind: 'detail', code }); openDetailEdit(cl); }}
                   onDelete={code => handleDeleteClient(clients.find(c => c.code === code) ?? null)}
                 />

@@ -50,8 +50,18 @@ export const KYB_CAPITAL_MAX = 999_999_999_999_999;
 
 export type KybValue = string | number | null;
 export type KybValues = Partial<Record<KybFieldKey, KybValue>>;
+/**
+ * « Garder la fiche » (supabase/migrations/20261212_kyb_keep_record.sql): the client record's value a writer kept against
+ * the value read, stamped by the database. Cleared with the value's metadata by a correction, a new reading or a new file.
+ */
+export interface KybKept {
+  value: string;
+  by?: string | null;
+  by_name?: string | null;
+  at?: string | null;
+}
 /** client_documents.read_fields[key]: who set the value, and how sure the model was (as documents.fields). */
-export type KybFieldMeta = FieldMeta;
+export type KybFieldMeta = FieldMeta & { kept?: KybKept | null };
 export type KybFieldMetas = Partial<Record<KybFieldKey, KybFieldMeta>>;
 export type KybReadingStatus = 'read' | 'to_check' | 'unreadable';
 /** client_documents.read_status */
