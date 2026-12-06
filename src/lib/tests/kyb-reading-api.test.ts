@@ -119,7 +119,7 @@ describe('mockCleanKybValue', () => {
     expect(mockCleanKybValue('bank_name', 'Coris Bank 01  23')).toBeUndefined();
     expect(mockCleanKybValue('bank_name', 'Coris Bank 01/23')).toBeUndefined();
     expect(mockCleanKybValue('bank_name', ' Coris Bank ')).toBe('Coris Bank');
-    expect(mockCleanKybValue('bank_name', 'Banque 2')).toBe('Banque 2');
+    expect(mockCleanKybValue('bank_name', 'Banque 2')).toBe(undefined);
   });
 });
 

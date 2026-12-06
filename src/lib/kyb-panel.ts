@@ -419,7 +419,7 @@ export function kybMissingLine(items: KybItem[]): { missing: string[]; expiring:
 
 /**
  * A value as typed in the editor → as sent to the database (which cleans and checks it again), or undefined for an
- * account that is not exactly 4 digits or a bank name carrying a run of 3 digits or more: an account number is never
+ * account that is not exactly 4 digits or a bank name carrying any digit: an account number is never
  * sent. A capital is a whole number, as typed
  * (« 1000000 ») or grouped by thousands (« 1 000 000 », « 1.000.000 »); anything else is sent as typed and refused.
  */

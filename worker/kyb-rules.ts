@@ -96,21 +96,20 @@ export function normaliseLast4(raw: string): string | null {
 const RIB_ACCOUNT_DIGITS = 12;
 
 /**
- * A run of 3 digits or more, whatever is between them that is not a letter included: spaces, dots, dashes, slashes,
- * commas... (« 0123 », « 01 23 », « 4567-8901 », « 01/23 »). A bank's name never carries one (the banks of Burkina
- * Faso have none); a run in it may be part of the account number, of which only the last 4 digits are ever kept. The
- * database applies the same rule (kyb_clean_value).
+ * Any digit. A bank's name never carries one (none of the banks of Burkina Faso has a digit in its name); a digit in it
+ * may be part of the account number, of which only the last 4 digits are ever kept. The database applies the same rule
+ * (kyb_clean_value).
  */
-const BANK_NAME_DIGIT_RUN = /\d(?:[^\p{L}\d]*\d){2,}/u;
+const BANK_NAME_DIGITS = /\p{Nd}+/gu;
 
-/** Whether a bank's name, as typed or stored, carries no run of 3 digits or more (BANK_NAME_DIGIT_RUN). */
+/** Whether a bank's name, as typed or stored, carries no digit at all. */
 export function isValidBankName(raw: string): boolean {
-  return !BANK_NAME_DIGIT_RUN.test(raw);
+  return !/\p{Nd}/u.test(raw);
 }
 
 /**
- * A bank's name as typed (the editor, kybDraftValue), or null when empty or when it carries a run of 3 digits or
- * more: refused, never cut (the user types it again).
+ * A bank's name as typed (the editor, kybDraftValue), or null when empty or when it carries a digit: refused, never
+ * cut (the user types it again).
  */
 export function normaliseBankName(raw: string): string | null {
   const t = raw.trim();
@@ -124,15 +123,15 @@ const BANK_NAME_EDGES = /^[\s.,;:/#°º_–—-]+|[\s.,;:/#°º_–—-]+$/g;
 const BANK_NAME_NUMBER_LABEL = /(?:\s+(?:n\s*[°º]|no\.?|num[ée]ro|compte|cpte|rib|iban)[\s.,;:/#°º_–—-]*)+$/i;
 
 /**
- * A bank's name as READ by the model: each run of 3 digits or more is cut out (« Coris Bank 0123 » → « Coris Bank »,
- * « Coris Bank N° 0123 » → « Coris Bank »: the run may be part of the account number), then what it leaves at the
- * ends; null when nothing is left (« 0123 4567 8901 »). « Banque 2 » is kept.
+ * A bank's name as READ by the model: every digit is cut out (« Coris Bank 0123 » → « Coris Bank », « Coris Bank N° 01 »
+ * → « Coris Bank »: any digit may be part of the account number), then what it leaves at the ends; null when nothing is
+ * left (« 0123 4567 8901 »).
  */
 export function cleanReadBankName(raw: string): string | null {
   let t = raw.replace(/\s+/g, ' ').trim();
   if (!isValidBankName(t)) {
-    t = ` ${t.replace(new RegExp(BANK_NAME_DIGIT_RUN.source, 'gu'), ' ').replace(/[([]\s*[)\]]/g, ' ').replace(/\s+/g, ' ')}`
-      .trimEnd().replace(BANK_NAME_NUMBER_LABEL, '').replace(BANK_NAME_EDGES, '');
+    t = ` ${t.replace(BANK_NAME_DIGITS, ' ').replace(/[([][\s.,;:/#°º_–—-]*[)\]]/g, ' ').replace(/\s+/g, ' ')}`
+      .trimEnd().replace(BANK_NAME_NUMBER_LABEL, '').replace(BANK_NAME_EDGES, '').replace(/\s+/g, ' ').trim();
   }
   return t && isValidBankName(t) ? t : null;
 }

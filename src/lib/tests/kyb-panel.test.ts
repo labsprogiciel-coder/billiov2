@@ -287,10 +287,11 @@ describe('kybDraftValue', () => {
     expect(kybDraftValue('siege', ' Ouaga ')).toBe('Ouaga');
   });
 
-  it('never takes a bank name that carries an account number, nor any run of 3 digits or more', () => {
+  it('never takes a bank name that carries an account number, nor any digit', () => {
     expect(kybDraftValue('bank_name', ' Coris Bank ')).toBe('Coris Bank');
-    expect(kybDraftValue('bank_name', 'Banque 2')).toBe('Banque 2');
-    expect(kybDraftValue('bank_name', 'BOA 12 Burkina')).toBe('BOA 12 Burkina');
+    expect(kybDraftValue('bank_name', 'Banque 2')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'Coris Bank 01')).toBeUndefined();
+    expect(kybDraftValue('bank_name', 'BOA 12 Burkina')).toBeUndefined();
     expect(kybDraftValue('bank_name', 'Coris Bank 0123 4567 8901')).toBeUndefined();
     expect(kybDraftValue('bank_name', 'Coris Bank 0123')).toBeUndefined();
     expect(kybDraftValue('bank_name', 'Coris Bank 01 23')).toBeUndefined();

@@ -429,7 +429,7 @@ describe('parseKybReading', () => {
     expect(rib('Coris Bank International')).toEqual({ bank_name: 'Coris Bank International', account_last4: '8901' });
   });
 
-  it('cuts any run of 3 digits or more out of the bank name (part of the account), keeping the name', () => {
+  it('cuts every digit out of the bank name (part of the account), keeping the name', () => {
     const bank = (name: string) => parseKybReading('rib', { answers: { bank_name: answer(name), account_number: answer(FULL_ACCOUNT) } })!.values.bank_name;
     expect(bank('Coris Bank 0123')).toBe('Coris Bank');
     expect(bank('Coris Bank 01 23')).toBe('Coris Bank');
@@ -444,8 +444,9 @@ describe('parseKybReading', () => {
     expect(bank('Banque 2000')).toBe('Banque');
     expect(bank('0123 4567 8901')).toBeNull();
     expect(bank('n° 0123')).toBeNull();
-    expect(bank('Banque 2')).toBe('Banque 2');
-    expect(bank('BOA 12 Burkina')).toBe('BOA 12 Burkina');
+    expect(bank('Banque 2')).toBe('Banque');
+    expect(bank('Coris Bank 01')).toBe('Coris Bank');
+    expect(bank('BOA 12 Burkina')).toBe('BOA Burkina');
   });
 
   it('ignores answers for keys of other types, and accepts a list of answers', () => {

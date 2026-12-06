@@ -239,7 +239,7 @@ export async function correctKybValue(id: string, key: KybFieldKey, value: KybVa
 /**
  * Demo mode: a corrected value as the database stores it (kyb_clean_value in 20261211_kyb_reading.sql), or undefined
  * when the database would refuse it: dates as YYYY-MM-DD, the capital as a whole number, the account as 4 digits, a
- * bank name with no run of 3 digits or more (« 0123 », « 01 23 », « 01/23 »).
+ * bank name with no digit at all (« 0123 », « 01 », « 01/23 »).
  */
 export function mockCleanKybValue(key: KybFieldKey, value: KybValue): KybValue | undefined {
   if (value === null) return null;

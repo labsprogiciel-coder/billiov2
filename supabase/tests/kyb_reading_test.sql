@@ -201,23 +201,16 @@ begin
   if (select read_values -> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'null'::jsonb then
     failures := failures + 1; raise warning 'account number stored in the bank name';
   end if;
-  -- nor 4 digits of the account other than the last 4 (« Coris Bank 0123 »; the Worker cuts them
-  -- out, the database refuses a run of 3 digits or more whatever reaches it): left empty
-  foreach v in array array['Coris Bank 0123', 'Coris Bank 01 23', 'Coris Bank 01.2-3', 'BANK 123', 'Coris Bank 01/23/45/67', E'Coris Bank 01\u00a023', 'Coris Bank 01, 23'] loop
+  -- nor any digit of the account other than the last 4 (« Coris Bank 0123 », « Coris Bank 01 »; the
+  -- Worker cuts them out, the database refuses any digit whatever reaches it): left empty
+  foreach v in array array['Coris Bank 01', 'Banque 12', 'Coris Bank 0123', 'Coris Bank 01 23', 'Coris Bank 01.2-3', 'BANK 123', 'Coris Bank 01/23/45/67', E'Coris Bank 01\u00a023', 'Coris Bank 01, 23'] loop
     perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
     perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
       jsonb_build_object('bank_name', v, 'account_last4', '8901'), '{"bank_name": {"confidence": 0.9}}', 'read', null);
     if (select read_values -> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'null'::jsonb then
-      failures := failures + 1; raise warning 'digit run stored in the bank name: %', v;
+      failures := failures + 1; raise warning 'digit stored in the bank name: %', v;
     end if;
   end loop;
-  -- a name with fewer than 3 digits in a row is a name
-  perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
-  perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
-    '{"bank_name": "Banque 12", "account_last4": "8901"}', '{"bank_name": {"confidence": 0.9}}', 'read', null);
-  if (select read_values ->> 'bank_name' from client_documents where id = '00000000-0000-0000-0000-0000000000d2') is distinct from 'Banque 12' then
-    failures := failures + 1; raise warning 'bank name with 1-2 digits refused';
-  end if;
   perform pg_temp.reading('00000000-0000-0000-0000-0000000000d2');
   perform public.apply_kyb_reading('00000000-0000-0000-0000-0000000000d2',
     '{"bank_name": "Coris Bank", "account_last4": "8901"}', '{"bank_name": {"confidence": 0.9}}', 'read', null);
@@ -360,11 +353,11 @@ begin
     failures := failures + 1; raise warning 'full account number accepted from a user';
   exception when invalid_parameter_value then null;
   end;
-  -- nor in the bank's name: not even 3 digits in a row (« 0123 », « 01 23 »)
-  foreach v in array array['Coris Bank 0123 4567 8901', 'Coris Bank 0123', 'Coris Bank 01 23', 'Coris 1-2-3', 'Coris Bank 01/23', E'Coris Bank 01\u00a023'] loop
+  -- nor in the bank's name: not a single digit (« 0123 », « 01 23 », « 01 »)
+  foreach v in array array['Coris Bank 01', 'Banque 2', 'Coris Bank 0123 4567 8901', 'Coris Bank 0123', 'Coris Bank 01 23', 'Coris 1-2-3', 'Coris Bank 01/23', E'Coris Bank 01\u00a023'] loop
     begin
       perform public.correct_kyb_value('00000000-0000-0000-0000-0000000000d2', 'bank_name', to_jsonb(v), p2);
-      failures := failures + 1; raise warning 'digit run accepted in the bank name: %', v;
+      failures := failures + 1; raise warning 'digit accepted in the bank name: %', v;
     exception when invalid_parameter_value then null;
     end;
   end loop;

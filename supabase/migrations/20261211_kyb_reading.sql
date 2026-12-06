@@ -72,8 +72,7 @@ grant execute on function public.kyb_field_keys(text) to authenticated;
 
 -- A value as stored (JSON null when empty); raises kyb_invalid_value (22023) when the value
 -- cannot be right: a date that is not YYYY-MM-DD, a capital that is not a whole number, an
--- account that is not exactly 4 digits, a bank name with a run of 3 digits or more, whatever
--- is between them that is not a letter included (« 0123 », « 01 23 », « 01/23 »: it may carry part of the account
+-- account that is not exactly 4 digits, a bank name with any digit in it (« Coris Bank 01 »: it may carry part of the account
 -- number, of which only the last 4 digits are ever kept; no bank of Burkina Faso has one in
 -- its name; worker/kyb-rules.ts, isValidBankName, applies the same rule, and the Worker cuts
 -- such a run out of the name it reads before writing it).
@@ -117,7 +116,7 @@ begin
   elsif p_key = 'ifu_number' then
     return to_jsonb(upper(regexp_replace(v, '[^0-9A-Za-z]', '', 'g')));
   elsif p_key = 'bank_name' then
-    if v ~ '[0-9][^[:alpha:]0-9]*[0-9][^[:alpha:]0-9]*[0-9]' then
+    if v ~ '[[:digit:]]' then
       raise exception 'kyb_invalid_value' using errcode = '22023', detail = p_key;
     end if;
   end if;
