@@ -14,8 +14,8 @@ import Page from '@/components/Page';
 const MONTHS = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
 const MONTHS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const STATE: Record<MonthState, { label: string; bg: string; fg: string }> = {
-  closed:   { label: 'Clôturé',  bg: '#E7F4EC', fg: '#1E6B40' },
-  open:     { label: 'Ouvert',   bg: '#FDF1E3', fg: '#8A4A07' },
+  closed:   { label: 'Clôturé',  bg: 'var(--status-paid-tint)', fg: 'var(--status-paid)' },
+  open:     { label: 'Ouvert',   bg: 'var(--status-partial-tint)', fg: 'var(--status-partial)' },
   upcoming: { label: 'À venir',  bg: 'var(--color-background-secondary)', fg: 'var(--color-text-tertiary)' },
 };
 
@@ -62,7 +62,7 @@ export default function PeriodClosingPage() {
 
   const check = (ok: boolean | 'warn', text: React.ReactNode) => (
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', fontSize: 13.5 }}>
-      <span style={{ fontWeight: 700, width: 14, color: ok === true ? '#276C2B' : ok === 'warn' ? '#8A4A07' : '#B42318' }}>{ok === true ? '✓' : ok === 'warn' ? '!' : '✕'}</span>
+      <span style={{ fontWeight: 700, width: 14, color: ok === true ? 'var(--status-paid)' : ok === 'warn' ? 'var(--status-partial)' : 'var(--status-late)' }}>{ok === true ? '✓' : ok === 'warn' ? '!' : '✕'}</span>
       <span>{text}</span>
     </div>
   );
@@ -98,7 +98,7 @@ export default function PeriodClosingPage() {
               ? 'Pas de TVA à reverser sur ce mois'
               : <>TVA du mois : {vatNet > 0 ? `${fmt(vatNet)} F CFA à reverser` : `crédit de ${fmt(-vatNet)} F CFA`}. Vérifiez qu’elle est déclarée (<Link to="/accounting/tax">Fiscalité</Link>). Ne bloque pas.</>)}
             {check('warn', <span style={{ color: 'var(--color-text-secondary)' }}>Rapprochement bancaire : pas encore suivi dans Billio, à faire sur le relevé.</span>)}
-            {error && <div role="alert" style={{ marginTop: 8, padding: '8px 12px', borderRadius: 6, background: '#FCEBEB', color: '#A32D2D', fontSize: 12.5 }}>{error}</div>}
+            {error && <div role="alert" style={{ marginTop: 8, padding: '8px 12px', borderRadius: 6, background: 'var(--status-late-tint)', color: 'var(--status-late)', fontSize: 12.5 }}>{error}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, borderTop: '0.5px solid var(--color-border-tertiary)', marginTop: 8, paddingTop: 12 }}>
               {blocked && <span style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>Bloqué tant qu’il reste des brouillons ou des écritures déséquilibrées dans le mois.</span>}
               {!postable && <span style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>Réservé aux admins et comptables.</span>}
@@ -106,7 +106,7 @@ export default function PeriodClosingPage() {
                 <Icon name="lock" />{closing ? 'Clôture…' : `Clôturer ${MONTHS_LONG[target - 1]}`}
               </button>
             </div>
-            {!targetPeriod && <p style={{ fontSize: 12.5, color: '#A32D2D', margin: '8px 0 0' }}>La période de ce mois n’existe pas dans la base : elle ne peut pas être clôturée.</p>}
+            {!targetPeriod && <p style={{ fontSize: 12.5, color: 'var(--status-late)', margin: '8px 0 0' }}>La période de ce mois n’existe pas dans la base : elle ne peut pas être clôturée.</p>}
           </> : <>
             <h2 id="close-title" style={{ margin: '0 0 6px', fontSize: 15 }}>Rien à clôturer</h2>
             <p style={{ margin: 0, fontSize: 13.5, color: 'var(--color-text-secondary)' }}>Tous les mois commencés de l’exercice {year} sont clôturés.</p>
@@ -116,7 +116,7 @@ export default function PeriodClosingPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <section style={{ ...CARD, padding: '16px 20px', fontSize: 13.5 }}>
             <h2 style={{ margin: '0 0 8px', fontSize: 15 }}>Résultat à ce jour</h2>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0' }}><span>Résultat de l’exercice (comptabilisé)</span><b className="mono" style={{ color: result >= 0 ? '#276C2B' : '#A32D2D' }}>{result >= 0 ? '' : '−'}{fmt(Math.abs(result))}</b></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0' }}><span>Résultat de l’exercice (comptabilisé)</span><b className="mono" style={{ color: result >= 0 ? 'var(--pos)' : 'var(--neg)' }}>{result >= 0 ? '' : '−'}{fmt(Math.abs(result))}</b></div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', color: 'var(--color-text-secondary)' }}><span>Report à nouveau d’ouverture (11)</span><span className="mono">{carriedForward < 0 ? '−' : ''}{fmt(Math.abs(carriedForward))}</span></div>
           </section>
           <section style={{ ...CARD, padding: '16px 20px', fontSize: 13.5 }}>

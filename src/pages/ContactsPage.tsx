@@ -393,7 +393,7 @@ export default function ContactsPage() {
                   <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }}><Icon name="plus" size={15} /> Nouvelle facture</button>
                 </div>
               )}
-              {deletable && <button className="btn" style={{ width: '100%', justifyContent: 'center', color: '#A32D2D' }} onClick={() => handleDeleteClient(detailClient)}><Icon name="trash" size={15} /> Supprimer ce client</button>}
+              {deletable && <button className="btn" style={{ width: '100%', justifyContent: 'center', color: 'var(--status-late)' }} onClick={() => handleDeleteClient(detailClient)}><Icon name="trash" size={15} /> Supprimer ce client</button>}
             </div>
           </>
         )}

@@ -16,7 +16,7 @@ function Row({ label, amount, bold, indent, muted }: { label: React.ReactNode; a
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: `8px 16px 8px ${indent ? 30 : 16}px`, borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: bold ? 700 : 400, fontSize: 13, color: muted ? 'var(--color-text-secondary)' : undefined, background: bold && !indent ? 'var(--color-background-secondary)' : undefined }}>
       <span>{label}</span>
-      {amount !== null && <span className="mono" style={{ color: amount < 0 ? '#A32D2D' : undefined }}>{amount < 0 ? '−' : ''}{fmt(Math.abs(amount))}</span>}
+      {amount !== null && <span className="mono" style={{ color: amount < 0 ? 'var(--neg)' : undefined }}>{amount < 0 ? '−' : ''}{fmt(Math.abs(amount))}</span>}
     </div>
   );
 }
@@ -64,7 +64,7 @@ export default function FinancialStatementsPage() {
         <button className="btn" onClick={() => window.print()}><Icon name="printer" />Imprimer</button>
       </>}
     >
-      <div role="status" className={st.tied ? 'tie-banner' : 'tie-banner err'} style={st.tied ? undefined : { background: '#FCEBEB', color: '#A32D2D' }}>
+      <div role="status" className={st.tied ? 'tie-banner' : 'tie-banner err'} style={st.tied ? undefined : { background: 'var(--status-late-tint)', color: 'var(--status-late)' }}>
         <Icon name={st.tied ? 'circle-check' : 'alert-triangle'} size={16} />
         {st.tied
           ? <>Concorde avec la balance · soldes débiteurs = soldes créditeurs = {fmt(st.trial.debit)} F CFA · total actif = total passif = {fmt(balance.totalAssets)} F CFA</>
@@ -78,7 +78,7 @@ export default function FinancialStatementsPage() {
           <Row label="Résultat avant impôt" amount={income.beforeTax} bold />
           {isBooked
             ? <Row label="Impôt sur le résultat comptabilisé (89)" amount={-income.tax} indent />
-            : <Row label={<>IS estimé <span className="tag-estimate" style={{ fontSize: 11, fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: '#FDF1E3', color: '#8A4A07', marginLeft: 4 }}>estimation</span></>} amount={-isEstimate} indent muted />}
+            : <Row label={<>IS estimé <span className="tag-estimate" style={{ fontSize: 11, fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'var(--status-partial-tint)', color: 'var(--status-partial)', marginLeft: 4 }}>estimation</span></>} amount={-isEstimate} indent muted />}
           <Row label={isBooked ? 'Résultat net' : 'Résultat net estimé'} amount={income.beforeTax - isEstimate} bold />
         </section>
         <section style={card} aria-label="Bilan">

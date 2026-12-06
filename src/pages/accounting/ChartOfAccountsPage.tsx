@@ -19,8 +19,8 @@ function SideTag({ signed }: { signed: number }) {
   return (
     <span className="side" style={{
       fontSize: 10, fontWeight: 800, marginLeft: 4, padding: '1px 5px',
-      borderRadius: 5, background: isDebit ? '#E9F0FA' : '#F1ECFB',
-      color: isDebit ? 'var(--brand)' : '#5B45C7',
+      borderRadius: 5, background: isDebit ? 'var(--brand-tint)' : '#F1ECFB',
+      color: isDebit ? 'var(--brand)' : 'var(--c2)',
     }}>{isDebit ? 'D' : 'C'}</span>
   );
 }
@@ -105,7 +105,7 @@ function AccountDrawer({ account, classes, journals, onClose, mvtOf, signedOf, o
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  <div className="mono" style={{ color: amount >= 0 ? 'var(--color-text-primary)' : '#A32D2D' }}>
+                  <div className="mono" style={{ color: amount >= 0 ? 'var(--color-text-primary)' : 'var(--neg)' }}>
                     {amount >= 0 ? '+' : ''}{fmt(amount)}
                   </div>
                   <div className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--color-text-tertiary)', marginTop: 2 }}>
@@ -268,9 +268,9 @@ export default function ChartOfAccountsPage() {
     >
         <KPIStrip items={[
           { icon: 'book', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Comptes', value: accounts.length, sub: `${usedClassCount} classes utilisées` },
-          { icon: 'building-bank', iconBg: '#E7F3E2', iconColor: '#276C2B', label: 'Trésorerie (5x)', value: fmtCompact(cash), unit: 'F CFA', sub: 'Banque + caisse' },
-          { icon: 'receipt', iconBg: '#E9F0FA', iconColor: 'var(--brand)', label: 'Créances (411)', value: fmtCompact(recv), unit: 'F CFA', sub: 'Clients à encaisser' },
-          { icon: 'truck-delivery', iconBg: '#FCEFE0', iconColor: '#8A5207', label: 'Dettes (401)', value: fmtCompact(pay), unit: 'F CFA', sub: 'Fournisseurs à payer' },
+          { icon: 'building-bank', iconBg: 'var(--status-paid-tint)', iconColor: 'var(--status-paid)', label: 'Trésorerie (5x)', value: fmtCompact(cash), unit: 'F CFA', sub: 'Banque + caisse' },
+          { icon: 'receipt', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Créances (411)', value: fmtCompact(recv), unit: 'F CFA', sub: 'Clients à encaisser' },
+          { icon: 'truck-delivery', iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)', label: 'Dettes (401)', value: fmtCompact(pay), unit: 'F CFA', sub: 'Fournisseurs à payer' },
         ]} />
 
         <div className="acc-toolbar">

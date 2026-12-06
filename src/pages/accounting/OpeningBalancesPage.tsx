@@ -38,7 +38,7 @@ function parseAmt(s: string): number {
 /** À-nouveaux adopted unbalanced (before PRO-121): the gap, and how to clear it. */
 function UnbalancedAdopted({ gap, canFix, fixing, onFix }: { gap: number; canFix: boolean; fixing: boolean; onFix: () => void }) {
   return (
-    <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px', marginBottom: 16, borderRadius: 'var(--border-radius-lg)', background: '#FCF3E8', color: '#8A5A12', border: '0.5px solid #F0D9B5' }}>
+    <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px', marginBottom: 16, borderRadius: 'var(--border-radius-lg)', background: 'var(--status-partial-tint)', color: 'var(--status-partial)', border: '0.5px solid var(--status-partial-border)' }}>
       <Icon name="alert-triangle" size={20} style={{ flexShrink: 0 }} />
       <div style={{ flex: 1, fontSize: 13, lineHeight: 1.5 }}>
         <b>Vos à-nouveaux sont déséquilibrés de {grp(Math.abs(gap))} F CFA</b> ({gap > 0 ? 'trop au débit' : 'trop au crédit'}) : la balance générale ne s’équilibre pas.
@@ -245,7 +245,7 @@ function SuccessView({
       <div style={{ textAlign: 'center', padding: '14px 0 22px' }}>
         <div style={{
           width: 68, height: 68, margin: '0 auto', borderRadius: 20,
-          background: 'linear-gradient(155deg, #4FAE58, #276C2B)',
+          background: 'linear-gradient(155deg, #4FAE58, var(--status-paid))',
           color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
           fontSize: 34, boxShadow: '0 12px 28px -10px rgba(46,125,50,0.55)',
           animation: 'ob-pop .5s cubic-bezier(.25,1,.5,1)',
@@ -263,7 +263,7 @@ function SuccessView({
             { icon: 'arrows-exchange', label: <><b style={{ fontWeight: 800, color: 'var(--color-text-primary)' }}>{fmt(totD)}</b> F CFA</> },
             { icon: 'calendar', label: `1er janvier ${year}` },
             { icon: 'notebook', label: <span className="mono">OD · {piece}</span> },
-            { icon: 'lock', label: 'Adoptée', iconStyle: { color: '#226B2A' } },
+            { icon: 'lock', label: 'Adoptée', iconStyle: { color: 'var(--status-paid)' } },
           ].map((pill, i) => (
             <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 13px', borderRadius: 20, background: 'var(--color-background-secondary)', border: '0.5px solid var(--color-border-tertiary)', fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>
               <Icon name={pill.icon} size={14} style={{ color: 'var(--brand)', ...(pill.iconStyle ?? {}) }} />
@@ -324,7 +324,7 @@ function SuccessView({
               {(card.rows as { l: string; v: string; dim?: boolean; green?: boolean }[]).map((r, i) => (
                 <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' }}>
                   <span style={{ color: 'var(--color-text-secondary)' }}>{r.l}</span>
-                  <span style={{ fontWeight: 700, fontFamily: '"SFMono-Regular", ui-monospace, monospace', fontVariantNumeric: 'tabular-nums', color: r.green ? '#226B2A' : r.dim ? 'var(--color-text-secondary)' : undefined }}>{r.v}</span>
+                  <span style={{ fontWeight: 700, fontFamily: '"SFMono-Regular", ui-monospace, monospace', fontVariantNumeric: 'tabular-nums', color: r.green ? 'var(--pos)' : r.dim ? 'var(--color-text-secondary)' : undefined }}>{r.v}</span>
                 </div>
               ))}
             </div>
@@ -646,7 +646,7 @@ export default function OpeningBalancesPage() {
                       onClick={() => delLine(l.id)}
                       title="Remove"
                       style={{ width: 34, height: 36, border: 'none', background: 'transparent', color: 'var(--color-text-tertiary)', cursor: 'pointer', borderRadius: 7, fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                      onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FCEBEB'; (e.currentTarget as HTMLElement).style.color = '#A32D2D'; }}
+                      onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'var(--status-late-tint)'; (e.currentTarget as HTMLElement).style.color = 'var(--status-late)'; }}
                       onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; (e.currentTarget as HTMLElement).style.color = 'var(--color-text-tertiary)'; }}
                     >
                       <Icon name="trash" size={15} />
@@ -671,8 +671,8 @@ export default function OpeningBalancesPage() {
                 Totaux
                 <span style={{
                   fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 20,
-                  background: Math.abs(ecart) < 0.5 ? '#E7F3E2' : '#FCEBEB',
-                  color:      Math.abs(ecart) < 0.5 ? '#276C2B' : '#A32D2D',
+                  background: Math.abs(ecart) < 0.5 ? 'var(--status-paid-tint)' : 'var(--status-late-tint)',
+                  color:      Math.abs(ecart) < 0.5 ? 'var(--status-paid)' : 'var(--status-late)',
                 }}>
                   {Math.abs(ecart) < 0.5 ? 'Équilibrée ✓' : `Écart ${grp(ecart)}${ecart > 0 ? ' D' : ' C'}`}
                 </span>
@@ -686,17 +686,17 @@ export default function OpeningBalancesPage() {
             <div style={{
               display: 'flex', alignItems: 'center', gap: 12, padding: '13px 20px',
               fontSize: 12.5, fontWeight: 600,
-              background: banner.ok ? '#E7F3E2' : '#FCF3E8',
-              color:      banner.ok ? '#226B2A' : '#8A5A12',
+              background: banner.ok ? 'var(--status-paid-tint)' : 'var(--status-partial-tint)',
+              color:      banner.ok ? 'var(--status-paid)' : 'var(--status-partial)',
             }}>
               <Icon name={banner.ok ? 'circle-check-filled' : 'alert-triangle'} size={18} style={{ flexShrink: 0 }} />
               <div style={{ flex: 1 }}>{banner.text}</div>
               {!banner.ok && (
                 <button
                   onClick={autoBalance}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', borderRadius: 'var(--border-radius-md)', fontSize: 12, fontWeight: 700, cursor: 'pointer', border: 'none', background: '#8A5207', color: '#fff', whiteSpace: 'nowrap', boxShadow: '0 1px 2px rgba(0,0,0,0.12)' }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#95590A'; }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#8A5207'; }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', borderRadius: 'var(--border-radius-md)', fontSize: 12, fontWeight: 700, cursor: 'pointer', border: 'none', background: 'var(--status-partial)', color: '#fff', whiteSpace: 'nowrap', boxShadow: '0 1px 2px rgba(0,0,0,0.12)' }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#78350F'; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'var(--status-partial)'; }}
                 >
                   <Icon name="arrows-exchange" size={14} /> Mettre l’écart sur 471 (compte d’attente)
                 </button>

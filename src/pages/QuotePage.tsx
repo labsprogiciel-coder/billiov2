@@ -289,7 +289,7 @@ export default function QuotePage() {
                 </div>
               )}
               {quote.expSoon && quote.status === 'sent' && (
-                <div className="rail-due-sub" style={{ color: '#B45309' }}>
+                <div className="rail-due-sub" style={{ color: 'var(--status-partial)' }}>
                   <Icon name="clock-pause" ariaHidden />
                   Expire bientôt
                 </div>
@@ -342,7 +342,7 @@ export default function QuotePage() {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--color-text-secondary)' }}>Valide jusqu'au</span>
-                  <span style={{ fontWeight: 600, color: quote.status === 'expired' ? '#A32D2D' : undefined }}>{fmtDateLong(quote.valid)}</span>
+                  <span style={{ fontWeight: 600, color: quote.status === 'expired' ? 'var(--status-late)' : undefined }}>{fmtDateLong(quote.valid)}</span>
                 </div>
               </div>
             </div>

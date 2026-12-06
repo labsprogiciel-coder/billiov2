@@ -163,9 +163,9 @@ export default function JournalsPage() {
     >
         <KPIStrip items={[
           { icon: 'notebook', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Écritures', value: entries.length, sub: `${postedCount} comptabilisées` },
-          { icon: 'trending-up', iconBg: '#E7F3E2', iconColor: '#276C2B', label: 'Mouvement total', value: fmtCompact(totalMvt), unit: 'F CFA', sub: 'Débit total comptabilisé' },
-          { icon: 'edit', iconBg: '#FAEEDA', iconColor: '#8A5207', label: 'Brouillons', value: draftCount, sub: 'En attente de comptabilisation' },
-          { icon: allBalanced ? 'circle-check' : 'alert-triangle', iconBg: allBalanced ? '#E7F3E2' : '#FCEBEB', iconColor: allBalanced ? '#276C2B' : '#A32D2D', label: 'Contrôle', value: allBalanced ? 'OK' : 'Erreur', sub: 'Équilibre des écritures' },
+          { icon: 'trending-up', iconBg: 'var(--status-paid-tint)', iconColor: 'var(--status-paid)', label: 'Mouvement total', value: fmtCompact(totalMvt), unit: 'F CFA', sub: 'Débit total comptabilisé' },
+          { icon: 'edit', iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)', label: 'Brouillons', value: draftCount, sub: 'En attente de comptabilisation' },
+          { icon: allBalanced ? 'circle-check' : 'alert-triangle', iconBg: allBalanced ? 'var(--status-paid-tint)' : 'var(--status-late-tint)', iconColor: allBalanced ? 'var(--status-paid)' : 'var(--status-late)', label: 'Contrôle', value: allBalanced ? 'OK' : 'Erreur', sub: 'Équilibre des écritures' },
         ]} />
 
         <div className="acc-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -229,7 +229,7 @@ export default function JournalsPage() {
 
           {filtered.length > 0 && (
             <div className="jr-foot">
-              <span>Total affiché : débit {fmt(shownD)} · crédit {fmt(shownC)} · {Math.round(shownD) === Math.round(shownC) ? <b style={{ color: '#276C2B' }}>équilibré</b> : <b style={{ color: '#A32D2D' }}>déséquilibré</b>}</span>
+              <span>Total affiché : débit {fmt(shownD)} · crédit {fmt(shownC)} · {Math.round(shownD) === Math.round(shownC) ? <b style={{ color: 'var(--status-paid)' }}>équilibré</b> : <b style={{ color: 'var(--status-late)' }}>déséquilibré</b>}</span>
               <span>{Math.min(shown, filtered.length)} sur {filtered.length}
                 {shown < filtered.length && <button type="button" className="btn btn-sm" style={{ marginLeft: 10 }} onClick={() => setShown(n => n + PAGE)}>Afficher plus</button>}</span>
             </div>
