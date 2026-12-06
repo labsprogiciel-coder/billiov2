@@ -1,4 +1,4 @@
-// One value read on a Coffre document (PRO-193). Read by the model it wears the violet AI style; a click turns it
+// One value read on a Coffre document (PRO-193). Read by the model it wears the violet AI style and a « Lu par l'IA » pill; a click turns it
 // into a field to correct (Enter saves, Escape cancels). A corrected value shows plain, with who corrected it.
 
 import { useState } from 'react';
@@ -65,12 +65,20 @@ export default function ReadField({ label, display, state, meta, initial, input,
     );
   }
 
+  // The pill shares the label row so the value keeps the field's full width (the drawer cells are narrow)
   const body = (
     <>
-      <span className="vault-field-label">{label}</span>
+      <span className="vault-field-head">
+        <span className="vault-field-label">{label}</span>
+        {ai && (
+          <span className="vault-ai-pill">
+            <Icon name="sparkles" size={12} ariaHidden />
+            Lu par l'IA
+          </span>
+        )}
+      </span>
       <span className="vault-field-value">
-        {ai && <Icon name="sparkles" size={12} className="ai-mark" ariaHidden />}
-        {display || <span className="dt-muted">—</span>}
+        {display ? <span className="vault-field-text">{display}</span> : <span className="dt-muted">—</span>}
         {state === 'ocr-check' && <span className="vault-check">à vérifier</span>}
       </span>
       {state === 'user' && meta?.source === 'user' && meta.by_name && (
