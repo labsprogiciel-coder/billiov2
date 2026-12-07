@@ -171,7 +171,7 @@ export default function StockPage() {
 
   const rowBar = (p: Product) => (
     <IconBar label={`Actions pour ${p.name}`} className="stk-ib">
-      {writable && <IconButton icon="package" label="Entrée de marchandise" onClick={() => entree(p)} />}
+      {writable && <IconButton icon="box-plus" label="Entrée de marchandise" onClick={() => entree(p)} />}
       {writable && <IconButton icon="pencil" label="Corriger le stock" onClick={() => corriger(p)} />}
       <IconButton icon="history" label="Mouvements" onClick={() => openPanel(p.id, 'history')} />
     </IconBar>

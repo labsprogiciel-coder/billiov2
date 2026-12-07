@@ -57,6 +57,15 @@ const groupOf = (text: string) => {
   return row?.closest('tbody')?.querySelector('.dt-group-label')?.textContent;
 };
 const button = (ref: string, label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="Actions pour ${ref}"] [aria-label^="${label}"]`);
+const rowButtons = (ref: string) => [...host.querySelectorAll(`[aria-label="Actions pour ${ref}"] > button, [aria-label="Actions pour ${ref}"] > .dt-menu-root > button`)]
+  .map(b => b.getAttribute('aria-label'));
+/** Opens the row's « ⋯ » and gives its items' text. */
+const openMore = (ref: string) => {
+  act(() => button(ref, 'Autres actions')!.click());
+  return [...host.querySelectorAll(`[aria-label="Actions pour ${ref}"] [role="menuitem"]`)].map(b => b.textContent);
+};
+const menuItem = (ref: string, text: string) => [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="Actions pour ${ref}"] [role="menuitem"]`)]
+  .find(b => b.textContent === text)!;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -111,19 +120,46 @@ describe('QuoteList (lot 3)', () => {
     expect(text).toContain('expire dans 4 j');
   });
 
-  it('offers Accepté, Refusé, Relancer and PDF on a sent quote; « Facturer » on an accepted one', async () => {
+  it('shows Accepté and Refusé on a sent quote, the rest in « ⋯ »; « Facturer » on an accepted one', async () => {
     await render();
-    for (const l of ['Marquer accepté', 'Marquer refusé', 'Relancer', 'Facturer', 'PDF', 'Supprimer']) expect(button('DEV-0121', l)).not.toBeNull();
+    // 3 buttons at most in a row (board « Icônes d’action »)
+    expect(rowButtons('DEV-0121')).toEqual(['Marquer accepté', 'Marquer refusé', 'Autres actions']);
+    expect(button('DEV-0121', 'Marquer accepté')!.className).toBe('ib-btn tone-pay');
+    expect(button('DEV-0121', 'Marquer refusé')!.className).toBe('ib-btn tone-danger');
+    expect(button('DEV-0121', 'Autres actions')!.getAttribute('aria-haspopup')).toBe('menu');
+    // Full labels, coloured icons, Supprimer last after a divider
+    expect(openMore('DEV-0121')).toEqual(['Relancer', 'Facturer', 'Télécharger le PDF', 'Supprimer']);
+    const tones = [...host.querySelectorAll('[role="menuitem"] .dt-mi-ico')].map(e => e.className.replace('dt-mi-ico ', ''));
+    expect(tones).toEqual(['tone-warn', 'tone-brand', 'tone-neutral', 'tone-danger']);
+    expect(menuItem('DEV-0121', 'Supprimer').className).toBe('dt-mi danger dt-mi-sep');
+    act(() => menuItem('DEV-0121', 'Télécharger le PDF').click());
+    expect(state.download).toHaveBeenCalledWith('DEV-0121');
+    expect(host.querySelector('[role="menu"]')).toBeNull();
     expect(button('DEV-0109', 'Marquer accepté')).toBeNull();
     expect(host.querySelector('[aria-label="Facturer le devis DEV-0109"]')).not.toBeNull();
-    act(() => button('DEV-0121', 'PDF')!.click());
-    expect(state.download).toHaveBeenCalledWith('DEV-0121');
+  });
+
+  it('keeps the 3 actions of a draft visible, Supprimer after a separator', async () => {
+    await render();
+    expect(rowButtons('DEV-0124')).toEqual(['Modifier', 'PDF', 'Supprimer']);
+    expect(button('DEV-0124', 'Modifier')!.className).toBe('ib-btn tone-brand');
+    expect(button('DEV-0124', 'PDF')!.className).toBe('ib-btn tone-neutral');
+    expect(button('DEV-0124', 'Supprimer')!.className).toBe('ib-btn tone-danger');
+    expect(button('DEV-0124', 'Supprimer')!.previousElementSibling!.className).toBe('ib-sep');
+  });
+
+  it('leaves Supprimer out for who may not delete, still 3 buttons at most', async () => {
+    await render({ deletable: false });
+    expect(rowButtons('DEV-0121')).toEqual(['Marquer accepté', 'Marquer refusé', 'Autres actions']);
+    expect(openMore('DEV-0121')).toEqual(['Relancer', 'Facturer', 'Télécharger le PDF']);
+    expect(rowButtons('DEV-0124')).toEqual(['Modifier', 'PDF']);
   });
 
   it('invoices a sent quote straight from its row', async () => {
     const onConvert = vi.fn();
     await render({ onConvert });
-    act(() => button('DEV-0121', 'Facturer')!.click());
+    openMore('DEV-0121');
+    act(() => menuItem('DEV-0121', 'Facturer').click());
     expect(onConvert).toHaveBeenCalledWith(expect.objectContaining({ id: 'DEV-0121' }));
   });
 

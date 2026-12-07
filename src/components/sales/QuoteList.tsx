@@ -13,7 +13,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { invoiceRef } from '@/lib/invoice-number';
 import DataTable, { SummaryStrip, type Column, type RowGroup, type StatusFilter } from '@/components/DataTable';
-import IconBar, { IconButton } from '@/components/IconBar';
+import IconBar, { type IconAction } from '@/components/IconBar';
 import { useApp } from '@/context/AppContext';
 import { OwnerFilter, ReassignControl } from '@/components/owner/OwnerControls';
 import { usePermissions } from '@/lib/use-permissions';
@@ -129,34 +129,33 @@ export default function QuoteList({ writable, deletable, onOpen, onEdit, onConve
     ? <span className="quo-covered" aria-hidden="true">{cell(q)}</span>
     : cell(q));
 
+  // At most 3 buttons per row (board « Icônes d’action »): a sent quote keeps Accepté and
+  // Refusé, the rest (Relancer, Facturer, PDF, Supprimer) goes into « ⋯ »
   const rowBar = (q: Quote) => {
     const answering = answer.busy !== null;
-    const items: ReactNode[] = [];
+    const answerHint = answer.busy === q.id ? 'Enregistrement…' : 'Patientez';
+    const actions: IconAction[] = [];
     if (writable && q.status === 'sent') {
-      items.push(
-        <IconButton key="acc" icon="check" label="Marquer accepté" onClick={() => reply(q, 'accepted')} disabled={answering} hint={answer.busy === q.id ? 'Enregistrement…' : 'Patientez'} />,
-        <IconButton key="dec" icon="x" label="Marquer refusé" onClick={() => reply(q, 'declined')} disabled={answering} hint={answer.busy === q.id ? 'Enregistrement…' : 'Patientez'} />,
+      actions.push(
+        { key: 'acc', icon: 'check', label: 'Marquer accepté', forward: true, onClick: () => reply(q, 'accepted'), disabled: answering, hint: answerHint },
+        { key: 'dec', icon: 'x', label: 'Marquer refusé', forward: true, onClick: () => reply(q, 'declined'), disabled: answering, hint: answerHint },
       );
-      if (!quoteLapsed(q, today)) items.push(<IconButton key="rem" icon="bell" label="Relancer" onClick={() => remind.open(q.id)} />);
+      if (!quoteLapsed(q, today)) actions.push({ key: 'rem', icon: 'bell', label: 'Relancer', onClick: () => remind.open(q.id) });
       // The client said yes by phone: invoice it straight away, as the quote page allows
-      items.push(<IconButton key="inv" icon="arrow-right" label="Facturer" onClick={() => onConvert(q)} />);
+      actions.push({ key: 'inv', icon: 'arrow-right', label: 'Facturer', onClick: () => onConvert(q) });
     }
     if (writable && q.status === 'draft') {
-      items.push(<IconButton key="edit" icon="edit" label="Modifier" onClick={() => (onEdit ?? onOpen)(q.id)} />);
+      actions.push({ key: 'edit', icon: 'edit', label: 'Modifier', forward: true, onClick: () => (onEdit ?? onOpen)(q.id) });
     }
     if (writable && quoteUrgency(q, today) === 'done' && q.status !== 'sent') {
-      items.push(<IconButton key="dup" icon="copy" label="Dupliquer" onClick={() => onDuplicate(q.id)} disabled={duplicating} hint="Copie en cours…" />);
+      actions.push({ key: 'dup', icon: 'copy', label: 'Dupliquer', onClick: () => onDuplicate(q.id), disabled: duplicating, hint: 'Copie en cours…' });
     }
-    items.push(<IconButton key="pdf" icon="download" label="PDF" onClick={() => void pdf.download(q.id)} disabled={pdf.downloading !== null || !pdf.ready} hint={pdf.downloading ? 'PDF en cours…' : 'Patientez'} />);
-    return (
-      <IconBar
-        label={`Actions pour ${q.id}`}
-        className="quo-ib"
-        trailing={deletable ? <IconButton icon="trash" label="Supprimer" danger onClick={() => onDelete(q.id)} /> : undefined}
-      >
-        {items}
-      </IconBar>
-    );
+    actions.push({
+      key: 'pdf', icon: 'download', label: 'PDF', menuLabel: 'Télécharger le PDF', onClick: () => void pdf.download(q.id),
+      disabled: pdf.downloading !== null || !pdf.ready, hint: pdf.downloading ? 'PDF en cours…' : 'Patientez',
+    });
+    if (deletable) actions.push({ key: 'del', icon: 'trash', label: 'Supprimer', danger: true, onClick: () => onDelete(q.id) });
+    return <IconBar label={`Actions pour ${q.id}`} className="quo-ib" actions={actions} />;
   };
 
   const nextStep = (q: Quote) => {

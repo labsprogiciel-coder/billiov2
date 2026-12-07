@@ -1978,6 +1978,7 @@ html[data-ui="v2"] .page-section { display: none; }
 .dt-mi { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 3px; font: inherit; font-size: var(--fs-sm); color: var(--color-text-primary); cursor: pointer; }
 .dt-mi:hover, .dt-mi:focus-visible { background: var(--brand-tint); outline: none; }
 .dt-mi.danger { color: var(--status-late); }
+.dt-mi.danger:hover, .dt-mi.danger:focus-visible { background: var(--status-late-tint); }
 .dt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--color-border-tertiary); color: var(--color-text-secondary); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .dt-foot-sum { margin-left: auto; color: var(--color-text-primary); }
 .dt-foot-sum + .dt-pager { margin-left: 12px; }
@@ -2035,15 +2036,38 @@ html[data-ui="v2"] .page-section { display: none; }
 /* Icon buttons with tooltip and badge (src/components/IconBar.tsx) */
 .ib-bar { display: inline-flex; align-items: center; gap: 4px; }
 .ib-sep { width: 1px; height: 18px; margin: 0 2px; background: var(--color-border-tertiary); }
-.ib-btn { position: relative; width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 1px solid var(--color-border-secondary); border-radius: var(--border-radius-sm, 6px); background: var(--color-background-primary); color: var(--color-text-primary); font: inherit; font-size: var(--fs-md); cursor: pointer; }
-.ib-btn:hover { background: var(--brand-tint); border-color: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--brand); }
-.ib-btn.danger:hover { background: var(--status-late-tint); border-color: var(--status-late-border); color: var(--status-late); }
+.ib-btn { position: relative; width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 1px solid var(--color-border-secondary); border-radius: var(--border-radius-sm, 6px); background: var(--color-background-primary); color: var(--color-text-secondary); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.ib-btn.more-btn { padding: 0; }
+/* Colour by action family (src/lib/icon-tone.ts): on the icon only, the frame stays
+   neutral; hover and focus tint the background with the same family. An .ib-btn with
+   no tone (a « ⋯ » drawn elsewhere) is neutral. */
+.ib-btn.tone-pay { color: var(--status-paid); }
+.ib-btn.tone-warn { color: var(--status-partial); }
+.ib-btn.tone-danger { color: var(--status-late); }
+.ib-btn.tone-brand { color: var(--brand); }
+.ib-btn.tone-neutral { color: var(--color-text-secondary); }
+.ib-btn:hover, .ib-btn:focus-visible, .ib-btn[aria-expanded="true"] { background: var(--color-background-secondary); border-color: color-mix(in srgb, var(--color-text-secondary) 35%, transparent); }
+.ib-btn.tone-pay:hover, .ib-btn.tone-pay:focus-visible { background: var(--status-paid-tint); border-color: var(--status-paid-border); }
+.ib-btn.tone-warn:hover, .ib-btn.tone-warn:focus-visible { background: var(--status-partial-tint); border-color: var(--status-partial-border); }
+.ib-btn.tone-danger:hover, .ib-btn.tone-danger:focus-visible { background: var(--status-late-tint); border-color: var(--status-late-border); }
+.ib-btn.tone-brand:hover, .ib-btn.tone-brand:focus-visible { background: var(--brand-tint); border-color: color-mix(in srgb, var(--brand) 30%, transparent); }
+.dt-mi-ico { display: inline-flex; flex: none; color: var(--color-text-secondary); }
+.dt-mi-ico.tone-pay { color: var(--status-paid); }
+.dt-mi-ico.tone-warn { color: var(--status-partial); }
+.dt-mi-ico.tone-danger { color: var(--status-late); }
+.dt-mi-ico.tone-brand { color: var(--brand); }
+.dt-mi-sep { border-top: 1px solid var(--color-border-tertiary); border-radius: 0 0 3px 3px; margin-top: 2px; }
+.dt-mi:disabled { cursor: default; opacity: 0.5; }
+.dt-mi:disabled:hover { background: none; }
+.dt-mi-hint { margin-left: auto; padding-left: 10px; color: var(--color-text-tertiary); font-size: var(--fs-xs); }
 .ib-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-.ib-btn[aria-disabled="true"] { cursor: default; opacity: 0.45; background: var(--color-background-primary); border-color: var(--color-border-secondary); color: var(--color-text-secondary); }
+/* Inactive: grey whatever its family, hover included */
+.ib-btn.ib-btn[aria-disabled="true"] { cursor: default; opacity: 0.45; background: var(--color-background-primary); border-color: var(--color-border-secondary); color: var(--color-text-secondary); }
 .ib-badge { position: absolute; top: -5px; right: -5px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px; background: var(--status-late); color: var(--color-background-primary); font-size: var(--fs-2xs); font-weight: 700; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ib-tip { position: absolute; bottom: calc(100% + 6px); right: -4px; z-index: 30; padding: 4px 7px; border-radius: 5px; background: var(--color-text-primary); color: var(--color-background-primary); font-size: var(--fs-2xs); font-weight: 600; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s ease; }
 .ib-btn:hover .ib-tip, .ib-btn:focus-visible .ib-tip { opacity: 1; visibility: visible; }
 .ib-btn[aria-disabled="true"]:hover .ib-tip, .ib-btn[aria-disabled="true"]:focus-visible .ib-tip { opacity: 1; }
+.ib-btn[aria-expanded="true"] .ib-tip, .ib-btn[aria-expanded="true"]:hover .ib-tip, .ib-btn[aria-expanded="true"]:focus-visible .ib-tip { opacity: 0; visibility: hidden; }
 
 /* ── Facturation tables (PRO-165, src/components/sales) ─────────────────── */
 .dt-status { display: inline-block; font-size: var(--fs-2xs); font-weight: 700; line-height: normal; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
