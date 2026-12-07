@@ -1976,16 +1976,16 @@ html[data-ui="v2"] .page-section { display: none; }
 .dt-pager button:disabled { opacity: 0.4; cursor: default; }
 .dt-gap { color: var(--color-text-tertiary); padding: 0 2px; }
 .dt-strip { display: grid; gap: 10px; margin: 0 0 12px; }
-.dt-strip > div { padding: 12px 14px; background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); display: grid; gap: 2px; align-content: start; min-width: 0; }
-.dt-strip dt { color: var(--color-text-secondary); font-size: var(--fs-xs); font-weight: 600; }
+.dt-strip > div { padding: 12px 14px; background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); display: grid; gap: 4px; align-content: start; min-width: 0; }
+.dt-strip dt { color: var(--color-text-tertiary); font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dt-strip dd { margin: 0; }
 .dt-strip-value { font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dt-strip-value small { font-size: var(--fs-xs); color: var(--color-text-tertiary); margin-left: 4px; font-weight: 600; }
+.dt-strip-value small { font-size: var(--fs-xs); color: var(--color-text-tertiary); margin-left: 5px; font-weight: 400; }
 .dt-strip-note { font-size: var(--fs-xs); color: var(--color-text-tertiary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt-strip-note.late { color: var(--status-late); font-weight: 600; }
 .dt-strip-note.good { color: var(--status-paid); font-weight: 600; }
 .dt-strip-delta-row { line-height: 1; }
-.dt-strip-delta { display: inline-block; font-size: var(--fs-2xs); font-weight: 600; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--color-background-secondary); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dt-strip-delta { display: inline-block; font-size: var(--fs-2xs); font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: 999px; background: var(--color-background-secondary); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dt-strip-delta.good { background: var(--status-paid-tint); color: var(--status-paid); }
 .dt-strip-delta.late { background: var(--status-late-tint); color: var(--status-late); }
 @media (max-width: 760px) {
