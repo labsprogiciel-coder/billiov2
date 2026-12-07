@@ -71,9 +71,6 @@ export default function InvoicesPage() {
     }
   };
 
-  // Sending happens from the invoice page's send dialog (email / WhatsApp)
-  const openSend = (id: string) => navigate(`/invoices/${id}`, { state: { openSend: true } });
-
   if (loading) return <PageSkeleton title="Factures" subtitle="Gérez et suivez vos factures" metrics={4} rows={6} />;
 
   return (
@@ -89,7 +86,6 @@ export default function InvoicesPage() {
       <InvoiceList
         writable={writable}
         onOpen={id => navigate(`/invoices/${id}`)}
-        onSend={openSend}
         onDownload={id => void downloadPdf(id)}
         downloading={downloadingId !== null}
         showLate={showLate}

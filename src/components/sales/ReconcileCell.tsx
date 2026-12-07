@@ -1,43 +1,38 @@
-// « À rapprocher » / « Rapproché » on a payment (PRO-175). An admin or an accountant ticks it once they found the
-// payment on the bank or Mobile Money statement; the database stamps who and when.
-import { useState } from 'react';
+// « À rapprocher » / « Rapproché » on a payment (PRO-175), or its status when it
+// isn't completed. An admin or an accountant ticks it once they found the
+// payment on the bank or Mobile Money statement; the database stamps who and
+// when. The pill gives way to the row's icon button on hover or focus
+// (payments.css); saving and the green line live in useReconcileFlow.
 import StatusPill from '@/components/sales/StatusPill';
-import { useApp } from '@/context/AppContext';
-import { usePermissions } from '@/lib/use-permissions';
-import { setPaymentReconciled } from '@/lib/api/payments';
-import { RECONCILE_STATUS, reconcileStatus } from '@/lib/sales-tables';
+import IconBar, { IconButton } from '@/components/IconBar';
+import { PAYMENT_STATUS, RECONCILE_STATUS, reconcileStatus } from '@/lib/sales-tables';
 import { fmtDate } from '@/data';
 import type { Payment } from '@/lib/schemas';
 
-export default function ReconcileCell({ payment }: { payment: Payment }) {
-  const { orgId, setPayments, showToast } = useApp();
-  const { postable } = usePermissions();
-  const [busy, setBusy] = useState(false);
+interface Props {
+  payment: Payment;
+  /** Ticks it (true) or takes the tick back (false); absent for who may not. */
+  onToggle?: (reconciled: boolean) => void;
+  /** Another payment is being saved */
+  busy?: boolean;
+}
+
+export default function ReconcileCell({ payment, onToggle, busy }: Props) {
   const state = reconcileStatus(payment);
-  if (state === 'none') return <span className="dt-muted">—</span>;
+  if (state === 'none') return <span className="pl-state"><StatusPill {...PAYMENT_STATUS[payment.status]} /></span>;
 
-  const by = payment.reconciledAt ? `Rapproché le ${fmtDate(payment.reconciledAt.slice(0, 10))}${payment.reconciledByName ? ` par ${payment.reconciledByName}` : ''}` : undefined;
-  async function toggle() {
-    setBusy(true);
-    try {
-      const next = await setPaymentReconciled(orgId, payment, state === 'to_match');
-      setPayments(prev => prev.map(p => p.id === next.id ? next : p));
-    } catch (err) {
-      console.error('[setPaymentReconciled]', err);
-      showToast('Le rapprochement n’a pas pu être enregistré. Réessayez.', true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const by = payment.reconciledAt
+    ? `Rapproché le ${fmtDate(payment.reconciledAt.slice(0, 10))}${payment.reconciledByName ? ` par ${payment.reconciledByName}` : ''}`
+    : undefined;
   return (
-    <span className="reco-cell" title={by}>
+    <span className="pl-state" title={by}>
       <StatusPill {...RECONCILE_STATUS[state]} />
-      {postable && (
-        <button type="button" className="reco-btn" onClick={e => { e.stopPropagation(); toggle(); }} disabled={busy}
-          aria-label={state === 'to_match' ? `Marquer le paiement ${payment.id} comme rapproché` : `Annuler le rapprochement du paiement ${payment.id}`}>
-          {state === 'to_match' ? 'Rapprocher' : 'Annuler'}
-        </button>
+      {onToggle && (
+        <IconBar label={`Actions pour le paiement ${payment.id}`} className="pl-ib">
+          {state === 'to_match'
+            ? <IconButton icon="circle-check" label="Rapprocher" onClick={() => onToggle(true)} disabled={busy} hint="Patientez" />
+            : <IconButton icon="circle-x" label="Retirer le rapprochement" onClick={() => onToggle(false)} disabled={busy} hint="Patientez" />}
+        </IconBar>
       )}
     </span>
   );

@@ -5,6 +5,8 @@
 // the line pauses the countdown. As a table row (`colSpan`) or a block (cards).
 // Screen readers: a live region is only read out when its content changes after
 // it is in the page, so a hidden one is mounted empty and filled just after.
+// Without onUndo (nothing to take back, e.g. a reminder prepared), the button
+// reads « Fermer » and removes the line at once.
 
 import { useEffect, useState, type FocusEvent, type ReactNode } from 'react';
 import Icon from '@/components/Icon';
@@ -15,7 +17,8 @@ export interface ConfirmRowProps {
   text: ReactNode;
   /** Grey detail after it, e.g. « FACT-2026-0031 · Kossi BTP ». */
   sub?: ReactNode;
-  onUndo: () => void | Promise<void>;
+  /** Takes the action back; absent, the line offers « Fermer » instead. */
+  onUndo?: () => void | Promise<void>;
   onExpire: () => void;
   delay?: number;
   /** Renders a <tr> with one cell over this many columns; without it, a block. */
@@ -23,8 +26,10 @@ export interface ConfirmRowProps {
   className?: string;
 }
 
+const noop = () => {};
+
 export default function ConfirmRow({ text, sub, onUndo, onExpire, delay = UNDO_DELAY_MS, colSpan, className }: ConfirmRowProps) {
-  const { busy, error, undo, hold, release } = useUndoable({ onUndo, onExpire, delay });
+  const { busy, error, undo, hold, release } = useUndoable({ onUndo: onUndo ?? noop, onExpire, delay });
   const [announce, setAnnounce] = useState(false);
   useEffect(() => { const t = setTimeout(() => setAnnounce(true), 0); return () => clearTimeout(t); }, []);
 
@@ -49,9 +54,13 @@ export default function ConfirmRow({ text, sub, onUndo, onExpire, delay = UNDO_D
         {sub && <span className="confirm-sub">{sub}</span>}
         {error && <span className="confirm-err">Annulation impossible : {error}</span>}
       </span>
-      <button type="button" className="confirm-undo" onClick={() => { void undo(); }} disabled={busy} aria-busy={busy || undefined}>
-        {busy ? 'Annulation…' : 'Annuler'}
-      </button>
+      {onUndo ? (
+        <button type="button" className="confirm-undo" onClick={() => { void undo(); }} disabled={busy} aria-busy={busy || undefined}>
+          {busy ? 'Annulation…' : 'Annuler'}
+        </button>
+      ) : (
+        <button type="button" className="confirm-undo" onClick={onExpire}>Fermer</button>
+      )}
     </div>
   );
 

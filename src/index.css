@@ -2013,8 +2013,8 @@ html[data-ui="v2"] .page-section { display: none; }
 .confirm-block { border: 1px solid var(--status-paid-border); border-radius: var(--border-radius-md); }
 .confirm-ic { flex: none; }
 .confirm-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.confirm-main { font-weight: 600; }
-.confirm-sub { font-size: var(--fs-xs); color: var(--color-text-secondary); }
+.confirm-main { font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.confirm-sub { font-size: var(--fs-xs); color: var(--color-text-secondary); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .confirm-err { flex-basis: 100%; font-size: var(--fs-xs); font-weight: 600; color: var(--status-late); }
 .confirm-undo { flex: none; border: 0; background: none; padding: 2px 4px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--status-paid); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 3px; }
 .confirm-undo:focus-visible { outline: 2px solid var(--status-paid); outline-offset: 1px; }

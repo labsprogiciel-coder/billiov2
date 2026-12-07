@@ -45,7 +45,7 @@ async function renderList(role: UserRole): Promise<string> {
   const { default: InvoiceList } = await import('@/components/sales/InvoiceList');
   const writable = role !== 'observer';
   return renderToStaticMarkup(createElement(MemoryRouter, null,
-    createElement(InvoiceList, { writable, onOpen: () => {}, onSend: () => {}, onDownload: () => {}, downloading: false })));
+    createElement(InvoiceList, { writable, onOpen: () => {}, onDownload: () => {}, downloading: false })));
 }
 
 describe('invoice list per role (PRO-174)', () => {
@@ -59,6 +59,9 @@ describe('invoice list per role (PRO-174)', () => {
     expect(html.includes('type="checkbox"'), 'row checkboxes').toBe(role === 'admin');
     // Members see their own records: no switch to everyone's
     expect(html.includes('Mes factures'), 'own/all switch').toBe(role !== 'member');
+    // Encaisser and Relancer from the list: the roles that write
+    expect(html.includes('aria-label="Encaisser"'), 'Encaisser').toBe(role !== 'observer');
+    expect(html.includes('aria-label="Relancer"'), 'Relancer').toBe(role !== 'observer');
   });
 });
 
@@ -79,11 +82,11 @@ describe('invoice page per role (PRO-174)', () => {
     expect(html).toContain(issued.subject);
     const credits = role === 'admin' || role === 'accountant';
     expect(/Créer un avoir|Émettre un avoir/.test(html), 'credit note').toBe(credits);
-    expect(html.includes('Enregistrer un paiement'), 'record a payment').toBe(role !== 'observer');
-    expect(/Envoyer|Relancer/.test(html), 'send').toBe(role !== 'observer');
+    expect(/aria-label="Encaisser[" ]/.test(html), 'record a payment').toBe(role !== 'observer');
+    expect(/aria-label="Relancer[" ]/.test(html), 'send a reminder').toBe(role !== 'observer');
     // An issued invoice is corrected with a credit note, never edited (DGI)
     expect(html.includes('Modifier la facture'), 'edit panel').toBe(false);
-    expect(/>\s*Modifier\s*<\/button>/.test(html), 'edit button').toBe(false);
+    expect(/aria-label="Modifier[" ]/.test(html), 'edit button').toBe(false);
     expect(html.includes('<span data-menu-item="">Modifier</span>'), '« Modifier » in Autres actions').toBe(false);
   });
 
@@ -92,10 +95,12 @@ describe('invoice page per role (PRO-174)', () => {
     const draft = data.INITIAL_INVOICES.find(i => i.status === 'draft');
     if (!draft) return;
     const html = await renderInvoice(role, draft.id);
-    expect(html.includes('Autres actions'), 'more actions').toBe(role !== 'observer');
     expect(html.includes('<span data-menu-item="">Supprimer la facture</span>'), 'delete a draft').toBe(role === 'admin');
+    expect(/aria-label="Dupliquer[" ]/.test(html), 'duplicate').toBe(role !== 'observer');
     // The same pattern the issued invoice is checked with finds a draft's edit button
-    expect(/>\s*Modifier\s*<\/button>/.test(html), 'edit button').toBe(role !== 'observer');
+    expect(/aria-label="Modifier[" ]/.test(html), 'edit button').toBe(role !== 'observer');
+    // A draft is not payable yet
+    expect(/aria-label="Encaisser[" ]/.test(html), 'record a payment').toBe(false);
     expect(html.includes('Émettre la facture'), 'issue').toBe(role !== 'observer');
   });
 });

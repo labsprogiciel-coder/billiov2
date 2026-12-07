@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CreditNote, Invoice, Payment } from '@/lib/schemas';
-import { clientBalance, expectedSalesEntry, invoiceActivity, invoiceBadge } from '@/lib/invoice-view';
+import { expectedSalesEntry, invoiceActivity, invoiceBadge } from '@/lib/invoice-view';
 
 const today = '2026-11-14';
 const inv = (over: Partial<Invoice> = {}): Invoice =>
@@ -33,13 +33,6 @@ describe('invoiceActivity', () => {
   });
   it('shows only the creation of a draft', () => {
     expect(invoiceActivity(inv({ status: 'draft' }), [], [], String, today).map(e => e.text)).toEqual(['Brouillon créé']);
-  });
-});
-
-describe('clientBalance', () => {
-  it('sums what the client still owes on its open invoices', () => {
-    const invoices = [inv(), inv({ id: 'I2', status: 'paid' }), inv({ id: 'I3', client: 'X' }), inv({ id: 'I4', status: 'pending', amount: 1_000 })];
-    expect(clientBalance('KB', invoices, [pay(18_000, '2026-10-02')], [])).toBe(101_000);
   });
 });
 

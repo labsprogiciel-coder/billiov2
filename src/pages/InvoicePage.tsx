@@ -6,7 +6,9 @@ import posthog from 'posthog-js';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import ConfirmModal from '@/components/ConfirmModal';
-import PaymentDialog, { type PaymentDialogValues } from '@/components/PaymentDialog';
+import ConfirmRow from '@/components/ConfirmRow';
+import IconBar, { IconButton } from '@/components/IconBar';
+import type { PaymentDialogInvoice } from '@/components/PaymentDialog';
 import SendDocumentDialog, { type SendChannel } from '@/components/SendDocumentDialog';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
@@ -16,7 +18,8 @@ import { originalOrCopy, partiesAtIssue } from '@/lib/invoice-copy';
 import { invoiceRef, isIssuedLockedError } from '@/lib/invoice-number';
 import { createActivity } from '@/lib/api/activities';
 import { deleteInvoiceEntries, recordInvoiceIssuanceEntry } from '@/lib/api/accounting';
-import { settleInvoicePayment } from '@/lib/api/payments';
+import { usePaymentFlow } from '@/lib/use-payment-flow';
+import { paymentOutcomeSub, reminderConfirmSub, reminderConfirmText, type ReminderChannel } from '@/lib/payment-flow';
 import { updateQuote } from '@/lib/api/quotes';
 import { invoiceBalance, daysOverdue, todayISO } from '@/lib/invoice-status';
 import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-payment-methods';
@@ -32,7 +35,6 @@ import { renderInvoicePdf } from '@/lib/render-pdf';
 import { paymentUrlForInvoice } from '@/lib/api/payment-links';
 import { downloadBlob } from '@/lib/download';
 import { getFiscalIdLabel } from '@/lib/ohada';
-import { PAY_METHOD_LABEL, paymentRef } from '@/lib/payment-form';
 import type { Activity, CreditNote, LineItem, ServiceWithholdingScenario } from '@/lib/schemas';
 import { splitDocument, taxSummary, vatRows } from '@/lib/tax-groups';
 import { chargesVat, documentHasVat } from '@/lib/vat';
@@ -61,7 +63,7 @@ const BillioLogoSvg = () => (
 export default function InvoicePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { invoices, quotes, setQuotes, setInvoices, payments, setPayments, setActivity, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, userLabel, branding } = useApp();
+  const { invoices, quotes, setQuotes, setInvoices, payments, setActivity, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, userLabel, branding } = useApp();
   // The organisation's logo on the document (PRO-252)
   const { logo } = useOrgBranding();
   // The stamp question (PRO-252), when the organisation has a stamp
@@ -78,7 +80,6 @@ export default function InvoicePage() {
   const openSendRequested = (location.state as { openSend?: boolean } | null)?.openSend === true;
   const [busyAction, setBusyAction] = useState<'duplicate' | 'issue' | null>(null);
   const [lines, setLines] = useState<LineItem[]>([]);
-  const [payDialog, setPayDialog] = useState(false);
   const [linesError, setLinesError] = useState(false);
   const [linesLoading, setLinesLoading] = useState(true);
 
@@ -88,6 +89,11 @@ export default function InvoicePage() {
   // Goes up once a posting to the books has finished, so the side panel reads the entries again
   const [ledgerTick, setLedgerTick] = useState(0);
   const bumpLedger = () => setLedgerTick(t => t + 1);
+  // « Encaisser »: the shared payment dialog, then a green line with « Annuler »
+  // in the Règlement card instead of a toast; the books are read again either way
+  const pay = usePaymentFlow({ style: 'short', sub: c => paymentOutcomeSub(c), onPaid: bumpLedger, onUndone: bumpLedger });
+  // The reminder just handed to the email app or WhatsApp, shown in « À faire » (no undo: nothing was sent by Billio)
+  const [reminded, setReminded] = useState<{ key: number; invoiceId: string; channel: ReminderChannel } | null>(null);
 
   useEffect(() => {
     if (!id || !orgId) return;
@@ -161,7 +167,14 @@ export default function InvoicePage() {
       setActivity(prev => prev.filter(a => a !== entry));
       showToast('L\'envoi n\'a pas pu être enregistré dans l\'historique.', true);
     });
+    if (sendKind === 'reminder') setReminded({ key: Date.now(), invoiceId: invoice.id, channel });
     setSendKind(null);
+  };
+
+  // The send dialog needs the payment methods (the message lists them)
+  const openSend = (kind: 'send' | 'reminder') => {
+    if (!paymentMethodsReady) { showToast(paymentMethodsNotReadyMessage(paymentMethodsStatus), true); return; }
+    setSendKind(kind);
   };
 
   // A new draft with the same client, subject and lines, dated today
@@ -299,31 +312,18 @@ export default function InvoicePage() {
 
 
 
-  // Saves the payment from the dialog; a failure is thrown back to it (shown inline, dialog stays open)
-  const handleConfirmPayment = async (values: PaymentDialogValues) => {
-    const res = await settleInvoicePayment(orgId, {
-      invoiceId:          invoice.id,
-      date:               values.date,
-      method:             values.method,
-      ref:                paymentRef(values),
-      amount:             values.amount,
-      clientName:         client.name,
-      recordedBy:         userLabel,
-      tvaRetenue:         values.tvaRetenue,
-      serviceWithholding: values.serviceWithholding,
-    }).catch((err: unknown) => {
-      console.error('Payment recording failed:', err);
-      throw err instanceof Error ? err : new Error('Erreur lors de l\'enregistrement du paiement');
-    });
-    setPayments(prev => prev.some(p => p.id === res.payment.id) ? prev : [{ ...res.payment, client: res.payment.client || invoice.client }, ...prev]);
-    setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: res.invoiceStatus } : i));
-    bumpLedger();
-    setPayDialog(false);
-    showToast(res.balance > 0
-      ? `Paiement de ${fmt(values.amount)} F CFA enregistré — reste ${fmt(res.balance)} F CFA`
-      : `Paiement ${PAY_METHOD_LABEL[values.method]} de ${fmt(values.amount)} F CFA enregistré — facture soldée`);
-    if (!res.accountingOk) showToast('Paiement enregistré, mais l\'écriture comptable a échoué. Vérifiez la comptabilité.', true);
+  const payable = isOverdue || invoice.status === 'pending';
+  const paidHint = invoice.status === 'paid' ? 'Déjà réglée' : undefined;
+  // The payment dialog's invoice, with what the withholdings need (from the lines)
+  const dialogInvoice: PaymentDialogInvoice = {
+    id: invoice.id,
+    ref: invoiceRef(invoice),
+    clientName: client.name,
+    balance,
+    due: invoice.due,
+    withholding: { chargesVat: canInvoiceTVA, vatAmount: tax, netHT: discountedSub, scenario: clientWithholdingScenario },
   };
+  const overdueDays = isOverdue ? Math.max(1, daysOverdue(invoice.due)) : 0;
 
   return (
     <>
@@ -340,37 +340,29 @@ export default function InvoicePage() {
       )}
       documentTitle={`Facture ${invoiceRef(invoice)}`}
       actions={<>
-        <button className="btn" onClick={handleDownloadPDF} disabled={linesLoading || !paymentMethodsReady}>
-          <Icon name="printer" ariaHidden /> PDF
-        </button>
-        {writable && invoice.status === 'draft' && (<>
-          {canEdit && (
-            <button className="btn" onClick={() => navigate(`/invoices/${invoice.id}/edit`)}>
-              <Icon name="edit" ariaHidden /> Modifier
-            </button>
+        <IconBar
+          label={`Actions pour ${invoiceRef(invoice)}`}
+          trailing={canEdit ? <IconButton icon="edit" label="Modifier" onClick={() => navigate(`/invoices/${invoice.id}/edit`)} /> : undefined}
+        >
+          {writable && invoice.status !== 'draft' && (<>
+            <IconButton icon="cash" label="Encaisser" onClick={() => pay.open(dialogInvoice)} disabled={!payable} hint={paidHint} />
+            <IconButton
+              icon="bell" label="Relancer" onClick={() => openSend('reminder')}
+              disabled={!payable} hint={paidHint}
+              badge={isOverdue ? { count: 1, label: `En retard de ${overdueDays}\u00a0j` } : undefined}
+            />
+          </>)}
+          <IconButton icon="download" label="PDF" onClick={() => void handleDownloadPDF()} disabled={linesLoading} hint="Chargement…" />
+          {credits && invoice.status !== 'draft' && (
+            <IconButton icon="receipt" label="Créer un avoir" onClick={openAvoir} disabled={creditable <= 0} hint="Rien à créditer" />
           )}
-          <button className="btn btn-primary" onClick={requestIssue} disabled={busyAction !== null || linesLoading || compliance.checking}>
-            <Icon name="send" ariaHidden /> {busyAction === 'issue' ? 'Émission…' : 'Émettre la facture'}
-          </button>
-        </>)}
-        {writable && (isOverdue || invoice.status === 'pending') && (
-          <button className="btn" onClick={() => setSendKind(isOverdue ? 'reminder' : 'send')} disabled={!paymentMethodsReady}>
-            <Icon name="send" ariaHidden /> {isOverdue ? 'Relancer' : 'Envoyer'}
-          </button>
-        )}
-        {credits && invoice.status !== 'draft' && creditable > 0 && (
-          <button className="btn" onClick={openAvoir}>
-            <Icon name="file-minus" ariaHidden /> Créer un avoir
-          </button>
-        )}
-        {writable && (isOverdue || invoice.status === 'pending') && (
-          <button className="btn btn-primary" onClick={() => setPayDialog(true)}>
-            <Icon name="cash" ariaHidden /> Enregistrer un paiement
-          </button>
-        )}
-        {writable && (
-          <MoreMenu label="Autres actions" items={[
-            { label: busyAction === 'duplicate' ? 'Duplication…' : 'Dupliquer', icon: 'copy', disabled: busyAction !== null || linesLoading, run: handleDuplicate },
+          {writable && (
+            <IconButton icon="copy" label="Dupliquer" onClick={() => void handleDuplicate()} disabled={busyAction !== null || linesLoading} hint={busyAction === 'duplicate' ? 'Duplication…' : 'Chargement…'} />
+          )}
+        </IconBar>
+        {writable && (payable || (invoice.status === 'draft' && canDelete(userRole))) && (
+          <MoreMenu label="Autres actions" className="ib-btn" items={[
+            ...(payable ? [{ label: 'Envoyer la facture', icon: 'send', disabled: !paymentMethodsReady, run: () => openSend('send') }] : []),
             ...(invoice.status === 'draft' && canDelete(userRole) ? [{ label: 'Supprimer la facture', icon: 'trash', danger: true, run: handleDelete }] : []),
           ]} />
         )}
@@ -566,6 +558,22 @@ export default function InvoicePage() {
               vatOnInvoice={vatOnInvoice}
               salesSplit={lines.length ? splitDocument(invoice.amount, lines, discountPct, vatOnInvoice) : undefined}
               showPaymentLink={online !== 'off' && (isOverdue || invoice.status === 'pending')}
+              actions={writable ? {
+                onRemind: payable ? () => openSend('reminder') : undefined,
+                onPay: payable ? () => pay.open(dialogInvoice) : undefined,
+                onIssue: invoice.status === 'draft' ? requestIssue : undefined,
+                issuing: busyAction === 'issue',
+                issueDisabled: busyAction !== null || linesLoading || compliance.checking,
+              } : undefined}
+              paymentConfirm={pay.renderConfirm(invoice.id)}
+              reminderConfirm={reminded?.invoiceId === invoice.id ? (
+                <ConfirmRow
+                  key={reminded.key}
+                  text={reminderConfirmText(client.name)}
+                  sub={reminderConfirmSub(reminded.channel, invoiceRef(invoice))}
+                  onExpire={() => setReminded(null)}
+                />
+              ) : undefined}
             />
 
         </div>
@@ -591,20 +599,7 @@ export default function InvoicePage() {
         />
       );
     })()}
-    {payDialog && (
-      <PaymentDialog
-        invoice={{
-          id: invoice.id,
-          ref: invoiceRef(invoice),
-          clientName: client.name,
-          balance,
-          due: invoice.due,
-          withholding: { chargesVat: canInvoiceTVA, vatAmount: tax, netHT: discountedSub, scenario: clientWithholdingScenario },
-        }}
-        onSubmit={handleConfirmPayment}
-        onClose={() => setPayDialog(false)}
-      />
-    )}
+    {pay.dialog}
       {deleteDialog && (
         <ConfirmModal
           title="Supprimer la facture"
