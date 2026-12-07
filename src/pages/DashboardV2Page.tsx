@@ -126,6 +126,7 @@ export default function DashboardV2Page() {
     >
       <div className="db-grid">
         <div className="db-col">
+          <FigureCards cards={figureCards(f, period, today)} />
           <section className="db-card db-hero" aria-labelledby="db-hero-label">
             <div className="db-hero-top">
               <div className="db-hero-figure">
@@ -155,7 +156,6 @@ export default function DashboardV2Page() {
               <p className="db-compare" title={`${cmp.lead} ${cmp.rest}`}>{cmp.lead} {cmp.rest}</p>
             )}
           </section>
-          <FigureCards cards={figureCards(f, period, today)} />
         </div>
         <div className="db-col">
           <WaitingList
