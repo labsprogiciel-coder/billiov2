@@ -2,20 +2,20 @@
 
 /* Header: name and « PM · Actif » on one line each, next to the close button; the icon bar on its
    own row under them, so the panel's narrow width goes to the name */
-.cr-head.cp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "av title close" ". bar bar"; align-items: center; gap: 8px 10px; }
-.cr-head.cp-head:not(:has(.ib-bar)) { grid-template-areas: "av title close"; }
+.cr-head.cp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "av title bar close"; align-items: center; gap: 8px 10px; }
+.cr-head.cp-head:not(:has(.ib-bar)) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "av title close"; }
 .cp-head .cr-av { grid-area: av; width: 36px; height: 36px; border-radius: 50%; background: var(--brand-tint); color: var(--brand); font-size: var(--fs-sm); }
 .cp-head .cr-title { grid-area: title; min-width: 0; }
 .cp-head .cr-name { font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .cp-head .cr-sub { flex-wrap: nowrap; white-space: nowrap; margin-top: 2px; gap: 3px; font-size: var(--fs-xs); }
 .cp-head .cp-status.active { color: var(--status-paid); font-weight: 600; }
 .cp-head .cp-status.lead { color: var(--status-wait); font-weight: 600; }
-.cp-head .ib-bar { grid-area: bar; justify-self: start; }
+.cp-head .ib-bar { grid-area: bar; justify-self: end; }
 /* At the top of the panel, the tooltips open below the buttons (not clipped by the panel) */
 /* …and grow rightwards: the bar starts at the panel's left edge */
-.cp-head .ib-tip { bottom: auto; top: calc(100% + 6px); left: -4px; right: auto; }
+.cp-head .ib-tip { bottom: auto; top: calc(100% + 6px); left: auto; right: -4px; }
 .cp-head .ib-bar .dt-menu-root { display: inline-flex; }
-.cp-head .cr-close { grid-area: close; align-self: start; }
+.cp-head .cr-close { grid-area: close; }
 
 .cp-block { display: grid; gap: 8px; }
 .cp-block h3 { margin-bottom: 0; }

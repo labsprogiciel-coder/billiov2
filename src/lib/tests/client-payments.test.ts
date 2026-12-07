@@ -174,8 +174,11 @@ describe('ClientRecordPanel actions', () => {
     render();
     const labels = [...host.querySelectorAll('.cr-head .ib-btn')].map(b => b.getAttribute('aria-label'));
     expect(labels).toEqual([
-      'Nouvelle facture', 'Enregistrer un encaissement', 'Relancer · 1 facture en retard', 'Modifier le client', 'Autres actions pour KOSSI BTP',
+      'Nouvelle facture', 'Enregistrer un encaissement', 'Relancer · 1 facture en retard', 'Autres actions pour KOSSI BTP',
     ]);
+    // Modifier and Supprimer sit in « ⋯ »
+    act(() => { (host.querySelector('[aria-label="Autres actions pour KOSSI BTP"]') as HTMLButtonElement).click(); });
+    expect([...host.querySelectorAll('[role="menuitem"]')].map(b => b.textContent?.trim())).toEqual(['Modifier le client', 'Supprimer le client']);
     expect(host.querySelector('.ib-badge')!.textContent).toBe('1');
     expect(host.querySelector('.cr-sub')!.textContent).toBe('PM·Actif');
     // The old figures and buttons are gone
