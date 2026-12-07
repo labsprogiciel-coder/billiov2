@@ -22,7 +22,7 @@ describe('amounts and dates', () => {
     expect(money(400_000)).toBe(`0,4${NB}M`);
     expect(money(1_250_000)).toBe(`1,25${NB}M`);
     expect(money(12_340_000)).toBe(`12,3${NB}M`);
-    expect(money(45_000)).toBe(`45\u202f000${NB}F`);
+    expect(money(45_000)).toBe(`45\u00a0000${NB}F`);
     expect(signedMoney(-400_000)).toBe(`\u22120,4${NB}M`);
   });
   it('names days and periods', () => {
@@ -74,7 +74,7 @@ describe('figureCards', () => {
     const [inv, due, delay] = figureCards(figures({ previous: { invoiced: 0, avgDaysToPay: null }, overdueCount: 0, avgDaysToPay: null, settledCount: 0, outstanding: 45_000 }), 'month', today);
     expect(inv.pill).toBeUndefined();
     expect(inv.note).toBe(`rien au 7${NB}nov. pour comparer`);
-    expect(due).toMatchObject({ value: '45\u202f000', pill: { text: 'à jour', tone: 'good' }, note: 'aucune facture en retard' });
+    expect(due).toMatchObject({ value: '45\u00a0000', pill: { text: 'à jour', tone: 'good' }, note: 'aucune facture en retard' });
     expect(delay).toMatchObject({ value: '—', unit: undefined, pill: undefined, note: 'aucune facture soldée' });
   });
 });

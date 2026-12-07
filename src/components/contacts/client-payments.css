@@ -4,19 +4,20 @@
    own row under them, so the panel's narrow width goes to the name */
 .cr-head.cp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "av title close" ". bar bar"; align-items: center; gap: 8px 10px; }
 .cr-head.cp-head:not(:has(.ib-bar)) { grid-template-areas: "av title close"; }
-.cp-head .cr-av { grid-area: av; }
+.cp-head .cr-av { grid-area: av; width: 36px; height: 36px; border-radius: 50%; background: var(--brand-tint); color: var(--brand); font-size: var(--fs-sm); }
 .cp-head .cr-title { grid-area: title; min-width: 0; }
-.cp-head .cr-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-.cp-head .cr-sub { flex-wrap: nowrap; white-space: nowrap; margin-top: 2px; }
+.cp-head .cr-name { font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.cp-head .cr-sub { flex-wrap: nowrap; white-space: nowrap; margin-top: 2px; gap: 3px; font-size: var(--fs-xs); }
 .cp-head .cp-status.active { color: var(--status-paid); font-weight: 600; }
 .cp-head .cp-status.lead { color: var(--status-wait); font-weight: 600; }
 .cp-head .ib-bar { grid-area: bar; justify-self: start; }
 /* At the top of the panel, the tooltips open below the buttons (not clipped by the panel) */
-.cp-head .ib-tip { bottom: auto; top: calc(100% + 6px); }
+/* …and grow rightwards: the bar starts at the panel's left edge */
+.cp-head .ib-tip { bottom: auto; top: calc(100% + 6px); left: -4px; right: auto; }
 .cp-head .ib-bar .dt-menu-root { display: inline-flex; }
 .cp-head .cr-close { grid-area: close; align-self: start; }
 
-.cp-block { display: grid; gap: 10px; }
+.cp-block { display: grid; gap: 8px; }
 .cp-block h3 { margin-bottom: 0; }
 .cp-confirms { display: grid; gap: 6px; }
 
@@ -38,13 +39,15 @@
 .cp-stack { display: flex; flex-direction: column; border-radius: 3px; overflow: hidden; transition: opacity .12s ease; }
 .cp-bars.has-active .cp-col:not(.active) .cp-stack { opacity: .45; }
 .cp-col.active .cp-stack { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+/* A month with no invoice has no stack to outline */
+.cp-col.active .cp-stack:empty { outline: none; }
 .cp-seg { display: block; flex-basis: 0; min-height: 2px; }
 .cp-seg.paid, .cp-legend i.paid { background: var(--status-paid); }
 .cp-seg.waiting, .cp-legend i.waiting { background: color-mix(in srgb, var(--status-partial-border) 75%, var(--status-partial)); }
 .cp-seg.late, .cp-legend i.late { background: var(--status-late); }
 .cp-month { font-size: var(--fs-2xs); color: var(--color-text-tertiary); white-space: nowrap; }
 
-.cp-tip { position: absolute; top: -6px; z-index: 5; display: flex; flex-direction: column; padding: 8px 10px; border-radius: 6px; background: var(--color-text-primary); color: var(--color-background-primary); font-size: var(--fs-xs); line-height: 1.4; white-space: nowrap; box-shadow: var(--shadow-md); pointer-events: none; }
+.cp-tip { position: absolute; top: -6px; z-index: 5; display: flex; flex-direction: column; padding: 8px 10px; border-radius: 6px; background: var(--color-text-primary); color: var(--color-background-primary); font-size: var(--fs-xs); line-height: 1.4; white-space: nowrap; box-shadow: 0 6px 16px rgba(0,0,0,0.18); pointer-events: none; }
 .cp-tip-line { white-space: nowrap; }
 .cp-tip-state.paid { color: var(--status-paid-border); }
 .cp-tip-state.waiting { color: var(--status-partial-border); }

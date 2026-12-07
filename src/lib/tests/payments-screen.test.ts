@@ -133,7 +133,7 @@ describe('Rapprocher', () => {
     app.payments = [pay('PAI-1'), pay('PAI-2', { method: 'cash' }), pay('PAI-3', { method: 'cheque' })];
     render();
     const chips = Array.from(document.querySelectorAll('.dt-chip')).map(c => c.textContent);
-    expect(chips).toEqual(['Tous 3', 'Mobile Money 1', 'Virement 0', 'Espèces et chèques 2']);
+    expect(chips).toEqual(['Tous', 'Mobile Money (1)', 'Virement (0)', 'Espèces et chèques (2)']);
   });
 
   it('says so when it could not be saved', async () => {

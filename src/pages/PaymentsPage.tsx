@@ -115,7 +115,6 @@ export default function PaymentsPage() {
       subtitle="Argent reçu sur vos factures"
       actions={<>
         <button className="btn" onClick={exportStatement} title="Exporter les paiements affichés (CSV)">
-          <Icon name="download" size={16} />
           Relevé
         </button>
         {writable && (

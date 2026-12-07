@@ -94,7 +94,8 @@ export function usePaymentFlow(options: PaymentFlowOptions = {}): PaymentFlow {
 
     const clientCode = res.payment.client || latest.current.invoices.find(i => i.id === target.id)?.client || '';
     setPayments(prev => prev.some(p => p.id === res.payment.id) ? prev : [{ ...res.payment, client: clientCode }, ...prev]);
-    setInvoices(prev => prev.map(i => i.id === target.id ? { ...i, status: res.invoiceStatus } : i));
+    // Nothing left to pay: settled, whatever status came back (the pill and the Relancer badge follow)
+    setInvoices(prev => prev.map(i => i.id === target.id ? { ...i, status: res.balance <= 0 ? 'paid' : res.invoiceStatus } : i));
 
     const base: Omit<PaymentConfirmation, 'text' | 'sub'> = {
       invoiceId:          target.id,

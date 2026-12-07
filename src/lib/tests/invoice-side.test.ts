@@ -91,7 +91,9 @@ describe('InvoiceSide', () => {
     await show({ invoice: { ...late, status: 'paid' }, paid: 1_200_000, amountDue: 0, paymentConfirm: h('p', { className: 'paid-line' }, 'Paiement enregistré') });
     expect(card('À faire')).toBeNull();
     expect(card('Règlement')!.querySelector('.iv-pay-confirm .paid-line')).not.toBeNull();
-    expect(card('Règlement')!.textContent).toContain('soldée');
+    // Settled: « Reste dû 0 », no grey note under it (the green line says « Facture soldée »)
+    expect(card('Règlement')!.querySelector('.iv-due dd')?.textContent).toBe('0');
+    expect(card('Règlement')!.querySelector('.iv-fig-note')).toBeNull();
   });
 
   it('gives « Reste dû » and the client figures their context', async () => {

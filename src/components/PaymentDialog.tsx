@@ -15,6 +15,9 @@ import { calculateServiceWithholding, SERVICE_WITHHOLDING_RATE_LABEL, SERVICE_WI
 import type { PayMethod, ServiceWithholdingScenario } from '@/lib/schemas';
 import './payment-dialog.css';
 
+/** « 450 000 » → « 450000 »: the amount field shows its digits grouped. */
+const digitsOf = (text: string) => text.replace(/[\s\u00a0\u202f]/g, '');
+
 /** What the withholdings need to know about the invoice (absent: no « Retenues » section). */
 export interface PaymentWithholdingInfo {
   /** The organisation charges VAT: the client may keep 30 % of it */
@@ -64,7 +67,7 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
   const balance = current?.balance ?? 0;
 
   const [values, setValues] = useState<PaymentFormValues>(() => initialPaymentValues(invoice?.balance ?? 0, todayISO()));
-  const [amountText, setAmountText] = useState(() => (invoice && invoice.balance > 0 ? String(invoice.balance) : ''));
+  const [amountText, setAmountText] = useState(() => (invoice && invoice.balance > 0 ? fmt(invoice.balance) : ''));
   const [withholdOpen, setWithholdOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +88,7 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
     const next = invoices.find(i => i.id === id);
     const nextBalance = next?.balance ?? 0;
     setValues(v => ({ ...v, amount: nextBalance, tvaRetenue: 0, serviceWithholding: 0 }));
-    setAmountText(nextBalance > 0 ? String(nextBalance) : '');
+    setAmountText(nextBalance > 0 ? fmt(nextBalance) : '');
     setWithholdOpen(false);
     setError(null);
   };
@@ -112,7 +115,7 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
     try {
       await onSubmit({ ...values, ref: values.ref.trim(), invoiceId: current.id });
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Le paiement n\'a pas été enregistré. Réessayez.');
+      setError(err instanceof Error && err.message ? err.message : 'Le paiement n’a pas été enregistré. Réessayez.');
     } finally {
       setBusy(false);
     }
@@ -144,7 +147,7 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
                 </div>
               )}
             </div>
-            <button type="button" className="btn btn-icon" onClick={close} disabled={busy} aria-label="Fermer">
+            <button type="button" className="pay-dialog-close" onClick={close} disabled={busy} aria-label="Fermer">
               <Icon name="x" size={16} ariaHidden />
             </button>
           </div>
@@ -184,17 +187,18 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
               </div>
               <div className="form-group pay-dialog-field">
                 <label className="form-label" htmlFor={`${fieldId}-amount`}>Montant reçu</label>
-                <div className="input-affix">
+                <div className="input-affix pay-dialog-amount">
+                  {/* Text, not number: the amount reads grouped (« 450 000 »), with no spinner */}
                   <input
                     id={`${fieldId}-amount`}
                     data-pay-amount
-                    type="number"
+                    type="text"
                     inputMode="numeric"
-                    min={1}
-                    max={balance || undefined}
+                    autoComplete="off"
                     value={amountText}
                     placeholder="0"
-                    onChange={e => { setAmountText(e.target.value); set('amount', readAmount(e.target.value)); }}
+                    onChange={e => { setAmountText(e.target.value); set('amount', readAmount(digitsOf(e.target.value))); }}
+                    onBlur={() => { const n = readAmount(digitsOf(amountText)); setAmountText(n > 0 ? fmt(n) : ''); }}
                   />
                   <span className="suffix">F CFA</span>
                 </div>
@@ -232,7 +236,7 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
                   aria-controls={`${fieldId}-withhold`}
                   onClick={() => setWithholdOpen(o => !o)}
                 >
-                  <Icon name={withholdOpen ? 'chevron-down' : 'chevron-right'} size={14} ariaHidden />
+                  <span className="pay-dialog-caret" aria-hidden="true">›</span>
                   Retenues (TVA 30 %, 5 % prestations)
                   {!withholdOpen && withheld && <span className="pay-dialog-withhold-total">−{fmt(values.tvaRetenue + values.serviceWithholding)} F</span>}
                 </button>
@@ -286,7 +290,8 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
               </div>
             )}
 
-            {current && (
+            {/* Only when it adds something to the amount field: a partial payment, or withholdings */}
+            {current && ((values.amount > 0 && values.amount < balance) || withheld) && (
               <div className="pay-dialog-summary">
                 <div>
                   Montant reçu : <b>{fmt(values.amount)} F CFA</b>
@@ -304,7 +309,7 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
           <div className="inv-modal-foot">
             <button type="button" className="btn" onClick={close} disabled={busy}>Annuler</button>
             <button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy || undefined}>
-              <Icon name="check" size={14} ariaHidden /> {busy ? 'Enregistrement…' : 'Valider l\'encaissement'}
+              {busy ? 'Enregistrement…' : 'Valider l’encaissement'}
             </button>
           </div>
         </form>

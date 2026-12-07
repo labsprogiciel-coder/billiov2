@@ -65,7 +65,7 @@ describe('PaymentDialog', () => {
   it('opens on the balance, cash, today, with the amount focused', () => {
     render({ invoice });
     const amount = byLabel('Montant reçu');
-    expect(amount.value).toBe('118000');
+    expect(amount.value).toBe('118\u00a0000'); // grouped, as on the board
     expect(document.activeElement).toBe(amount);
     expect(byLabel<HTMLSelectElement>('Moyen de paiement').value).toBe('cash');
     expect(byLabel('Date').value).toBe(todayISO());
@@ -151,7 +151,7 @@ describe('PaymentDialog', () => {
       await submit();
       expect($('[role="alert"]').textContent).toBe('Choisissez la facture à encaisser.');
       type(pick, 'inv-2');
-      expect(byLabel('Montant reçu').value).toBe('25000');
+      expect(byLabel('Montant reçu').value).toBe('25\u00a0000');
       expect($('.inv-modal-title').textContent).toBe('Encaisser FAC-2026-0043');
       expect(document.querySelector('.pay-dialog-disclosure')).toBeNull();
       await submit();

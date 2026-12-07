@@ -41,7 +41,7 @@ export default function ToCollect({ items, open, pay, onEncash, clientName, onOp
     <section className="pl-card tc" aria-labelledby="tc-title">
       <div className="pl-card-head">
         <h2 id="tc-title" className="pl-card-title">
-          À encaisser<span className="pl-card-sub"> · {collectSummary(open)}</span>
+          À encaisser<span className="pl-card-sub">· {collectSummary(open)}</span>
         </h2>
         {items.length > COLLECT_ROWS && (
           <button type="button" className="pl-more" aria-expanded={all} onClick={() => setAll(v => !v)}>
@@ -54,6 +54,7 @@ export default function ToCollect({ items, open, pay, onEncash, clientName, onOp
       ) : (
         <table className="tc-table">
           <caption className="sr-only">Factures à encaisser</caption>
+          <colgroup><col /><col className="tc-col-when" /><col className="tc-col-amount" /><col className="tc-col-actions" /></colgroup>
           <tbody>
             {shown.map(it => {
               const id = it.invoice.id;

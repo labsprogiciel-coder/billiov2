@@ -38,7 +38,7 @@ export default function IncomingPayments() {
           <Icon name="qrcode" size={16} ariaHidden />
           {toCheck.length ? 'Reçus en ligne · à vérifier' : 'Reçus en ligne'}
           <span className="pl-card-sub">
-            {' · '}{toCheck.length
+            {'· '}{toCheck.length
               ? `${plural(toCheck.length, 'paiement', 'paiements')} · ${fcfa(toCheck.reduce((s, r) => s + r.amount, 0))}`
               : 'rien à vérifier'}
           </span>

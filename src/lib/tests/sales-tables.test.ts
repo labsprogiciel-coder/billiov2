@@ -32,7 +32,10 @@ describe('invoiceRowStatus', () => {
   it('shows partly paid and due today', () => {
     expect(invoiceRowStatus({ status: 'pending', due: '2026-11-30', paid: 10, balance: 90 }, today).label).toBe('Partiellement payée');
     expect(invoiceRowStatus({ status: 'pending', due: today, paid: 0, balance: 100 }, today).label).toBe('Échéance aujourd’hui');
-    expect(invoiceRowStatus({ status: 'pending', due: '2026-11-30', paid: 0, balance: 100 }, today)).toEqual({ label: 'En attente', tone: 'wait' });
+    expect(invoiceRowStatus({ status: 'pending', due: '2026-11-30', paid: 0, balance: 100 }, today)).toEqual({ label: 'En attente', tone: 'partial' });
+    // Late but nothing left to pay: settled
+    expect(invoiceRowStatus({ status: 'overdue', due: '2026-11-01', paid: 100, balance: 0 }, today)).toEqual({ label: 'Payée', tone: 'paid' });
+    expect(invoiceListStatus({ status: 'overdue', due: '2026-11-01', paid: 100, balance: 0 }, today)).toEqual({ label: 'Payée', tone: 'paid' });
   });
   it('keeps late invoices red, even when partly paid', () => {
     expect(invoiceRowStatus({ status: 'overdue', due: '2026-11-01', paid: 10, balance: 90 }, today).tone).toBe('late');
@@ -132,7 +135,7 @@ describe('Factures, l’urgent en haut (lot 2)', () => {
 
   it('sums up each group in one line', () => {
     expect(urgencySummary('late', [row('a', 'overdue', '2026-11-03', 1_000_000), row('b', 'overdue', '2026-11-04', 450_000)]))
-      .toBe('2 factures · 1 450 000 F CFA');
+      .toBe('2 factures · 1 450 000 F CFA');
     expect(urgencySummary('waiting', [row('a', 'pending', '2027-01-05')])).toBe('1 facture');
   });
 

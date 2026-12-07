@@ -19,7 +19,6 @@ import { legacyCreditVat } from '@/lib/credit-note';
 import { withIntent } from '@/lib/command-intent';
 import { expectedSalesEntry, invoiceActivity, fmtDateTime } from '@/lib/invoice-view';
 import { clientCardFigures, dueNote, invoiceTodo } from '@/lib/invoice-detail';
-import { contactValue } from '@/lib/share-links';
 import { invoiceRef } from '@/lib/invoice-number';
 import type { JournalEntry } from '@/lib/accounting-data';
 import type { CreditNote, Invoice } from '@/lib/schemas';
@@ -175,7 +174,6 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   const todo = invoiceTodo(invoice, amountDue);
   const shownDue = invoice.status === 'draft' ? total : amountDue;
   const fromQuote = quotes.find(q => q.invoiceId === invoice.id);
-  const contact = contactValue(client.contact), email = contactValue(client.email), phone = contactValue(client.phone);
 
   return (
     <aside className="rail iv-rail" aria-label="Informations sur la facture">
@@ -202,20 +200,43 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
       )}
 
       <Card title="Règlement">
-        <dl className="iv-rows">
-          <div><dt>Total TTC</dt><dd>{fmt(total)} F CFA</dd></div>
-          <div><dt>Payé</dt><dd>{paid ? `− ${fmt(paid)} F CFA` : '—'}</dd></div>
-          {credited > 0 && <div><dt>Avoirs</dt><dd>− {fmt(credited)} F CFA</dd></div>}
+        <dl className="iv-rows iv-pay-rows">
+          <div><dt>Total TTC</dt><dd>{fmt(total)}</dd></div>
+          <div><dt>Payé</dt><dd>{paid ? fmt(paid) : '—'}</dd></div>
+          {credited > 0 && <div><dt>Avoirs</dt><dd>{fmt(credited)}</dd></div>}
           <div className="iv-due iv-fig">
             <dt>Reste dû</dt>
-            <dd className={invoice.status === 'overdue' && amountDue > 0 ? 'dt-late' : undefined}>{fmt(shownDue)} F CFA</dd>
-            <dd className="iv-fig-note">{dueNote(invoice, total, shownDue)}</dd>
+            <dd className={invoice.status === 'overdue' && amountDue > 0 ? 'dt-late' : undefined}>{fmt(shownDue)}</dd>
+            {shownDue > 0 && <dd className="iv-fig-note">{dueNote(invoice, total, shownDue)}</dd>}
           </div>
         </dl>
         {paymentConfirm && <div className="iv-pay-confirm">{paymentConfirm}</div>}
       </Card>
 
       {showPaymentLink && <PaymentLinkCard orgId={orgId} invoiceId={invoice.id} writable={writable} onToast={showToast} />}
+
+      <Card
+        title="Client"
+        action={<button type="button" className="dt-linkcell" onClick={() => navigate('/contacts', withIntent({ command: 'open-client', client: client.code }))}>Voir la fiche</button>}
+      >
+        <p className="iv-client">{client.name}</p>
+        <dl className="iv-rows">
+          <div className="iv-fig"><dt>Solde total</dt><dd className={owed !== null && owed > 0 ? 'iv-strong' : undefined}>
+            {owed !== null ? fmt(owed) : clientCredits === 'error' ? 'Indisponible' : '…'}
+          </dd>
+            {figures && (
+              <dd className="iv-fig-note">
+                {figures.balanceNote}{figures.lateNote && <> · <span className="late">{figures.lateNote}</span></>}
+              </dd>
+            )}
+          </div>
+          {figures && (
+            <div className="iv-fig"><dt>Délai de paiement</dt><dd className="iv-strong">{figures.delay}</dd>
+              <dd className="iv-fig-note">{figures.delayNote}</dd>
+            </div>
+          )}
+        </dl>
+      </Card>
 
       {invoice.status !== 'draft' && (creditNotes.length > 0 || creditDrafts.length > 0) && (
         <Card title="Avoirs">
@@ -310,32 +331,6 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
             )}
         </Card>
       )}
-
-      <Card
-        title="Client"
-        action={<button type="button" className="dt-linkcell" onClick={() => navigate('/contacts', withIntent({ command: 'open-client', client: client.code }))}>Voir la fiche</button>}
-      >
-        <p className="iv-client">{client.name}</p>
-        <dl className="iv-rows">
-          {contact && <div><dt>Contact</dt><dd>{contact}</dd></div>}
-          {email && <div><dt>E-mail</dt><dd><a href={`mailto:${email}`}>{email}</a></dd></div>}
-          {phone && <div><dt>Téléphone</dt><dd>{phone}</dd></div>}
-          <div className="iv-fig"><dt>Solde total</dt><dd className={owed !== null && owed > 0 ? 'iv-strong' : undefined}>
-            {owed !== null ? `${fmt(owed)} F CFA` : clientCredits === 'error' ? 'Indisponible' : '…'}
-          </dd>
-            {figures && (
-              <dd className="iv-fig-note">
-                {figures.balanceNote}{figures.lateNote && <> · <span className="late">{figures.lateNote}</span></>}
-              </dd>
-            )}
-          </div>
-          {figures && (
-            <div className="iv-fig"><dt>Délai de paiement</dt><dd>{figures.delay}</dd>
-              <dd className="iv-fig-note">{figures.delayNote}</dd>
-            </div>
-          )}
-        </dl>
-      </Card>
 
       <Card title="Responsable">
         <OwnerLine table="invoices" id={invoice.id} ownerId={invoice.ownerId} ownerName={invoice.ownerName} />

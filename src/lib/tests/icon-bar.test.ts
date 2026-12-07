@@ -19,7 +19,8 @@ describe('IconButton', () => {
     const html = renderToStaticMarkup(h(IconButton, { icon: 'bell', label: 'Relancer', onClick: vi.fn(), badge: { count: 2, label: '2 factures en retard' } }));
     expect(html).toContain('aria-label="Relancer · 2 factures en retard"');
     expect(html).toContain('<span class="ib-badge" aria-hidden="true">2</span>');
-    expect(html).toContain('<span class="ib-tip" aria-hidden="true">Relancer</span>');
+    // The tooltip says what the badge counts, as the board draws it
+    expect(html).toContain('<span class="ib-tip" aria-hidden="true">Relancer · 2 factures en retard</span>');
   });
 
   it('stays focusable when disabled and shows the hint as tooltip', () => {

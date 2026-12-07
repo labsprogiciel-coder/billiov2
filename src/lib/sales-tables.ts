@@ -81,13 +81,16 @@ export function invoiceRowStatus(row: Pick<InvoiceRow, 'status' | 'due' | 'paid'
   switch (row.status) {
     case 'draft':   return { label: 'Brouillon', tone: 'draft' };
     case 'paid':    return { label: 'Payée', tone: 'paid' };
-    case 'overdue': return row.paid > 0 && row.balance > 0
+    // Nothing left to pay (paid off, or credited): settled, not late
+    case 'overdue': if (row.balance <= 0) return { label: 'Payée', tone: 'paid' };
+      return row.paid > 0 && row.balance > 0
       ? { label: 'Partiellement payée · en retard', tone: 'late' }
       : { label: 'En retard', tone: 'late' };
     case 'pending':
       if (row.paid > 0 && row.balance > 0) return { label: 'Partiellement payée', tone: 'partial' };
       if (row.due === today) return { label: 'Échéance aujourd’hui', tone: 'partial' };
-      return { label: 'En attente', tone: 'wait' };
+      // Amber, as « Partielle / en attente » on the StatusColors board
+      return { label: 'En attente', tone: 'partial' };
   }
 }
 
@@ -283,7 +286,7 @@ export function paidShareLabel(r: Pick<InvoiceRow, 'amount' | 'paid' | 'balance'
 
 /** The status pill of the Factures list: partly paid shows in « Reste dû », so a late one just reads « En retard ». */
 export function invoiceListStatus(row: Pick<InvoiceRow, 'status' | 'due' | 'paid' | 'balance'>, today: string = todayISO()): RowStatus {
-  return row.status === 'overdue' ? { label: 'En retard', tone: 'late' } : invoiceRowStatus(row, today);
+  return row.status === 'overdue' && row.balance > 0 ? { label: 'En retard', tone: 'late' } : invoiceRowStatus(row, today);
 }
 
 /** A group header's context: « 3 factures · 1 450 000 F CFA », « 5 factures », « 22 factures · 2 avoirs ». */

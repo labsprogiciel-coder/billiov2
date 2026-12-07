@@ -20,7 +20,7 @@
 /* The covered row's cells: kept (the columns keep their widths) but not seen nor reachable */
 .inv-covered { visibility: hidden; }
 .inv-confirm { position: absolute; inset: 0; display: flex; }
-.inv-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; }
+.inv-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
 .inv-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
 .inv-confirm .confirm-main, .inv-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inv-confirm .confirm-sub { flex: none; }

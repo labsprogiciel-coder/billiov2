@@ -125,13 +125,15 @@ export const STATUS_LABEL: Record<InvoiceStatus, string> = {
 // Display helpers
 // ---------------------------------------------------------------------------
 
-export const fmt = (n: number) => n.toLocaleString('fr-FR');
+// Digit groups split by a normal-width no-break space (U+00A0), as on the
+// boards: Intl's narrow one (U+202F) packs « 5 320 000 » too tight.
+export const fmt = (n: number) => n.toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0');
 
 export function fmtCompact(n: number): string {
   const a = Math.abs(n);
   // French decimal comma: 1,3 M (not 1.3M)
   if (a >= 1_000_000) return (n / 1_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M';
-  return Math.round(n).toLocaleString('fr-FR');
+  return fmt(Math.round(n));
 }
 
 /** French short date: "1 juin" this year, "1 juin 2025" for any other year. */

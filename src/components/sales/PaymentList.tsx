@@ -21,7 +21,7 @@ import './payments.css';
 
 const GROUPS: RowGroup<Payment>[] = [
   { key: 'to_match', label: 'À rapprocher', match: p => reconcileStatus(p) === 'to_match', summary: paymentsSummary },
-  { key: 'matched', label: 'Rapprochés', match: p => reconcileStatus(p) === 'matched', summary: paymentsSummary, collapsed: true },
+  { key: 'matched', label: 'Rapprochés', match: p => reconcileStatus(p) === 'matched', summary: paymentsSummary, collapsed: true, foldedNote: 'repliés' },
 ];
 
 export default function PaymentList({ onShownChange }: { onShownChange: (shown: Payment[]) => void }) {

@@ -174,7 +174,7 @@ describe('ClientRecordPanel actions', () => {
     render();
     const labels = [...host.querySelectorAll('.cr-head .ib-btn')].map(b => b.getAttribute('aria-label'));
     expect(labels).toEqual([
-      'Nouvelle facture', 'Encaisser', 'Relancer · 1 facture en retard', 'Modifier le client', 'Autres actions pour KOSSI BTP',
+      'Nouvelle facture', 'Enregistrer un encaissement', 'Relancer · 1 facture en retard', 'Modifier le client', 'Autres actions pour KOSSI BTP',
     ]);
     expect(host.querySelector('.ib-badge')!.textContent).toBe('1');
     expect(host.querySelector('.cr-sub')!.textContent).toBe('PM·Actif');
@@ -186,7 +186,7 @@ describe('ClientRecordPanel actions', () => {
 
   it('encaisses from a picker of the client’s open invoices, oldest due first', () => {
     render();
-    act(() => { button('Encaisser').click(); });
+    act(() => { button('Enregistrer un encaissement').click(); });
     expect(flows.pay.openPicker).toHaveBeenCalledTimes(1);
     const list = flows.pay.openPicker.mock.calls[0][0] as { id: string; balance: number; clientName: string }[];
     expect(list.map(i => [i.id, i.balance, i.clientName])).toEqual([['0049', 200_000, 'KOSSI BTP'], ['0047', 200_000, 'KOSSI BTP']]);
@@ -195,7 +195,7 @@ describe('ClientRecordPanel actions', () => {
   it('opens the dialog on the one invoice when only one is open', () => {
     app.invoices = app.invoices.filter(i => i.id !== '0047');
     render();
-    act(() => { button('Encaisser').click(); });
+    act(() => { button('Enregistrer un encaissement').click(); });
     expect(flows.pay.open).toHaveBeenCalledWith(expect.objectContaining({ id: '0049', ref: 'FAC-0049' }));
   });
 
@@ -208,7 +208,7 @@ describe('ClientRecordPanel actions', () => {
   it('keeps « Encaisser » and « Relancer » in sight but inactive when nothing waits', () => {
     app.invoices = app.invoices.filter(i => i.status === 'paid');
     render();
-    expect(button('Encaisser').getAttribute('aria-label')).toBe('Encaisser · Aucune facture à encaisser');
+    expect(button('Enregistrer un encaissement').getAttribute('aria-label')).toBe('Enregistrer un encaissement · Aucune facture à encaisser');
     expect(button('Relancer').getAttribute('aria-label')).toBe('Relancer · Aucune facture en retard');
     act(() => { button('Relancer').click(); });
     expect(flows.remind.open).not.toHaveBeenCalled();

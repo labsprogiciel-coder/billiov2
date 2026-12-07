@@ -139,9 +139,9 @@ describe('payments table', () => {
   });
 
   it('sums a group, and words the green line', () => {
-    expect(paymentsSummary([pay('a', { amount: 1_000_000 }), pay('b', { amount: 900_000 })])).toBe(`2${NB}paiements · 1\u202f900\u202f000${NB}F${NB}CFA`);
+    expect(paymentsSummary([pay('a', { amount: 1_000_000 }), pay('b', { amount: 900_000 })])).toBe(`2${NB}paiements · 1\u00a0900\u00a0000${NB}F${NB}CFA`);
     expect(reconcileConfirmText(true)).toBe('Rapproché avec le relevé');
     expect(reconcileConfirmText(false)).toBe('Remis à rapprocher');
-    expect(reconcileConfirmSub(pay('a', { amount: 1_250_000 }), 'SONABEL', 'FAC-0131')).toBe(`1\u202f250\u202f000${NB}F${NB}CFA · SONABEL · FAC-0131`);
+    expect(reconcileConfirmSub(pay('a', { amount: 1_250_000 }), 'SONABEL', 'FAC-0131')).toBe(`1\u00a0250\u00a0000${NB}F${NB}CFA · SONABEL · FAC-0131`);
   });
 });

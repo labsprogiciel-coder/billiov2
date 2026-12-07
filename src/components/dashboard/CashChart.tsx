@@ -63,7 +63,7 @@ export default function CashChart({ bars, caption, asOf, legend }: CashChartProp
               {hover === b.key && (
                 <div className={`dbc-tip${edge}`} role="tooltip">
                   <span><b>{b.label.split(' ')[0]} · {money(b.amount)}</b>{at}</span>
-                  <span className="dbc-tip-prev">{b.previousLabel} · {money(b.previous)}{at}</span>
+                  <span className="dbc-tip-prev">{b.previousLabel} · {money(b.previous)}</span>
                 </div>
               )}
             </div>

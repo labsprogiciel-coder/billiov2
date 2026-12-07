@@ -43,14 +43,14 @@ const filtersFor = (today: string): StatusFilter<DocRow>[] => [
   { key: 'soon',    label: 'À échéance', match: r => docUrgency(r, today) === 'soon' },
   { key: 'waiting', label: 'En attente', match: r => docUrgency(r, today) === 'waiting' },
   { key: 'draft',   label: 'Brouillons', match: r => docUrgency(r, today) === 'draft' },
-  { key: 'paid',    label: 'Payées',     match: r => r.kind === 'invoice' && r.status === 'paid' },
+  { key: 'paid',    label: 'Payées',     match: r => r.kind === 'invoice' && docUrgency(r, today) === 'done' },
 ];
-const GROUPS: { key: Urgency; label: string; collapsed?: boolean }[] = [
+const GROUPS: { key: Urgency; label: string; collapsed?: boolean; foldedNote?: string }[] = [
   { key: 'late',    label: 'En retard' },
   { key: 'soon',    label: 'À échéance sous 7 j' },
   { key: 'waiting', label: 'En attente' },
   { key: 'draft',   label: 'Brouillons' },
-  { key: 'done',    label: 'Réglé', collapsed: true },
+  { key: 'done',    label: 'Réglé', collapsed: true, foldedNote: 'repliées' },
 ];
 const TYPES = [{ key: 'invoice', label: 'Factures' }, { key: 'credit', label: 'Avoirs' }];
 const NATURES = CREDIT_NATURES.map(n => ({ key: n.code, label: `${n.code} · ${n.label}` }));
@@ -205,7 +205,7 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
           );
         }
         return r.kind === 'invoice' && r.status === 'draft'
-          ? <span className="dt-muted">Brouillon</span>
+          ? <b className="dt-muted"><span aria-hidden="true">—</span><span className="sr-only">Brouillon</span></b>
           : <b className="dt-ref">{r.kind === 'invoice' ? invoiceRef(r) : ''}</b>;
       },
     },
@@ -215,7 +215,8 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
     {
       key: 'due', header: 'Échéance',
       cell: cover(r => {
-        if (r.kind === 'credit' || r.status === 'draft') return <span className="dt-muted">—</span>;
+        if (r.kind === 'invoice' && r.status === 'draft') return <span>—</span>;
+        if (r.kind === 'credit') return <span className="dt-muted">—</span>;
         const u = docUrgency(r, today);
         if (u === 'done') return <span className="inv-nowrap">{fmtDate(r.due)}</span>;
         const hint = dueHint(r.due, today);
@@ -231,7 +232,8 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
     {
       key: 'balance', header: 'Reste dû', align: 'right',
       cell: cover(r => {
-        if (r.kind === 'credit' || r.status === 'draft' || r.balance === 0) return <span className="dt-muted">—</span>;
+        if (r.kind === 'invoice' && r.status === 'draft') return <span>—</span>;
+        if (r.kind === 'credit' || r.balance === 0) return <span className="dt-muted">—</span>;
         const late = docUrgency(r, today) === 'late';
         const share = paidShareLabel(r);
         const amount = <b className={late ? 'dt-late' : undefined}>{fmt(r.balance)}</b>;

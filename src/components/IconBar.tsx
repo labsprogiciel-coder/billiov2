@@ -37,9 +37,9 @@ export function IconButton({ icon, label, onClick, badge, disabled, hint, danger
       aria-disabled={disabled || undefined}
       onClick={() => { if (!disabled) onClick(); }}
     >
-      <Icon name={icon} size={15} ariaHidden />
+      <Icon name={icon} size={14} ariaHidden />
       {showBadge && <span className="ib-badge" aria-hidden="true">{badge.count > 99 ? '99+' : badge.count}</span>}
-      <span className="ib-tip" aria-hidden="true">{disabled && hint ? hint : label}</span>
+      <span className="ib-tip" aria-hidden="true">{disabled && hint ? hint : showBadge ? `${label} · ${badge.label}` : label}</span>
     </button>
   );
 }

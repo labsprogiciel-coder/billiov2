@@ -111,7 +111,7 @@ describe('InvoiceList (lot 2)', () => {
     expect(text).toContain('dans 6 j');
     expect(text).toContain('63 % payé');
     expect(text).toContain('la plus ancienne : 34 j (Ets Kaboré)');
-    expect(host.querySelector('.dt-foot')?.textContent).toContain('dont 1 450 000 en retard');
+    expect(host.querySelector('.dt-foot')?.textContent).toContain('dont 1 450 000 en retard');
   });
 
   it('opens the payment dialog for the row, with what is left to pay', async () => {

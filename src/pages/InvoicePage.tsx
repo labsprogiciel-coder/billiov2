@@ -53,6 +53,9 @@ import { documentTerms } from '@/lib/invoice-editor';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
 import '@/lib/template-fonts';
 
+/** « 25/11 »: the short date of the page header. */
+const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
 const BillioLogoSvg = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M5.5 3.2h10.2c.6 0 1.1.2 1.5.6l3 3c.4.4.6.9.6 1.5v12c0 .7-.6 1.1-1.2.8l-1.6-.8-1.7.9c-.3.2-.7.2-1 0l-1.6-.9-1.7.9c-.3.2-.7.2-1 0l-1.6-.9-1.7.9c-.3.2-.7.2-1 0l-1.6-.9-1.6.8c-.6.3-1.3-.1-1.3-.8V4.7c0-.8.7-1.5 1.5-1.5z" fill="#fff" fillOpacity="0.96"/>
@@ -332,10 +335,10 @@ export default function InvoicePage() {
       title={<span className="iv-title"><span>Facture {invoice.status === 'draft' ? 'brouillon' : invoiceRef(invoice)}</span><StatusPill {...invoiceBadge(invoice, amountDue, paid)} /></span>}
       subtitle={(
         <span className="iv-sub">
+          {/* Short, as on the board: « SONABEL · émise le 26/10 par Awa K. · échéance 25/11 ». The Responsable has its own card. */}
           <span>{client.name}</span>
-          <span>{invoice.status === 'draft' ? 'Pas encore émise' : <>Émise le {invoice.firstIssuedAt ? fmtDateTime(invoice.firstIssuedAt) : fmtDateLong(invoice.issued)}{invoice.issuedByName && <> par {invoice.issuedByName}</>}</>}</span>
-          <span>Échéance {fmtDateLong(invoice.due)}</span>
-          {invoice.ownerName && <span>Responsable {invoice.ownerName}</span>}
+          <span>{invoice.status === 'draft' ? 'pas encore émise' : <>émise le {dayMonth(invoice.issued)}{invoice.issuedByName && <> par {invoice.issuedByName}</>}</>}</span>
+          <span>échéance {dayMonth(invoice.due)}</span>
         </span>
       )}
       documentTitle={`Facture ${invoiceRef(invoice)}`}
@@ -354,7 +357,7 @@ export default function InvoicePage() {
           </>)}
           <IconButton icon="download" label="PDF" onClick={() => void handleDownloadPDF()} disabled={linesLoading} hint="Chargement…" />
           {credits && invoice.status !== 'draft' && (
-            <IconButton icon="receipt" label="Créer un avoir" onClick={openAvoir} disabled={creditable <= 0} hint="Rien à créditer" />
+            <IconButton icon="receipt-minus" label="Créer un avoir" onClick={openAvoir} disabled={creditable <= 0} hint="Rien à créditer" />
           )}
           {writable && (
             <IconButton icon="copy" label="Dupliquer" onClick={() => void handleDuplicate()} disabled={busyAction !== null || linesLoading} hint={busyAction === 'duplicate' ? 'Duplication…' : 'Chargement…'} />

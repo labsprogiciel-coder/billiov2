@@ -119,7 +119,7 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
   return (
     <aside className="cr-panel" aria-label={`Fiche de ${client.name}`}>
       <div className="cr-head cp-head">
-        <div className={`cr-av ${client.av}`} aria-hidden="true">{clientInitials(client.name)}</div>
+        <div className="cr-av" aria-hidden="true">{clientInitials(client.name)}</div>
         <div className="cr-title">
           <h2 className="cr-name" title={client.name}>{client.name}</h2>
           <div className="cr-sub" title={`${type.label} · ${STATUS[client.status]}`}>
@@ -137,7 +137,7 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
             {writable && <>
               <IconButton icon="file-plus" label="Nouvelle facture" onClick={() => navigate('/invoices', withIntent({ command: 'new-invoice', client: client.code }))} />
               <IconButton
-                icon="cash" label="Encaisser" disabled={open.length === 0} hint="Aucune facture à encaisser"
+                icon="cash" label="Enregistrer un encaissement" disabled={open.length === 0} hint="Aucune facture à encaisser"
                 onClick={() => {
                   const list = open.map(r => paymentDialogInvoice(r, { payments, clientName: client.name, creditNotes }));
                   if (list.length === 1) pay.open(list[0]); else pay.openPicker(list);

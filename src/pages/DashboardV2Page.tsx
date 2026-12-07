@@ -128,7 +128,7 @@ export default function DashboardV2Page() {
         <div className="db-col">
           <section className="db-card db-hero" aria-labelledby="db-hero-label">
             <div className="db-hero-top">
-              <div>
+              <div className="db-hero-figure">
                 <h2 id="db-hero-label" className="db-hero-label">Encaissé {periodWords(period, today)}</h2>
                 <div className="db-hero-value"><b>{fmt(f.collected)}</b><small>F CFA</small></div>
                 <div className="db-hero-sub">

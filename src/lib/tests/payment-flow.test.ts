@@ -24,7 +24,7 @@ const app = vi.hoisted(() => ({
 vi.mock('@/context/AppContext', () => ({ useApp: () => app }));
 
 const N = ' ';
-const G = (450000).toLocaleString('fr-FR'); // « 450 000 » with the locale's group space
+const G = (450000).toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0'); // « 450 000 » as fmt writes it (normal-width no-break space)
 
 describe('paymentConfirmText', () => {
   const p = { amount: 450000, invoiceRef: 'FAC-0144', balance: 0, method: 'momo' as const };
