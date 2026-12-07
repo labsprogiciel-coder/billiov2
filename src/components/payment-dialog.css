@@ -1,0 +1,86 @@
+/* « Fenêtre d'encaissement » (PaymentDialog). Builds on the shared
+   .inv-overlay / .inv-modal frame of index.css; tokens only. */
+
+.pay-dialog { max-width: 540px; }
+.pay-dialog form { display: contents; }
+.pay-dialog .inv-modal-head { align-items: flex-start; }
+.pay-dialog .inv-modal-body { gap: 14px; max-height: calc(100dvh - 200px); overflow-y: auto; }
+
+.pay-dialog-sub {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--color-text-secondary);
+}
+.pay-dialog-sub b { color: var(--color-text-primary); font-weight: 700; }
+.pay-dialog-late { color: var(--status-late); font-weight: 600; }
+
+.pay-dialog-field { margin-bottom: 0; }
+.pay-dialog-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+}
+@media (max-width: 520px) {
+  .pay-dialog-grid { grid-template-columns: 1fr; }
+}
+
+.pay-dialog-withhold {
+  border-top: 0.5px solid var(--color-border-tertiary);
+  padding-top: 10px;
+}
+.pay-dialog-disclosure {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  background: none; border: none; cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm); font-weight: 600;
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+.pay-dialog-disclosure:hover { color: var(--color-text-primary); }
+.pay-dialog-disclosure:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); border-radius: var(--border-radius-md); }
+.pay-dialog-withhold-total { margin-left: auto; color: var(--status-partial); font-weight: 600; }
+.pay-dialog-withhold-body {
+  display: flex; flex-direction: column; gap: 12px;
+  padding-top: 10px;
+}
+.pay-dialog-withhold-body[hidden] { display: none; }
+
+.pay-dialog-label-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+}
+.pay-dialog-apply {
+  flex-shrink: 0;
+  padding: 0;
+  background: none; border: none; cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs); font-weight: 600;
+  color: var(--brand);
+}
+.pay-dialog-apply:hover { text-decoration: underline; }
+.pay-dialog-note {
+  padding: 6px 0;
+  font-size: var(--fs-xs);
+  color: var(--color-text-tertiary);
+}
+
+.pay-dialog-summary {
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: var(--fs-xs);
+  color: var(--color-text-secondary);
+}
+.pay-dialog-summary b { color: var(--color-text-primary); }
+.pay-dialog-vat { color: var(--status-paid); }
+.pay-dialog-service { color: var(--status-partial); }
+.pay-dialog-net { font-weight: 700; color: var(--color-text-primary); }
+
+.pay-dialog-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 0.5px solid var(--status-late-border);
+  border-radius: var(--border-radius-md);
+  background: var(--status-late-tint);
+  color: var(--status-late);
+  font-size: var(--fs-xs);
+}

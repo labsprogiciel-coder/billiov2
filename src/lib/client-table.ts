@@ -2,8 +2,10 @@
 // invoices with their balances (src/lib/sales-tables.ts invoiceRows), so a
 // partly paid invoice or a credit note counts for what it is.
 
-import type { ClientRecord, Quote } from '@/lib/schemas';
+import type { ClientRecord, Payment, Quote } from '@/lib/schemas';
 import type { InvoiceRow } from '@/lib/sales-tables';
+import { todayISO } from '@/lib/invoice-status';
+import { averageDays, settlementDelays } from '@/lib/payment-delay';
 
 export interface ClientFigures {
   /** Issued this calendar year (drafts left out). */
@@ -15,14 +17,34 @@ export interface ClientFigures {
   balance: number;
   /** Some of the balance is past due. */
   late: boolean;
+  /** Still due on its late invoices. */
+  lateBalance: number;
+  /** Pending or late invoices with something still due. */
+  openInvoices: number;
+  /** Average days to pay its invoices settled in the last 6 months; null without any (or without payments). */
+  avgDaysToPay: number | null;
   invoices: number;
 }
 
 export type ClientRow = ClientRecord & ClientFigures;
 
-const EMPTY: ClientFigures = { invoicedYear: 0, invoicedAll: 0, paid: 0, balance: 0, late: false, invoices: 0 };
+const EMPTY: ClientFigures = { invoicedYear: 0, invoicedAll: 0, paid: 0, balance: 0, late: false, lateBalance: 0, openInvoices: 0, avgDaysToPay: null, invoices: 0 };
 
-export function clientRows(clients: ClientRecord[], invoices: InvoiceRow[], year: number): ClientRow[] {
+/** The day six calendar months before `today` (clamped to the end of a shorter month). */
+export function sixMonthsBefore(today: string): string {
+  const [y, m, d] = today.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 7 + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 7, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/**
+ * Each client's figures. Without `payments` the average delay to pay stays null;
+ * with them it counts the invoices settled in the 6 months up to `today`.
+ */
+export function clientRows(
+  clients: ClientRecord[], invoices: InvoiceRow[], year: number,
+  payments?: Pick<Payment, 'inv' | 'date' | 'status'>[], today: string = todayISO(),
+): ClientRow[] {
   const by = new Map<string, ClientFigures>();
   for (const inv of invoices) {
     if (inv.status === 'draft') continue;
@@ -32,8 +54,16 @@ export function clientRows(clients: ClientRecord[], invoices: InvoiceRow[], year
     if (inv.issued.startsWith(String(year))) f.invoicedYear += inv.amount;
     f.paid += inv.status === 'paid' ? inv.amount : inv.paid;
     f.balance += inv.balance;
-    if (inv.status === 'overdue' && inv.balance > 0) f.late = true;
+    if (inv.status === 'overdue' && inv.balance > 0) { f.late = true; f.lateBalance += inv.balance; }
+    if ((inv.status === 'pending' || inv.status === 'overdue') && inv.balance > 0) f.openInvoices += 1;
     by.set(inv.client, f);
+  }
+  if (payments) {
+    const days = new Map<string, number[]>();
+    for (const d of settlementDelays(invoices, payments, { from: sixMonthsBefore(today), to: today })) {
+      days.set(d.invoice.client, [...(days.get(d.invoice.client) ?? []), d.days]);
+    }
+    for (const [code, list] of days) by.set(code, { ...(by.get(code) ?? EMPTY), avgDaysToPay: averageDays(list) });
   }
   return clients.map(c => ({ ...c, ...(by.get(c.code) ?? EMPTY) }));
 }

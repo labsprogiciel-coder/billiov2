@@ -84,3 +84,78 @@ export function pagerItems(page: number, pageCount: number): (number | null)[] {
   });
   return out;
 }
+
+// ── Row groups ──────────────────────────────────────────────────────────────
+// A table can list its rows in ordered groups (« En retard », « À venir »,
+// « Réglé »…), each under a header row. How paging works with groups:
+//  - the group order is applied first, then the rows are paged: a page holds
+//    `size` rows, header rows don't count;
+//  - a group that goes on over a page break gets its header again at the top
+//    of the next page (`continued`);
+//  - a collapsed group adds no rows, only its header, which sits on the page
+//    of the row just before it (page 1 when nothing comes before it).
+
+export interface GroupDef<T> {
+  key: string;
+  match: (row: T) => boolean;
+}
+
+export interface GroupedRows<T> {
+  key: string;
+  rows: T[];
+}
+
+/** Key of the trailing group that takes the rows no group matches. */
+export const REST_GROUP = '__rest';
+
+/**
+ * The rows in group order, each row in the first group it matches, the others
+ * last under REST_GROUP. Keeps the row order inside a group; leaves out empty groups.
+ */
+export function groupRows<T>(rows: T[], groups: GroupDef<T>[]): GroupedRows<T>[] {
+  const buckets = new Map<string, T[]>([...groups.map(g => [g.key, []] as [string, T[]]), [REST_GROUP, []]]);
+  for (const r of rows) {
+    const g = groups.find(x => x.match(r));
+    buckets.get(g ? g.key : REST_GROUP)!.push(r);
+  }
+  return [...buckets].filter(([, rs]) => rs.length > 0).map(([key, rs]) => ({ key, rows: rs }));
+}
+
+export type GroupedItem<T> =
+  | { kind: 'header'; group: string; continued: boolean }
+  | { kind: 'row'; group: string; row: T };
+
+export interface GroupedPage<T> extends PageSlice<T> {
+  /** Header and row items of the page, in display order. */
+  items: GroupedItem<T>[];
+}
+
+/** One page of grouped rows (see the rules above). `rows` and the counts only cover rows of open groups. */
+export function paginateGroups<T>(
+  grouped: GroupedRows<T>[],
+  isCollapsed: (key: string) => boolean,
+  page: number,
+  size: number,
+): GroupedPage<T> {
+  const open = grouped.filter(g => !isCollapsed(g.key));
+  const slice = paginate(open.flatMap(g => g.rows), page, size);
+  const start = slice.from ? slice.from - 1 : 0;
+  const end = start + slice.rows.length;
+  const items: GroupedItem<T>[] = [];
+  let pos = 0;
+  for (const g of grouped) {
+    if (isCollapsed(g.key)) {
+      const onPage = pos === 0 ? 1 : Math.ceil(pos / size);
+      if (onPage === slice.page) items.push({ kind: 'header', group: g.key, continued: false });
+      continue;
+    }
+    const from = Math.max(pos, start);
+    const to = Math.min(pos + g.rows.length, end);
+    if (from < to) {
+      items.push({ kind: 'header', group: g.key, continued: from > pos });
+      for (const row of g.rows.slice(from - pos, to - pos)) items.push({ kind: 'row', group: g.key, row });
+    }
+    pos += g.rows.length;
+  }
+  return { ...slice, items };
+}

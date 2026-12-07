@@ -679,6 +679,35 @@ export async function recordInvoicePaymentEntry(
   await postJournalEntry(entryId);
 }
 
+/**
+ * Reverses the entry of recordInvoicePaymentEntry when a payment is undone (« Annuler »): the same
+ * accounts with debit and credit swapped, posted under its own piece so the original stays in the books.
+ */
+export async function reverseInvoicePaymentEntry(
+  orgId: string,
+  opts: Parameters<typeof recordInvoicePaymentEntry>[1],
+): Promise<void> {
+  if (MOCK) return;
+  const { journalId, periodId } = await resolveJournalAndPeriod(orgId, 'BQ', opts.date);
+  const tvaRet = opts.tvaRetenue       ?? 0;
+  const svcRet = opts.serviceWithholding ?? 0;
+  const netReceived = opts.total - tvaRet - svcRet;
+  const entryId = await createJournalEntry(orgId, {
+    journalId,
+    periodId,
+    date:  opts.date,
+    piece: `ANN-REG-${opts.invoiceId}`,
+    label: `Annulation règlement — ${opts.clientName} (${opts.invoiceId})`,
+    lines: [
+      { accountNum: '521',  debit: 0,          credit: netReceived },
+      ...(tvaRet > 0 ? [{ accountNum: '4449', debit: 0, credit: tvaRet }] : []),
+      ...(svcRet > 0 ? [{ accountNum: '4091', debit: 0, credit: svcRet }] : []),
+      { accountNum: '411',  debit: opts.total, credit: 0           },
+    ],
+  });
+  await postJournalEntry(entryId);
+}
+
 export async function recordSupplierBillEntry(
   orgId: string,
   opts: {

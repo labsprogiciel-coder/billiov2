@@ -4,6 +4,7 @@
 
 import type { CreditNote, Invoice, Payment } from '@/lib/schemas';
 import { daysOverdue, invoiceBalance, todayISO } from '@/lib/invoice-status';
+import { averagePaymentDelay } from '@/lib/payment-delay';
 
 export type Period = 'month' | 'quarter' | 'year';
 
@@ -58,14 +59,7 @@ export function periodFigures(
   const done = payments.filter(p => p.status === 'completed');
   const collected = done.filter(p => within(p.date, current)).reduce((s, p) => s + p.amount, 0);
 
-  const delays: number[] = [];
-  for (const inv of invoices.filter(i => i.status === 'paid')) {
-    const dates = done.filter(p => p.inv === inv.id).map(p => p.date).sort();
-    const settled = dates[dates.length - 1];
-    if (!settled || !within(settled, current)) continue;
-    const days = Math.round((Date.parse(settled + 'T00:00:00Z') - Date.parse(inv.issued + 'T00:00:00Z')) / 86_400_000);
-    if (Number.isFinite(days) && days >= 0) delays.push(days);
-  }
+  const delay = averagePaymentDelay(invoices, done, { from: current.start, to: current.end });
   return {
     invoiced,
     changePct: before > 0 ? Math.round(((invoiced - before) / before) * 100) : null,
@@ -74,8 +68,8 @@ export function periodFigures(
     collected,
     // Capped like the original dashboard: payments on older invoices can exceed what the period invoiced
     collectedPct: invoiced > 0 ? Math.min(100, Math.round((collected / invoiced) * 100)) : null,
-    avgDaysToPay: delays.length ? Math.round((delays.reduce((s, x) => s + x, 0) / delays.length) * 10) / 10 : null,
-    settledCount: delays.length,
+    avgDaysToPay: delay.avgDays,
+    settledCount: delay.count,
   };
 }
 

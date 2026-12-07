@@ -3,6 +3,7 @@
 
 import type { CreditNote, Invoice, Payment } from '@/lib/schemas';
 import { invoiceBalance, todayISO } from '@/lib/invoice-status';
+import { averagePaymentDelay } from '@/lib/payment-delay';
 
 export interface DashboardMetrics {
   totalInvoiced:  number;
@@ -19,7 +20,6 @@ export interface DashboardMetrics {
   settledCount:   number;
 }
 
-const DAY = 86_400_000;
 const monthKey = (iso: string) => iso.slice(0, 7);
 
 export function dashboardMetrics(
@@ -49,15 +49,7 @@ export function dashboardMetrics(
   const collectionRate = totalInvoiced ? Math.min(100, Math.round((collected / totalInvoiced) * 100)) : 0;
 
   // Paid invoices: the date of their last completed payment marks settlement
-  const delays: number[] = [];
-  for (const inv of invoices.filter(i => i.status === 'paid')) {
-    const dates = payments.filter(p => p.inv === inv.id && p.status === 'completed').map(p => p.date).sort();
-    const settled = dates[dates.length - 1];
-    if (!settled) continue;
-    const days = Math.round((Date.parse(settled + 'T00:00:00Z') - Date.parse(inv.issued + 'T00:00:00Z')) / DAY);
-    if (Number.isFinite(days) && days >= 0) delays.push(days);
-  }
-  const avgDaysToPay = delays.length ? Math.round((delays.reduce((s, x) => s + x, 0) / delays.length) * 10) / 10 : null;
+  const { avgDays: avgDaysToPay, count: settledCount } = averagePaymentDelay(invoices, payments);
 
-  return { totalInvoiced, invoicedThisMonth, monthOverMonthPct, outstanding, overdueCount, collected, collectionRate, avgDaysToPay, settledCount: delays.length };
+  return { totalInvoiced, invoicedThisMonth, monthOverMonthPct, outstanding, overdueCount, collected, collectionRate, avgDaysToPay, settledCount };
 }
