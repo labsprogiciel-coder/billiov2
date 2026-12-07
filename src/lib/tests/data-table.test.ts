@@ -72,7 +72,7 @@ describe('<DataTable>', () => {
   it('is a real table with a caption, filter counts and labelled controls', () => {
     expect(html).toContain('<caption');
     expect(html).toContain('>Factures</caption>');
-    expect(html).toMatch(/En retard <span class="dt-chip-ct">2<\/span>/);
+    expect(html).toMatch(/En retard <span class="dt-chip-ct">\(2\)<\/span>/);
     expect(html).toContain('aria-label="Sélectionner FACT-2026-0031"');
     expect(html).toContain('aria-label="Actions pour FACT-2026-0031"');
     expect(html).toContain('aria-label="Ouvrir FACT-2026-0031"');

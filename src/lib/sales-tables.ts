@@ -3,7 +3,11 @@
 // React so it can be tested.
 
 import type { CreditNote, Invoice, Payment, PayMethod, Quote } from '@/lib/schemas';
-import { invoiceBalance, todayISO } from '@/lib/invoice-status';
+import { daysOverdue, invoiceBalance, todayISO } from '@/lib/invoice-status';
+import { deltaPct, deltaPill } from '@/lib/compare';
+import { periodRanges, type Range } from '@/lib/dashboard-periods';
+import { fmt, fmtCompact } from '@/data';
+import type { StripItem } from '@/components/DataTable';
 
 /** Colour of a status pill (see .dt-status in index.css). */
 export type StatusTone = 'late' | 'paid' | 'wait' | 'partial' | 'draft' | 'muted';
@@ -77,13 +81,16 @@ export function invoiceRowStatus(row: Pick<InvoiceRow, 'status' | 'due' | 'paid'
   switch (row.status) {
     case 'draft':   return { label: 'Brouillon', tone: 'draft' };
     case 'paid':    return { label: 'Payée', tone: 'paid' };
-    case 'overdue': return row.paid > 0 && row.balance > 0
+    // Nothing left to pay (paid off, or credited): settled, not late
+    case 'overdue': if (row.balance <= 0) return { label: 'Payée', tone: 'paid' };
+      return row.paid > 0 && row.balance > 0
       ? { label: 'Partiellement payée · en retard', tone: 'late' }
       : { label: 'En retard', tone: 'late' };
     case 'pending':
       if (row.paid > 0 && row.balance > 0) return { label: 'Partiellement payée', tone: 'partial' };
       if (row.due === today) return { label: 'Échéance aujourd’hui', tone: 'partial' };
-      return { label: 'En attente', tone: 'wait' };
+      // Amber, as « Partielle / en attente » on the StatusColors board
+      return { label: 'En attente', tone: 'partial' };
   }
 }
 
@@ -145,31 +152,6 @@ export function quoteFigures(quotes: Quote[], today: string = todayISO()): Quote
     rate:     { won, decided, percent: decided ? Math.round((won / decided) * 100) : 0 },
     quoted90: sum(quotes.filter(q => q.status !== 'draft' && Date.parse(q.issued + 'T00:00:00Z') >= since)),
   };
-}
-
-export interface PaymentFigures {
-  collected: Figure;
-  momo: Figure;
-  wire: Figure;
-  /** Cash and cheques together. */
-  cashCheque: Figure;
-  /** Share of the amount collected, in whole percent. */
-  share: { momo: number; wire: number; cashCheque: number };
-}
-
-/** Completed payments only: a pending or failed one hasn't been collected. */
-export function paymentFigures(payments: Payment[]): PaymentFigures {
-  const done = payments.filter(p => p.status === 'completed');
-  const sum = (methods: PayMethod[]): Figure => {
-    const list = done.filter(p => methods.includes(p.method));
-    return { amount: list.reduce((s, p) => s + p.amount, 0), count: list.length };
-  };
-  const collected = sum(['momo', 'wire', 'cash', 'cheque', 'pispi']);
-  const momo = sum(['momo']);
-  const wire = sum(['wire', 'pispi']); // PI-SPI is a bank-to-bank instant transfer: counted with transfers
-  const cashCheque = sum(['cash', 'cheque']);
-  const pct = (f: Figure) => collected.amount ? Math.round((f.amount / collected.amount) * 100) : 0;
-  return { collected, momo, wire, cashCheque, share: { momo: pct(momo), wire: pct(wire), cashCheque: pct(cashCheque) } };
 }
 
 export const PAY_METHOD_LABEL: Record<PayMethod, string> = {
@@ -243,4 +225,157 @@ export function paymentAuthorOptions(payments: Pick<Payment, 'source' | 'created
 export function bookingStatus(r: DocRow, booked: Set<string> | null): RowStatus | null {
   if (!booked || r.kind !== 'invoice' || r.status === 'draft') return null;
   return booked.has(r.id) ? { label: 'Comptabilisée', tone: 'paid' } : { label: 'À comptabiliser', tone: 'wait' };
+}
+
+// ── Factures, l'urgent en haut (lot 2) ───────────────────────────────────────
+
+const NBSP = ' ';
+const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** « 4,3 M », the unit kept on the number's line. */
+const compact = (n: number) => fmtCompact(n).replace(' M', `${NBSP}M`);
+const plural = (n: number, one: string, many: string) => `${n}${NBSP}${n === 1 ? one : many}`;
+
+/** An unpaid invoice due within this many days is « À échéance ». */
+export const SOON_DAYS = 7;
+
+/** Where a row of the Factures table stands, most urgent first. */
+export type Urgency = 'late' | 'soon' | 'waiting' | 'draft' | 'done';
+
+/** Signed whole days from `today` to `due` (negative once past). */
+export function daysUntil(due: string, today: string = todayISO()): number {
+  const ms = Date.parse(due + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z');
+  return Number.isFinite(ms) ? Math.round(ms / 86_400_000) : 0;
+}
+
+export function docUrgency(r: DocRow, today: string = todayISO()): Urgency {
+  if (r.kind === 'credit') return r.creditNote.status === 'draft' ? 'draft' : 'done';
+  if (r.status === 'draft') return 'draft';
+  if (r.status === 'paid' || r.balance <= 0) return 'done';
+  if (r.status === 'overdue') return 'late';
+  return daysUntil(r.due, today) <= SOON_DAYS ? 'soon' : 'waiting';
+}
+
+/**
+ * The rows in the order the groups list them: late ones oldest due first, then
+ * those due soon (soonest first), the rest as they came (credit notes stay just
+ * above their invoice).
+ */
+export function urgencyOrder(rows: DocRow[], today: string = todayISO()): DocRow[] {
+  const byDue = (a: DocRow, b: DocRow) => (a.kind === 'invoice' && b.kind === 'invoice' ? a.due.localeCompare(b.due) : 0);
+  const late: DocRow[] = [], soon: DocRow[] = [], rest: DocRow[] = [];
+  for (const r of rows) {
+    const u = docUrgency(r, today);
+    (u === 'late' ? late : u === 'soon' ? soon : rest).push(r);
+  }
+  return [...late.sort(byDue), ...soon.sort(byDue), ...rest];
+}
+
+/** The grey line under an open invoice's due date: « il y a 12 j », « dans 4 j », « aujourd’hui ». */
+export function dueHint(due: string, today: string = todayISO()): { text: string; late: boolean } {
+  const d = daysUntil(due, today);
+  if (d === 0) return { text: 'aujourd’hui', late: false };
+  return d < 0 ? { text: `il y a ${-d}${NBSP}j`, late: true } : { text: `dans ${d}${NBSP}j`, late: false };
+}
+
+/** « 62 % payé » for a partly paid invoice (never 0 % nor 100 %), else null. */
+export function paidShareLabel(r: Pick<InvoiceRow, 'amount' | 'paid' | 'balance'>): string | null {
+  if (!(r.paid > 0) || !(r.balance > 0) || !(r.amount > 0)) return null;
+  const pct = Math.min(99, Math.max(1, Math.round((r.paid / r.amount) * 100)));
+  return `${pct}${NBSP}% payé`;
+}
+
+/** The status pill of the Factures list: partly paid shows in « Reste dû », so a late one just reads « En retard ». */
+export function invoiceListStatus(row: Pick<InvoiceRow, 'status' | 'due' | 'paid' | 'balance'>, today: string = todayISO()): RowStatus {
+  return row.status === 'overdue' && row.balance > 0 ? { label: 'En retard', tone: 'late' } : invoiceRowStatus(row, today);
+}
+
+/** A group header's context: « 3 factures · 1 450 000 F CFA », « 5 factures », « 22 factures · 2 avoirs ». */
+export function urgencySummary(key: Urgency, rows: DocRow[]): string {
+  const inv = rows.filter((r): r is InvoiceRow & { kind: 'invoice' } => r.kind === 'invoice');
+  const credits = rows.length - inv.length;
+  if (key === 'late' || key === 'soon') {
+    const due = inv.reduce((s, r) => s + r.balance, 0);
+    return `${plural(inv.length, 'facture', 'factures')} · ${fmt(due)}${NBSP}F${NBSP}CFA`;
+  }
+  if (key === 'draft') return plural(rows.length, 'brouillon', 'brouillons');
+  const parts = [inv.length ? plural(inv.length, 'facture', 'factures') : null, credits ? plural(credits, 'avoir', 'avoirs') : null];
+  return parts.filter(Boolean).join(' · ');
+}
+
+export interface InvoiceMonthFigures {
+  /** The month before, by name, e.g. « novembre ». */
+  previousMonth: string;
+  /** Issued this month to date, and on the same days of last month. */
+  invoiced: { amount: number; count: number; previous: number; changePct: number | null };
+  /** Completed payments received this month to date, and on the same days of last month. */
+  collected: { amount: number; previous: number; changePct: number | null; sharePct: number | null };
+  /** Still due on open invoices that aren't late; part of it due within SOON_DAYS. */
+  toCollect: { amount: number; count: number; soon: number };
+  /** Still due on late invoices; the one late the longest. */
+  late: { amount: number; count: number; oldest: { days: number; client: string } | null };
+}
+
+/** The four figures above the Factures list: this month against the same date last month (periodRanges). */
+export function invoiceMonthFigures(rows: InvoiceRow[], payments: Payment[], today: string = todayISO()): InvoiceMonthFigures {
+  const { current, previous } = periodRanges('month', today);
+  const within = (day: string, r: Range) => day >= r.start && day <= r.end;
+  const issued = rows.filter(r => r.status !== 'draft');
+  const sumIssued = (r: Range) => issued.filter(i => within(i.issued, r));
+  const now = sumIssued(current), before = sumIssued(previous);
+  const invoicedAmt = now.reduce((s, i) => s + i.amount, 0);
+  const prevInvoiced = before.reduce((s, i) => s + i.amount, 0);
+  const done = payments.filter(p => p.status === 'completed');
+  const collectedIn = (r: Range) => done.filter(p => within(p.date, r)).reduce((s, p) => s + p.amount, 0);
+  const collected = collectedIn(current), prevCollected = collectedIn(previous);
+  const open = issued.filter(r => r.balance > 0);
+  const waiting = open.filter(r => r.status === 'pending');
+  const late = open.filter(r => r.status === 'overdue');
+  const oldest = late.reduce<InvoiceRow | null>((o, r) => (!o || r.due < o.due ? r : o), null);
+  return {
+    previousMonth: MONTH_NAMES[Number(previous.start.slice(5, 7)) - 1],
+    invoiced: { amount: invoicedAmt, count: now.length, previous: prevInvoiced, changePct: deltaPct(invoicedAmt, prevInvoiced) },
+    collected: {
+      amount: collected, previous: prevCollected, changePct: deltaPct(collected, prevCollected),
+      // No share above 100 % (payments on older invoices): it reads as wrong, as on the dashboard
+      sharePct: invoicedAmt > 0 && collected <= invoicedAmt ? Math.round((collected / invoicedAmt) * 100) : null,
+    },
+    // All that is still due, late included (it matches the footer's « Reste dû »); `soon` over the not yet due
+    toCollect: {
+      amount: open.reduce((s, r) => s + r.balance, 0),
+      count: open.length,
+      soon: waiting.filter(r => daysUntil(r.due, today) <= SOON_DAYS).reduce((s, r) => s + r.balance, 0),
+    },
+    late: {
+      amount: late.reduce((s, r) => s + r.balance, 0),
+      count: late.length,
+      oldest: oldest && { days: daysOverdue(oldest.due, today), client: oldest.client },
+    },
+  };
+}
+
+/** The strip's cards, each with its pill and one grey line. `clientName` turns a client id into its name. */
+export function invoiceStripItems(f: InvoiceMonthFigures, clientName: (id: string) => string): StripItem[] {
+  const pill = (pct: number | null) => (pct === null ? undefined : deltaPill(pct));
+  const m = f.previousMonth;
+  return [
+    {
+      label: 'Facturé ce mois', value: compact(f.invoiced.amount), unit: 'F CFA',
+      delta: pill(f.invoiced.changePct),
+      note: `${f.invoiced.previous > 0 ? `vs ${compact(f.invoiced.previous)} en ${m}` : `rien en ${m}`} · ${plural(f.invoiced.count, 'facture', 'factures')}`,
+    },
+    {
+      label: 'Encaissé ce mois', value: compact(f.collected.amount), unit: 'F CFA',
+      delta: pill(f.collected.changePct),
+      note: [f.collected.previous > 0 ? `vs ${m}` : `rien en ${m}`, f.collected.sharePct === null ? null : `${f.collected.sharePct}${NBSP}% du facturé`].filter(Boolean).join(' · '),
+    },
+    {
+      label: 'À encaisser', value: compact(f.toCollect.amount), unit: 'F CFA',
+      note: f.toCollect.count === 0 ? 'Rien en attente' : `${plural(f.toCollect.count, 'facture', 'factures')} · ${compact(f.toCollect.soon)} sous ${SOON_DAYS}${NBSP}j`,
+    },
+    {
+      label: 'En retard', value: compact(f.late.amount), unit: 'F CFA',
+      delta: f.late.count > 0 ? { text: plural(f.late.count, 'facture', 'factures'), tone: 'late' } : undefined,
+      note: f.late.oldest ? `la plus ancienne : ${f.late.oldest.days}${NBSP}j (${clientName(f.late.oldest.client)})` : 'Aucune facture en retard',
+    },
+  ];
 }

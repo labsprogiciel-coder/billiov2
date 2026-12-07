@@ -1,0 +1,26 @@
+/* Factures list, lot 2: two-line cells, the row's icon buttons on hover or
+   focus, and the green confirmation line laid over its row. Tokens only. */
+
+.inv-nowrap { white-space: nowrap; }
+.inv-strong { font-weight: 600; }
+.inv-two { display: inline-flex; flex-direction: column; gap: 1px; white-space: nowrap; line-height: 1.25; }
+.dt-table td.num .inv-two { align-items: flex-end; }
+
+/* Statut: the pill, swapped for the icon buttons while the row is hovered or focused */
+.inv-status { position: relative; display: flex; align-items: center; min-height: 26px; white-space: nowrap; }
+.inv-status .inv-ib { position: absolute; right: 0; top: 50%; transform: translateY(-50%); opacity: 0; pointer-events: none; }
+.dt-table tr:hover .inv-status .inv-ib,
+.dt-table tr:focus-within .inv-status .inv-ib { opacity: 1; pointer-events: auto; }
+.dt-table tr:hover .inv-status > .dt-status,
+.dt-table tr:focus-within .inv-status > .dt-status { visibility: hidden; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.inv-confirm) { position: relative; }
+.inv-confirm-space { display: block; height: 34px; }
+/* The covered row's cells: kept (the columns keep their widths) but not seen nor reachable */
+.inv-covered { visibility: hidden; }
+.inv-confirm { position: absolute; inset: 0; display: flex; }
+.inv-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.inv-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.inv-confirm .confirm-main, .inv-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv-confirm .confirm-sub { flex: none; }

@@ -53,6 +53,8 @@ export interface RowGroup<T> {
   summary?: (rows: T[]) => ReactNode;
   /** Closed at first, with a button to open it. */
   collapsed?: boolean;
+  /** Said after the summary while the group is closed, e.g. « repliées ». */
+  foldedNote?: string;
 }
 
 export interface DataTableProps<T> {
@@ -211,15 +213,18 @@ export default function DataTable<T>({
   const groupHead = (key: string, continued: boolean) => {
     const g = groups?.find(x => x.key === key);
     const rowsOf = grouped?.find(x => x.key === key)?.rows ?? [];
+    const collapsible = !!g?.collapsed && !searching && (grouped?.length ?? 0) > 1;
+    const open = !isCollapsed(key);
+    const folded = collapsible && !open && g?.foldedNote;
     const text = (
       <>
         <span className="dt-group-label">{g?.label ?? restLabel}</span>
         {continued && <span className="dt-group-cont">(suite)</span>}
-        {g?.summary && <span className="dt-group-sum">{g.summary(rowsOf)}</span>}
+        {(g?.summary || folded) && (
+          <span className="dt-group-sum">{g?.summary?.(rowsOf)}{g?.summary && folded && ' · '}{folded}</span>
+        )}
       </>
     );
-    const collapsible = !!g?.collapsed && !searching && (grouped?.length ?? 0) > 1;
-    const open = !isCollapsed(key);
     return (
       <tr className="dt-group-head">
         <th scope="rowgroup" colSpan={colCount}>
@@ -263,7 +268,7 @@ export default function DataTable<T>({
             <div className="dt-filters" role="group" aria-label="Filtrer par statut">
               {[{ key: 'all', label: allLabel }, ...filters].map(f => (
                 <button key={f.key} type="button" className="dt-chip" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
-                  {f.label} <span className="dt-chip-ct">{counts[f.key] ?? 0}</span>
+                  {f.label}{f.key !== 'all' && <> <span className="dt-chip-ct">({counts[f.key] ?? 0})</span></>}
                 </button>
               ))}
             </div>
@@ -328,8 +333,9 @@ export default function DataTable<T>({
             ? label(rows.length)
             : `${label(shown.length)} sur ${rows.length}`}
           {slice.pageCount > 1 && ` · ${slice.from}–${slice.to} affichées`}
-          {footerSummary && <> · {footerSummary(shown)}</>}
         </span>
+        {/* The figures of the shown rows, on the right as on the boards */}
+        {footerSummary && <span className="dt-foot-sum">{footerSummary(shown)}</span>}
         {slice.pageCount > 1 && (
           <nav className="dt-pager" aria-label="Pages">
             <button type="button" aria-label="Page précédente" disabled={slice.page === 1} onClick={() => setPage(slice.page - 1)}>‹</button>

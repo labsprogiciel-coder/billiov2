@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Invoice, Payment, Quote } from '@/lib/schemas';
 import {
-  invoiceFigures, invoiceRowStatus, invoiceRows, paymentFigures, quoteFigures, salesTabRedirect,
+  docUrgency, dueHint, invoiceFigures, invoiceListStatus, invoiceMonthFigures, invoiceRowStatus, invoiceRows, invoiceStripItems,
+  paidShareLabel, quoteFigures, salesTabRedirect, urgencyOrder, urgencySummary,
 } from '@/lib/sales-tables';
 
 const inv = (id: string, status: Invoice['status'], amount: number, due = '2026-11-30'): Invoice =>
@@ -31,7 +32,10 @@ describe('invoiceRowStatus', () => {
   it('shows partly paid and due today', () => {
     expect(invoiceRowStatus({ status: 'pending', due: '2026-11-30', paid: 10, balance: 90 }, today).label).toBe('Partiellement payée');
     expect(invoiceRowStatus({ status: 'pending', due: today, paid: 0, balance: 100 }, today).label).toBe('Échéance aujourd’hui');
-    expect(invoiceRowStatus({ status: 'pending', due: '2026-11-30', paid: 0, balance: 100 }, today)).toEqual({ label: 'En attente', tone: 'wait' });
+    expect(invoiceRowStatus({ status: 'pending', due: '2026-11-30', paid: 0, balance: 100 }, today)).toEqual({ label: 'En attente', tone: 'partial' });
+    // Late but nothing left to pay: settled
+    expect(invoiceRowStatus({ status: 'overdue', due: '2026-11-01', paid: 100, balance: 0 }, today)).toEqual({ label: 'Payée', tone: 'paid' });
+    expect(invoiceListStatus({ status: 'overdue', due: '2026-11-01', paid: 100, balance: 0 }, today)).toEqual({ label: 'Payée', tone: 'paid' });
   });
   it('keeps late invoices red, even when partly paid', () => {
     expect(invoiceRowStatus({ status: 'overdue', due: '2026-11-01', paid: 10, balance: 90 }, today).tone).toBe('late');
@@ -74,17 +78,6 @@ describe('quoteFigures', () => {
   });
 });
 
-describe('paymentFigures', () => {
-  it('splits completed payments by method', () => {
-    const f = paymentFigures([
-      pay('a', 50, 'momo'), pay('a', 30, 'wire'), pay('a', 15, 'cash'), pay('a', 5, 'cheque'), pay('a', 999, 'momo', 'pending'),
-    ]);
-    expect(f.collected).toEqual({ amount: 100, count: 4 });
-    expect(f.cashCheque).toEqual({ amount: 20, count: 2 });
-    expect(f.share).toEqual({ momo: 50, wire: 30, cashCheque: 20 });
-  });
-});
-
 describe('salesTabRedirect', () => {
   it('sends old ?tab= links to their own page', () => {
     expect(salesTabRedirect('quotes')).toBe('/quotes');
@@ -106,5 +99,72 @@ describe('owner filter', () => {
       { key: 'none', label: 'Sans responsable' },
     ]);
     expect(ownerKey({ ownerName: 'Issa' })).toBe('name:Issa');
+  });
+});
+
+describe('Factures, l’urgent en haut (lot 2)', () => {
+  const today = '2026-12-07';
+  const row = (id: string, status: Invoice['status'], due: string, balance = 100, paid = 0) =>
+    ({ ...inv(id, status, 100, due), paid, balance, kind: 'invoice' as const });
+
+  it('sorts each row into its urgency group', () => {
+    expect(docUrgency(row('a', 'overdue', '2026-11-03'), today)).toBe('late');
+    expect(docUrgency(row('b', 'pending', '2026-12-14'), today)).toBe('soon');
+    expect(docUrgency(row('c', 'pending', '2026-12-15'), today)).toBe('waiting');
+    expect(docUrgency(row('d', 'draft', '2026-12-15', 0), today)).toBe('draft');
+    expect(docUrgency(row('e', 'paid', '2026-12-15', 0), today)).toBe('done');
+    // Covered by credit notes: nothing left to collect
+    expect(docUrgency(row('f', 'overdue', '2026-11-03', 0), today)).toBe('done');
+  });
+
+  it('puts the oldest late invoice first, then the soonest due', () => {
+    const rows = [row('w', 'pending', '2027-01-05'), row('s2', 'pending', '2026-12-13'), row('l1', 'overdue', '2026-12-01'),
+      row('s1', 'pending', '2026-12-08'), row('l2', 'overdue', '2026-11-03')];
+    expect(urgencyOrder(rows, today).map(r => (r.kind === 'invoice' ? r.id : ''))).toEqual(['l2', 'l1', 's1', 's2', 'w']);
+  });
+
+  it('says when an invoice is due, and how much of it is paid', () => {
+    expect(dueHint('2026-11-03', today)).toEqual({ text: 'il y a 34 j', late: true });
+    expect(dueHint('2026-12-11', today)).toEqual({ text: 'dans 4 j', late: false });
+    expect(dueHint(today, today).text).toBe('aujourd’hui');
+    expect(paidShareLabel({ amount: 1_200_000, paid: 750_000, balance: 450_000 })).toBe('63 % payé');
+    expect(paidShareLabel({ amount: 1000, paid: 999, balance: 1 })).toBe('99 % payé');
+    expect(paidShareLabel({ amount: 1000, paid: 0, balance: 1000 })).toBeNull();
+    expect(invoiceListStatus({ status: 'overdue', due: '2026-11-01', paid: 10, balance: 90 }, today).label).toBe('En retard');
+  });
+
+  it('sums up each group in one line', () => {
+    expect(urgencySummary('late', [row('a', 'overdue', '2026-11-03', 1_000_000), row('b', 'overdue', '2026-11-04', 450_000)]))
+      .toBe('2 factures · 1 450 000 F CFA');
+    expect(urgencySummary('waiting', [row('a', 'pending', '2027-01-05')])).toBe('1 facture');
+  });
+
+  it('compares this month with the same date last month', () => {
+    const rows = invoiceRows([
+      { ...inv('n1', 'pending', 3_000_000, '2027-01-05'), issued: '2026-12-02' },
+      { ...inv('n2', 'pending', 1_850_000, '2026-12-12'), issued: '2026-12-05' },
+      { ...inv('o1', 'overdue', 4_330_000, '2026-11-25'), issued: '2026-11-03' },
+      { ...inv('o2', 'paid', 900_000, '2026-11-30'), issued: '2026-11-20' }, // after 7 nov: not compared
+      { ...inv('l', 'overdue', 800_000, '2026-11-03'), issued: '2026-10-04', client: 'KAB' },
+    ], [{ ...pay('o1', 1_000_000), date: '2026-12-03' }, { ...pay('o2', 900_000), date: '2026-11-05' }], []);
+    const f = invoiceMonthFigures(rows, [{ ...pay('o1', 1_000_000), date: '2026-12-03' }, { ...pay('o2', 900_000), date: '2026-11-05' }], today);
+    expect(f.previousMonth).toBe('novembre');
+    expect(f.invoiced).toEqual({ amount: 4_850_000, count: 2, previous: 4_330_000, changePct: 12 });
+    expect(f.collected).toMatchObject({ amount: 1_000_000, previous: 900_000, changePct: 11, sharePct: 21 });
+    // Late invoices included: the card matches the footer's « Reste dû »
+    expect(f.toCollect).toEqual({ amount: 8_980_000, count: 4, soon: 1_850_000 });
+    expect(f.late).toEqual({ amount: 4_130_000, count: 2, oldest: { days: 34, client: 'KAB' } });
+
+    const items = invoiceStripItems(f, id => (id === 'KAB' ? 'Ets Kaboré' : id));
+    expect(items.map(i => i.label)).toEqual(['Facturé ce mois', 'Encaissé ce mois', 'À encaisser', 'En retard']);
+    expect(items[0]).toMatchObject({ value: '4,9 M', delta: { text: '+12 %', tone: 'good' }, note: 'vs 4,3 M en novembre · 2 factures' });
+    expect(items[1].note).toBe('vs novembre · 21 % du facturé');
+    expect(items[2].note).toBe('4 factures · 1,9 M sous 7 j');
+    expect(items[3]).toMatchObject({ delta: { text: '2 factures', tone: 'late' }, note: 'la plus ancienne : 34 j (Ets Kaboré)' });
+
+    // More collected than invoiced (older invoices paid): no share above 100 %, as on the dashboard
+    const more = invoiceMonthFigures(rows, [{ ...pay('o1', 9_000_000), date: '2026-12-03' }], today);
+    expect(more.collected.sharePct).toBeNull();
+    expect(invoiceStripItems(more, String)[1].note).toBe('rien en novembre');
   });
 });

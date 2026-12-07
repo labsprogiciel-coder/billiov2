@@ -1,44 +1,51 @@
-// Paiements in the ERP look (PRO-165): summary strip and the shared dense table.
-// PaymentsPage renders this;
-// recording a payment and the « Relevé » export stay in the page.
+// The payments table of Paiements (PRO-165, lot 2): chips by method with their
+// counts, « À rapprocher » first and « Rapprochés » folded, and « Rapprocher »
+// as the row's icon button, which leaves a green line with « Annuler » in place.
+// The figures above it and « Relevé » live in the page.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import DataTable, { SummaryStrip, type Column, type StatusFilter } from '@/components/DataTable';
-import StatusPill from '@/components/sales/StatusPill';
+import DataTable, { type Column, type RowGroup } from '@/components/DataTable';
 import { useApp } from '@/context/AppContext';
+import { usePermissions } from '@/lib/use-permissions';
 import { invoiceRef } from '@/lib/invoice-number';
-import { PAYMENT_STATUS, PAY_METHOD_LABEL, paymentAuthor, paymentAuthorOptions, paymentFigures, reconcileStatus } from '@/lib/sales-tables';
+import { paymentAuthor, paymentAuthorOptions, reconcileStatus } from '@/lib/sales-tables';
+import { PAY_METHOD_LABEL } from '@/lib/payment-form';
+import { methodFilters, paymentsSummary } from '@/lib/payments-page';
+import { useReconcileFlow } from '@/lib/use-reconcile-flow';
 import ReconcileCell from '@/components/sales/ReconcileCell';
 import { OwnerFilter } from '@/components/owner/OwnerControls';
-import { fmt, fmtCompact, fmtDate } from '@/data';
+import { fmt, fmtDate } from '@/data';
 import type { Payment } from '@/lib/schemas';
+import './payments.css';
 
-const FILTERS: StatusFilter<Payment>[] = [
-  { key: 'momo',    label: 'Mobile Money', match: p => p.method === 'momo' },
-  { key: 'wire',    label: 'Virement',     match: p => p.method === 'wire' },
-  { key: 'cash',    label: 'Espèces',      match: p => p.method === 'cash' },
-  { key: 'cheque',  label: 'Chèque',       match: p => p.method === 'cheque' },
-  { key: 'online',  label: 'En ligne',     match: p => p.source === 'online' },
-  { key: 'pending', label: 'En attente',   match: p => p.status === 'pending' },
-  { key: 'to_match', label: 'À rapprocher', match: p => reconcileStatus(p) === 'to_match' },
-  { key: 'matched',  label: 'Rapproché',    match: p => reconcileStatus(p) === 'matched' },
+const GROUPS: RowGroup<Payment>[] = [
+  { key: 'to_match', label: 'À rapprocher', match: p => reconcileStatus(p) === 'to_match', summary: paymentsSummary },
+  { key: 'matched', label: 'Rapprochés', match: p => reconcileStatus(p) === 'matched', summary: paymentsSummary, collapsed: true, foldedNote: 'repliés' },
 ];
 
 export default function PaymentList({ onShownChange }: { onShownChange: (shown: Payment[]) => void }) {
   const { payments, invoices, clientsMap } = useApp();
+  const { postable } = usePermissions();
   const navigate = useNavigate();
-  const figures = useMemo(() => paymentFigures(payments), [payments]);
-  // « Saisi par » filter (PRO-173)
-  const [author, setAuthor] = useState('all');
-  const authorChoices = useMemo(() => paymentAuthorOptions(payments), [payments]);
-  const rows = useMemo(() => author === 'all' ? payments : payments.filter(p => paymentAuthor(p) === author), [payments, author]);
   // Payments point to the invoice's internal id; show its legal number
   const invRef = useMemo(() => {
     const byId = new Map(invoices.map(i => [i.id, invoiceRef(i)]));
     return (id: string) => byId.get(id);
   }, [invoices]);
   const clientName = (id: string) => clientsMap[id]?.name ?? id;
+  const reco = useReconcileFlow(p => ({ clientName: clientsMap[p.client]?.name ?? p.client, invoiceRef: invRef(p.inv) }));
+
+  // « Saisi par » filter (PRO-173)
+  const [author, setAuthor] = useState('all');
+  const authorChoices = useMemo(() => paymentAuthorOptions(payments), [payments]);
+  const { held } = reco;
+  const rows = useMemo(() => {
+    const mine = author === 'all' ? payments : payments.filter(p => paymentAuthor(p) === author);
+    // A row whose green line shows stays in the group it was in
+    return mine.map(p => held(p.id) ?? p);
+  }, [payments, author, held]);
+  const filters = useMemo(() => methodFilters(payments), [payments]);
   // Stable between renders: the table recomputes its rows when this changes,
   // and reports them to the page (onShownChange), which would render again
   const search = useMemo(() => ({
@@ -46,49 +53,58 @@ export default function PaymentList({ onShownChange }: { onShownChange: (shown: 
     text: (p: Payment) => `${p.ref} ${clientsMap[p.client]?.name ?? p.client} ${invRef(p.inv) ?? p.inv} ${PAY_METHOD_LABEL[p.method]}`,
   }), [clientsMap, invRef]);
 
+  // The green line covers the row (payments.css): its other cells stay empty under it
+  const cover = (cell: (p: Payment) => ReactNode) => (p: Payment) => (reco.confirming(p.id) ? null : cell(p));
   const columns: Column<Payment>[] = [
-    { key: 'date', header: 'Date', width: '110px', cell: p => fmtDate(p.date) },
-    { key: 'ref', header: 'Référence', cell: p => p.source === 'online' ? <span className="dt-muted">en ligne (PI-SPI)</span> : (p.ref || <span className="dt-muted">—</span>) },
-    { key: 'client', header: 'Client', cell: p => clientName(p.client) },
+    {
+      key: 'date', header: 'Date', width: '110px',
+      cell: p => reco.confirming(p.id)
+        ? <><span className="pl-confirm-space" aria-hidden="true" /><div className="pl-confirm">{reco.renderConfirm(p.id)}</div></>
+        : <span className="pl-nowrap">{fmtDate(p.date)}</span>,
+    },
+    { key: 'client', header: 'Client', cell: cover(p => <span className="pl-nowrap">{clientName(p.client)}</span>) },
     {
       key: 'invoice', header: 'Facture',
-      cell: p => {
+      cell: cover(p => {
         const ref = invRef(p.inv);
         return ref
           ? <button type="button" className="dt-linkcell" onClick={() => navigate(`/invoices/${p.inv}`)} aria-label={`Ouvrir la facture ${ref}`}>{ref}</button>
           : <span className="dt-muted">{p.inv}</span>;
-      },
+      }),
     },
-    { key: 'method', header: 'Méthode', cell: p => PAY_METHOD_LABEL[p.method] },
-    { key: 'by', header: 'Saisi par', cell: p => p.source === 'online' || !p.createdByName ? <span className="dt-muted">{paymentAuthor(p)}</span> : p.createdByName },
-    { key: 'amount', header: 'Montant', align: 'right', cell: p => <b className={p.status === 'completed' ? undefined : 'dt-muted'}>{fmt(p.amount)}</b> },
-    { key: 'status', header: 'Statut', cell: p => <StatusPill {...PAYMENT_STATUS[p.status]} /> },
-    { key: 'reco', header: 'Rapprochement', cell: p => <ReconcileCell payment={p} /> },
+    { key: 'ref', header: 'Référence', cell: cover(p => <span className="pl-nowrap">{p.source === 'online' ? <span className="dt-muted">en ligne (PI-SPI)</span> : (p.ref || <span className="dt-muted">—</span>)}</span>) },
+    { key: 'method', header: 'Méthode', cell: cover(p => <span className="pl-method">{PAY_METHOD_LABEL[p.method]}</span>) },
+    { key: 'by', header: 'Saisi par', cell: cover(p => <span className="pl-nowrap">{p.source === 'online' || !p.createdByName ? <span className="dt-muted">{paymentAuthor(p)}</span> : p.createdByName}</span>) },
+    { key: 'amount', header: 'Montant', align: 'right', cell: cover(p => <b className={p.status === 'completed' ? undefined : 'dt-muted'}>{fmt(p.amount)}</b>) },
+    {
+      key: 'reco', header: 'Rapprochement', width: '150px',
+      cell: cover(p => (
+        <ReconcileCell
+          payment={p}
+          onToggle={postable ? next => reco.toggle(p, next) : undefined}
+          busy={reco.busy !== null}
+        />
+      )),
+    },
   ];
 
   return (
-    <>
-      <SummaryStrip items={[
-        { label: 'Total encaissé', value: fmtCompact(figures.collected.amount), unit: 'F CFA', note: `${figures.collected.count} paiements reçus`, tone: 'good' },
-        { label: 'Mobile Money', value: fmtCompact(figures.momo.amount), unit: 'F CFA', note: `${figures.share.momo} % du total` },
-        { label: 'Virement bancaire', value: fmtCompact(figures.wire.amount), unit: 'F CFA', note: `${figures.share.wire} % du total` },
-        { label: 'Espèces et chèques', value: fmtCompact(figures.cashCheque.amount), unit: 'F CFA', note: `${figures.share.cashCheque} % du total` },
-      ]} />
-      <DataTable
-        caption="Paiements"
-        rows={rows}
-        toolbarExtra={<OwnerFilter label="Saisi par" options={authorChoices} value={author} onChange={setAuthor} />}
-        rowKey={p => p.id}
-        rowLabel={p => `le paiement du ${fmtDate(p.date)}`}
-        noun={{ one: 'paiement', many: 'paiements' }}
-        allLabel="Tous"
-        columns={columns}
-        filters={FILTERS}
-        search={search}
-        footerSummary={shown => <>Encaissé <b>{fmt(shown.filter(p => p.status === 'completed').reduce((s, p) => s + p.amount, 0))} F CFA</b></>}
-        emptyMessage={payments.length === 0 ? 'Aucun paiement pour le moment. Les paiements reçus apparaîtront ici.' : 'Aucun paiement ne correspond.'}
-        onShownChange={onShownChange}
-      />
-    </>
+    <DataTable
+      caption="Paiements"
+      rows={rows}
+      toolbarExtra={<OwnerFilter label="Saisi par" options={authorChoices} value={author} onChange={setAuthor} />}
+      rowKey={p => p.id}
+      rowLabel={p => `le paiement du ${fmtDate(p.date)}`}
+      noun={{ one: 'paiement', many: 'paiements' }}
+      allLabel="Tous"
+      columns={columns}
+      filters={filters}
+      groups={GROUPS}
+      restLabel="En attente ou échoués"
+      search={search}
+      footerSummary={shown => <>Encaissé <b>{fmt(shown.filter(p => p.status === 'completed').reduce((s, p) => s + p.amount, 0))}{'\u00a0'}F{'\u00a0'}CFA</b></>}
+      emptyMessage={payments.length === 0 ? 'Aucun paiement pour le moment. Les paiements reçus apparaîtront ici.' : 'Aucun paiement ne correspond.'}
+      onShownChange={onShownChange}
+    />
   );
 }

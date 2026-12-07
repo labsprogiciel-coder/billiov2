@@ -1,0 +1,61 @@
+/* Paiements, lot 2: the « À encaisser » and « Reçus en ligne » cards, the
+   row icon buttons shown on hover or focus, and the green line laid over a
+   row of the payments table. Tokens only. */
+
+.pl-nowrap { white-space: nowrap; }
+.pl-ellipsis { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Cards */
+.pl-card { margin: 0 0 12px; background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); overflow: hidden; }
+.pl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; }
+.pl-card-title { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; font-size: var(--fs-md); font-weight: 700; white-space: nowrap; }
+.pl-card-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); font-weight: 400; color: var(--color-text-tertiary); }
+.pl-more { flex: none; border: 0; background: none; padding: 2px 4px; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--brand); white-space: nowrap; cursor: pointer; border-radius: 3px; }
+.pl-more:hover { text-decoration: underline; }
+.pl-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.incoming.pl-card .table-wrap { border: 0; border-top: 1px solid var(--color-border-tertiary); border-radius: 0; }
+
+/* « À encaisser » */
+.tc-empty { margin: 0; padding: 10px 12px; border-top: 1px solid var(--color-border-tertiary); font-size: var(--fs-sm); color: var(--color-text-secondary); }
+.tc-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); table-layout: fixed; }
+.tc-col-when { width: 150px; }
+.tc-col-amount { width: 120px; }
+.tc-col-actions { width: 82px; }
+.tc-table td { padding: 9px 12px; border-top: 1px solid var(--color-border-quaternary); vertical-align: middle; white-space: nowrap; }
+.tc-table tr:hover, .tc-table tr:focus-within { background: var(--row-hover, var(--color-background-secondary)); }
+.tc-table .confirm-row td { padding: 0; }
+.tc-table .confirm-row:hover { background: none; }
+.tc-main { overflow: hidden; }
+.tc-line, .tc-sub { display: block; overflow: hidden; text-overflow: ellipsis; }
+.tc-sub { font-size: var(--fs-xs); color: var(--color-text-tertiary); }
+.tc-ref { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--color-text-primary); cursor: pointer; }
+.tc-ref:hover { color: var(--brand); text-decoration: underline; }
+.tc-ref:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; border-radius: 2px; }
+.tc-when { color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.tc-when.late { color: var(--status-late); font-weight: 600; }
+.tc-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.tc-actions { text-align: right; }
+.tc-ib { opacity: 0; pointer-events: none; }
+.tc-table tr:hover .tc-ib, .tc-table tr:focus-within .tc-ib { opacity: 1; pointer-events: auto; }
+
+/* Payments table: the state pill gives way to the row's icon button */
+.pl-method { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--brand-tint); color: var(--brand); font-size: var(--fs-2xs); font-weight: 700; white-space: nowrap; }
+.pl-state { position: relative; display: flex; align-items: center; min-height: 26px; white-space: nowrap; }
+.pl-state .pl-ib { position: absolute; right: 0; top: 50%; transform: translateY(-50%); opacity: 0; pointer-events: none; }
+.dt-table tr:hover .pl-state .pl-ib,
+.dt-table tr:focus-within .pl-state .pl-ib { opacity: 1; pointer-events: auto; }
+.dt-table tr:hover .pl-state:has(.pl-ib) > .dt-status,
+.dt-table tr:focus-within .pl-state:has(.pl-ib) > .dt-status { visibility: hidden; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.pl-confirm) { position: relative; }
+.pl-confirm-space { display: block; height: 26px; }
+.pl-confirm { position: absolute; inset: 0; display: flex; }
+.pl-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.pl-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.pl-confirm .confirm-main, .pl-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-confirm .confirm-sub { flex: none; }
+
+/* The green line in « À encaisser »: one line, cut rather than wrapped */
+.tc-table .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.tc-table .confirm-main, .tc-table .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

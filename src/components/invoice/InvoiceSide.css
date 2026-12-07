@@ -1,0 +1,26 @@
+/* Invoice page right rail (src/components/invoice/InvoiceSide.tsx): the « À faire »
+   box, the grey « sur quoi » lines under figures, and the payment confirmation in
+   the Règlement card. Text never wraps here: the copy is kept short instead. */
+
+/* « À faire » */
+.iv-todo.late { border-color: color-mix(in srgb, var(--status-late) 28%, var(--color-background-primary)); background: color-mix(in srgb, var(--status-late) 5%, var(--color-background-primary)); }
+.iv-todo.late .iv-card-head h2 { color: var(--status-late); }
+.iv-todo .iv-card-head { align-items: center; margin-bottom: 8px; }
+.iv-pill { flex: none; padding: 1px 7px; border-radius: 999px; font-size: var(--fs-2xs); font-weight: 700; white-space: nowrap; color: var(--color-text-secondary); background: var(--color-background-secondary); }
+.iv-todo.late .iv-pill { color: var(--status-late); background: color-mix(in srgb, var(--status-late) 9%, transparent); }
+.iv-todo-line { margin: 0 0 8px; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iv-todo-btns { display: flex; gap: 6px; }
+.iv-todo-btns .btn-sm { padding: 3px 10px; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.iv-todo .confirm-block { margin-top: 2px; }
+
+/* A figure with its grey « sur quoi » line, on one line under the value */
+.iv-rows .iv-fig { flex-wrap: wrap; row-gap: 1px; }
+.iv-fig-note { flex-basis: 100%; margin: 0; font-size: var(--fs-2xs); font-weight: 400; color: var(--color-text-tertiary); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iv-fig-note .late { color: var(--status-late); }
+
+/* The payment just recorded, across the bottom of the Règlement card */
+.iv-pay-confirm { margin: 10px -14px -12px; }
+.iv-pay-confirm .confirm-block { border-width: 1px 0 0; border-top-color: var(--color-border-quaternary); border-radius: 0 0 var(--border-radius-lg) var(--border-radius-lg); }
+
+/* The invoice header's ⋯ menu sits in its icon bar, at the icon buttons' size */
+.ib-btn.more-btn { padding: 0; }

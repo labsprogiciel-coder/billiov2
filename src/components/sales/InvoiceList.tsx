@@ -1,10 +1,23 @@
 // Factures in the ERP look (PRO-165): summary strip and the shared dense table.
-// InvoicesPage renders this;
-// the actions (open, send, remind, PDF) stay in the page. Credit notes are
-// listed with the invoices (PRO-168), each just above the invoice it credits.
+// InvoicesPage renders this and makes the PDF. Credit notes are listed with the
+// invoices (PRO-168), each just above the invoice it credits.
+//
+// Lot 2, « l'urgent en haut » : the strip is this month against the same date
+// last month; rows are grouped by urgency (late, due within 7 days, waiting,
+// drafts, then « Réglé » folded). Hovering or focusing a row shows its icon
+// buttons (Encaisser, Relancer, PDF) in the status cell. Encaisser opens the
+// shared payment dialog; once saved, the row turns into a green line with
+// « Annuler » for 8 s, then moves to its new group. Relancer opens the send
+// dialog over the list.
 
-import { useEffect, useMemo, useState } from 'react';
-import DataTable, { SummaryStrip, type Column, type RowAction, type StatusFilter } from '@/components/DataTable';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import DataTable, { SummaryStrip, type Column, type RowGroup, type StatusFilter } from '@/components/DataTable';
+import IconBar, { IconButton } from '@/components/IconBar';
+import { usePaymentFlow } from '@/lib/use-payment-flow';
+import { useReminderFlow } from '@/lib/use-reminder-flow';
+import { paymentDialogInvoice } from '@/lib/payment-flow';
+import { todayISO } from '@/lib/invoice-status';
+import './InvoiceList.css';
 import { useApp } from '@/context/AppContext';
 import { OwnerFilter, ReassignControl } from '@/components/owner/OwnerControls';
 import { usePermissions } from '@/lib/use-permissions';
@@ -15,16 +28,29 @@ import { useNavigate } from 'react-router-dom';
 import { useCreditNoteDrafts, useCreditNotes } from '@/lib/use-credit-notes';
 import { creditNoteRef, invoiceRef } from '@/lib/invoice-number';
 import { CREDIT_NATURES } from '@/lib/credit-note';
-import { bookingStatus, docRows, invoiceFigures, invoiceRowStatus, invoiceRows, ownerKey, ownerOptions, type DocRow } from '@/lib/sales-tables';
-import { fmt, fmtCompact, fmtDate } from '@/data';
+import {
+  bookingStatus, docRows, docUrgency, dueHint, invoiceListStatus, invoiceMonthFigures, invoiceRows, invoiceStripItems,
+  ownerKey, ownerOptions, paidShareLabel, urgencyOrder, urgencySummary, type DocRow, type Urgency,
+} from '@/lib/sales-tables';
+import { fmt, fmtDate } from '@/data';
 import StatusPill from '@/components/sales/StatusPill';
 import { fetchBookedInvoiceIds } from '@/lib/api/accounting';
 import { useModules } from '@/lib/use-modules';
 
-const FILTERS: StatusFilter<DocRow>[] = [
-  { key: 'draft',   label: 'Brouillons', match: r => r.kind === 'credit' ? r.creditNote.status === 'draft' : r.status === 'draft' },
-  { key: 'overdue', label: 'En retard',  match: r => r.kind === 'invoice' && r.status === 'overdue' },
-  { key: 'paid',    label: 'Payées',     match: r => r.kind === 'invoice' && r.status === 'paid' },
+// Chips in the order of the groups. « En retard » keeps its key: the command box opens it.
+const filtersFor = (today: string): StatusFilter<DocRow>[] => [
+  { key: 'overdue', label: 'En retard',  match: r => docUrgency(r, today) === 'late' },
+  { key: 'soon',    label: 'À échéance', match: r => docUrgency(r, today) === 'soon' },
+  { key: 'waiting', label: 'En attente', match: r => docUrgency(r, today) === 'waiting' },
+  { key: 'draft',   label: 'Brouillons', match: r => docUrgency(r, today) === 'draft' },
+  { key: 'paid',    label: 'Payées',     match: r => r.kind === 'invoice' && docUrgency(r, today) === 'done' },
+];
+const GROUPS: { key: Urgency; label: string; collapsed?: boolean; foldedNote?: string }[] = [
+  { key: 'late',    label: 'En retard' },
+  { key: 'soon',    label: 'À échéance sous 7 j' },
+  { key: 'waiting', label: 'En attente' },
+  { key: 'draft',   label: 'Brouillons' },
+  { key: 'done',    label: 'Réglé', collapsed: true, foldedNote: 'repliées' },
 ];
 const TYPES = [{ key: 'invoice', label: 'Factures' }, { key: 'credit', label: 'Avoirs' }];
 const NATURES = CREDIT_NATURES.map(n => ({ key: n.code, label: `${n.code} · ${n.label}` }));
@@ -33,7 +59,6 @@ const docKey = (r: DocRow) => r.kind === 'credit' ? r.key : r.id;
 export interface InvoiceListProps {
   writable: boolean;
   onOpen: (id: string) => void;
-  onSend: (id: string) => void;
   onDownload: (id: string) => void;
   /** An invoice's PDF is being made: other downloads wait. */
   downloading: boolean;
@@ -41,23 +66,54 @@ export interface InvoiceListProps {
   showLate?: number;
 }
 
-export default function InvoiceList({ writable, onOpen, onSend, onDownload, downloading, showLate = 0 }: InvoiceListProps) {
+export default function InvoiceList({ writable, onOpen, onDownload, downloading, showLate = 0 }: InvoiceListProps) {
   const { invoices, payments, clientsMap, userId, userRole, orgId } = useApp();
   const creditNotes = useCreditNotes();
   const creditDrafts = useCreditNoteDrafts();
   const navigate = useNavigate();
+  const today = todayISO();
 
   const invRows = useMemo(() => invoiceRows(invoices, payments, creditNotes), [invoices, payments, creditNotes]);
-  const figures = useMemo(() => invoiceFigures(invRows), [invRows]);
+  const clientName = (id: string) => clientsMap[id]?.name ?? id;
+
+  // « Encaisser » and « Relancer » without leaving the list. While a payment's green line
+  // shows, its row keeps the place it had when « Encaisser » was clicked (`held`), then moves.
+  const [held, setHeld] = useState<Map<string, DocRow>>(() => new Map());
+  const release = (id: string) => setHeld(prev => {
+    if (!prev.has(id)) return prev;
+    const next = new Map(prev); next.delete(id); return next;
+  });
+  const pay = usePaymentFlow({ onExpire: c => release(c.invoiceId), onUndone: c => release(c.invoiceId) });
+  const remind = useReminderFlow({ onDownloadPdf: onDownload });
+  const confirming = (r: DocRow) => r.kind === 'invoice' && !!(pay.confirmation(r.id) || remind.confirmation(r.id));
+  const encaisser = (r: DocRow & { kind: 'invoice' }) => {
+    setHeld(prev => new Map(prev).set(r.id, r));
+    pay.open(paymentDialogInvoice(r, { payments, clientName: clientName(r.client), creditNotes }));
+  };
+
   const [typeFilter, setTypeFilter] = useState('all');
   const [natureFilter, setNatureFilter] = useState('all');
+  const { confirmations } = pay;
+  // While a green line shows, the strip counts what the table shows (the row held in place, its
+  // payment not in yet): figures, group headers, chips and footer all move together when it goes
+  const strip = useMemo(() => {
+    const paying = new Map(confirmations.map(c => [c.invoiceId, c.paymentId]));
+    const stripRows = invRows.map(r => { const h = held.get(r.id); return paying.has(r.id) && h?.kind === 'invoice' ? h : r; });
+    const newIds = new Set(paying.values());
+    const stripPayments = newIds.size ? payments.filter(p => !newIds.has(p.id)) : payments;
+    return invoiceStripItems(invoiceMonthFigures(stripRows, stripPayments, today), id => clientsMap[id]?.name ?? id);
+  }, [invRows, payments, confirmations, held, clientsMap, today]);
   const rows = useMemo(() => {
     // Two queries: a draft issued between them shows once, as issued
     const issuedIds = new Set(creditNotes.map(c => c.id));
-    const all = docRows(invRows, [...creditDrafts.filter(d => !issuedIds.has(d.id)), ...creditNotes], invoices);
-    return all.filter(r => (typeFilter === 'all' || r.kind === typeFilter)
-      && (typeFilter !== 'credit' || natureFilter === 'all' || (r.kind === 'credit' && r.creditNote.nature === natureFilter)));
-  }, [invRows, creditDrafts, creditNotes, invoices, typeFilter, natureFilter]);
+    const all = docRows(invRows, [...creditDrafts.filter(d => !issuedIds.has(d.id)), ...creditNotes], invoices)
+      .map(r => (r.kind === 'invoice' && confirmations.some(c => c.invoiceId === r.id) && held.get(r.id)) || r);
+    return urgencyOrder(all.filter(r => (typeFilter === 'all' || r.kind === typeFilter)
+      && (typeFilter !== 'credit' || natureFilter === 'all' || (r.kind === 'credit' && r.creditNote.nature === natureFilter))), today);
+  }, [invRows, creditDrafts, creditNotes, invoices, typeFilter, natureFilter, confirmations, held, today]);
+  const groups = useMemo<RowGroup<DocRow>[]>(() => GROUPS.map(g => ({
+    ...g, match: r => docUrgency(r, today) === g.key, summary: rs => urgencySummary(g.key, rs),
+  })), [today]);
   // « Responsable » (PRO-172): members start on their own records
   const { managesOrg, credits, postable } = usePermissions();
   const team = useTeam(managesOrg);
@@ -82,14 +138,13 @@ export default function InvoiceList({ writable, onOpen, onSend, onDownload, down
     return () => { live = false; };
   }, [showBooks, orgId, issuedKey]);
   const filters = useMemo(() => showBooks
-    ? [...FILTERS, { key: 'unbooked', label: 'À comptabiliser', match: (r: DocRow) => bookingStatus(r, booked)?.tone === 'wait' }]
-    : FILTERS, [showBooks, booked]);
+    ? [...filtersFor(today), { key: 'unbooked', label: 'À comptabiliser', match: (r: DocRow) => bookingStatus(r, booked)?.tone === 'wait' }]
+    : filtersFor(today), [showBooks, booked, today]);
   // Members only see their own records (the database filters them): no « Toute l'équipe » switch or Responsable filter
   const onlyOwn = userRole === 'member';
   const mine = useMemo(() => ({
     label: 'Mes factures', isMine: (r: { ownerId?: string }) => r.ownerId === userId, defaultOn: userRole === 'member',
   }), [userId, userRole]);
-  const clientName = (id: string) => clientsMap[id]?.name ?? id;
   const search = useMemo(() => ({
     placeholder: 'N°, client, objet ou motif…',
     text: (r: DocRow) => r.kind === 'credit'
@@ -98,16 +153,48 @@ export default function InvoiceList({ writable, onOpen, onSend, onDownload, down
   }), [clientsMap]);
   const credited = (r: DocRow) => r.kind === 'credit' ? r.creditNote : null;
   const openRow = (r: DocRow) => {
+    if (confirming(r)) return; // a click on the green line isn't a click on the invoice
     if (r.kind === 'invoice') { onOpen(r.id); return; }
     const cn = r.creditNote;
     if (cn.status === 'draft' && credits) navigate(`/credit-notes/${cn.id}/edit`);
     else navigate(`/invoices/${cn.invoiceId}`);
   };
 
+  // The green line covers the row (see InvoiceList.css): its cells stay under it, hidden, so the
+  // columns keep their widths
+  const confirmCell = (r: DocRow) => r.kind === 'invoice' && (
+    <>
+      <span className="inv-confirm-space" aria-hidden="true" />
+      <div className="inv-confirm">{pay.renderConfirm(r.id) ?? remind.renderConfirm(r.id)}</div>
+    </>
+  );
+  const cover = (cell: (r: DocRow) => ReactNode) => (r: DocRow) => (confirming(r)
+    ? <span className="inv-covered" aria-hidden="true">{cell(r)}</span>
+    : cell(r));
+
+  const rowBar = (r: DocRow) => {
+    if (r.kind !== 'invoice' || r.status === 'draft') return null;
+    const ref = invoiceRef(r);
+    const open = r.balance > 0 && r.status !== 'paid';
+    return (
+      <IconBar label={`Actions pour ${ref}`} className="inv-ib">
+        {open && writable && <IconButton icon="cash" label="Encaisser" onClick={() => encaisser(r)} />}
+        {open && writable && (
+          <IconButton
+            icon="bell" label="Relancer" onClick={() => remind.open(r.id)}
+            disabled={remind.preparing !== null} hint={remind.preparing === r.id ? 'Préparation…' : 'Patientez'}
+          />
+        )}
+        <IconButton icon="download" label="PDF" onClick={() => onDownload(r.id)} disabled={downloading} hint="PDF en cours…" />
+      </IconBar>
+    );
+  };
+
   const columns: Column<DocRow>[] = [
     {
       key: 'number', header: 'N°', width: '170px',
       cell: r => {
+        if (confirming(r)) return confirmCell(r);
         const cn = credited(r);
         if (cn) {
           return (
@@ -118,55 +205,71 @@ export default function InvoiceList({ writable, onOpen, onSend, onDownload, down
           );
         }
         return r.kind === 'invoice' && r.status === 'draft'
-          ? <span className="dt-muted">Brouillon</span>
+          ? <b className="dt-muted"><span aria-hidden="true">—</span><span className="sr-only">Brouillon</span></b>
           : <b className="dt-ref">{r.kind === 'invoice' ? invoiceRef(r) : ''}</b>;
       },
     },
-    { key: 'client', header: 'Client', cell: r => clientName(r.client) },
-    { key: 'subject', header: 'Objet ou motif', cell: r => <span className="dt-clip">{r.kind === 'credit' ? r.creditNote.reason || '—' : r.subject}</span> },
-    { key: 'owner', header: 'Responsable', cell: r => r.ownerName ?? <span className="dt-muted">—</span> },
-    { key: 'issued', header: 'Émission', cell: r => fmtDate(r.issued) },
-    { key: 'due', header: 'Échéance', cell: r => r.kind === 'credit' ? <span className="dt-muted">—</span> : fmtDate(r.due) },
-    { key: 'amount', header: 'Montant TTC', align: 'right', cell: r => r.kind === 'credit' ? <span className="dt-credit-amt">− {fmt(r.creditNote.amount)}</span> : fmt(r.amount) },
+    { key: 'client', header: 'Client', cell: cover(r => <span className="inv-nowrap">{clientName(r.client)}</span>) },
+    { key: 'subject', header: 'Objet ou motif', cell: cover(r => <span className="dt-clip">{r.kind === 'credit' ? r.creditNote.reason || '—' : r.subject}</span>) },
+    { key: 'owner', header: 'Responsable', hidden: onlyOwn, cell: cover(r => r.ownerName ? <span className="inv-nowrap">{r.ownerName}</span> : <span className="dt-muted">—</span>) },
+    {
+      key: 'due', header: 'Échéance',
+      cell: cover(r => {
+        if (r.kind === 'invoice' && r.status === 'draft') return <span>—</span>;
+        if (r.kind === 'credit') return <span className="dt-muted">—</span>;
+        const u = docUrgency(r, today);
+        if (u === 'done') return <span className="inv-nowrap">{fmtDate(r.due)}</span>;
+        const hint = dueHint(r.due, today);
+        return (
+          <span className="inv-two">
+            <span className={u === 'late' ? 'dt-late inv-strong' : undefined}>{fmtDate(r.due)}</span>
+            <span className={`dt-sub${hint.late ? ' dt-late' : ''}`}>{hint.text}</span>
+          </span>
+        );
+      }),
+    },
+    { key: 'amount', header: 'Montant TTC', align: 'right', cell: cover(r => r.kind === 'credit' ? <span className="dt-credit-amt">− {fmt(r.creditNote.amount)}</span> : fmt(r.amount)) },
     {
       key: 'balance', header: 'Reste dû', align: 'right',
-      cell: r => r.kind === 'credit' || r.status === 'draft' || r.balance === 0 ? <span className="dt-muted">—</span> : <b>{fmt(r.balance)}</b>,
+      cell: cover(r => {
+        if (r.kind === 'invoice' && r.status === 'draft') return <span>—</span>;
+        if (r.kind === 'credit' || r.balance === 0) return <span className="dt-muted">—</span>;
+        const late = docUrgency(r, today) === 'late';
+        const share = paidShareLabel(r);
+        const amount = <b className={late ? 'dt-late' : undefined}>{fmt(r.balance)}</b>;
+        return share ? <span className="inv-two">{amount}<span className="dt-sub">{share}</span></span> : amount;
+      }),
     },
     {
-      key: 'status', header: 'Statut',
-      cell: r => r.kind === 'credit'
-        ? <StatusPill tone={r.creditNote.status === 'draft' ? 'draft' : 'muted'} label={r.creditNote.status === 'draft' ? 'Brouillon' : 'Avoir émis'} />
-        : <StatusPill {...invoiceRowStatus(r)} />,
+      key: 'status', header: 'Statut', width: '160px',
+      cell: cover(r => {
+        const pill = r.kind === 'credit'
+          ? <StatusPill tone={r.creditNote.status === 'draft' ? 'draft' : 'muted'} label={r.creditNote.status === 'draft' ? 'Brouillon' : 'Avoir émis'} />
+          : <StatusPill {...invoiceListStatus(r, today)} />;
+        const bar = rowBar(r);
+        return bar ? <span className="inv-status">{pill}{bar}</span> : pill;
+      }),
     },
     ...(showBooks ? [{
       key: 'books', header: 'Comptabilité',
-      cell: (r: DocRow) => { const b = bookingStatus(r, booked); return b ? <StatusPill {...b} /> : <span className="dt-muted">—</span>; },
+      cell: cover((r: DocRow) => { const b = bookingStatus(r, booked); return b ? <StatusPill {...b} /> : <span className="dt-muted">—</span>; }),
     }] : []),
   ];
 
-  const rowActions = (r: DocRow): RowAction<DocRow>[] => r.kind === 'credit' ? [
-    r.creditNote.status === 'draft' && credits
-      ? { label: 'Reprendre', icon: 'edit', onSelect: () => openRow(r) }
-      : { label: 'Ouvrir la facture', icon: 'eye', onSelect: () => openRow(r) },
-  ] : [
-    { label: r.status === 'draft' && writable ? 'Modifier' : 'Ouvrir', icon: r.status === 'draft' && writable ? 'edit' : 'eye', onSelect: () => onOpen(r.id) },
-    ...(writable && r.status === 'pending' ? [{ label: 'Envoyer au client', icon: 'send', onSelect: () => onSend(r.id) }] : []),
-    ...(writable && r.status === 'overdue' ? [{ label: 'Envoyer une relance', icon: 'send', onSelect: () => onSend(r.id) }] : []),
-    ...(r.status !== 'draft' && !downloading ? [{ label: 'Télécharger le PDF', icon: 'download', onSelect: () => onDownload(r.id) }] : []),
-  ];
+  // What's still due on the rows shown, and how much of it is late
+  const footer = (shown: DocRow[]) => {
+    let due = 0, late = 0;
+    for (const r of shown) {
+      if (r.kind !== 'invoice') continue;
+      due += r.balance;
+      if (docUrgency(r, today) === 'late') late += r.balance;
+    }
+    return <>Reste dû <b>{fmt(due)}&nbsp;F&nbsp;CFA</b>{late > 0 && <> · <span className="dt-late">dont {fmt(late)} en retard</span></>}</>;
+  };
 
   return (
     <>
-      <SummaryStrip items={[
-        { label: 'Total facturé', value: fmtCompact(figures.invoiced.amount), unit: 'F CFA', note: `${figures.invoiced.count} factures émises` },
-        { label: 'En attente', value: fmtCompact(figures.waiting.amount), unit: 'F CFA', note: `${figures.waiting.count} à encaisser` },
-        {
-          label: 'En retard', value: fmtCompact(figures.late.amount), unit: 'F CFA',
-          note: `${figures.late.count} ${figures.late.count === 1 ? 'facture' : 'factures'} en retard`,
-          tone: figures.late.count > 0 ? 'late' : undefined,
-        },
-        { label: 'Encaissé', value: fmtCompact(figures.collected.amount), unit: 'F CFA', note: `sur ${figures.collected.count} factures`, tone: 'good' },
-      ]} />
+      <SummaryStrip items={strip} />
       <DataTable
         key={showLate}
         initialFilter={showLate ? 'overdue' : undefined}
@@ -179,9 +282,10 @@ export default function InvoiceList({ writable, onOpen, onSend, onDownload, down
         noun={typeFilter === 'credit' ? { one: 'avoir', many: 'avoirs' } : typeFilter === 'invoice' ? { one: 'facture', many: 'factures' } : { one: 'document', many: 'documents' }}
         columns={columns}
         filters={filters}
+        allLabel="Tous"
+        groups={groups}
         search={search}
         onRowClick={openRow}
-        rowActions={rowActions}
         mine={onlyOwn ? undefined : mine}
         toolbarExtra={<>
           <OwnerFilter label="Type" options={TYPES} value={typeFilter} onChange={t => { setTypeFilter(t); if (t !== 'credit') setNatureFilter('all'); }} />
@@ -201,9 +305,11 @@ export default function InvoiceList({ writable, onOpen, onSend, onDownload, down
             }}
           />
         )}
-        footerSummary={shown => <>Reste dû <b>{fmt(shown.reduce((s, r) => s + (r.kind === 'invoice' ? r.balance : 0), 0))} F CFA</b></>}
+        footerSummary={footer}
         emptyMessage={invoices.length === 0 ? 'Aucune facture pour le moment. Créez votre première facture.' : 'Aucune facture ne correspond.'}
       />
+      {pay.dialog}
+      {remind.dialog}
     </>
   );
 }

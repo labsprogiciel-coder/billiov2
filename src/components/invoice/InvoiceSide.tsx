@@ -1,5 +1,8 @@
-// The panels beside an invoice in the ERP look (PRO-166): Règlement,
-// Comptabilité (admins and accountants), Client, Responsable and Activité.
+// The panels beside an invoice in the ERP look (PRO-166): « À faire » (what the
+// invoice still waits for, with its call to action), Règlement, Comptabilité
+// (admins and accountants), Client, Responsable and Activité. Figures carry a
+// grey « sur quoi » line; a payment just recorded shows in the Règlement card
+// with « Annuler » (the shared payment flow), a reminder in « À faire ».
 
 import { documentImages } from '@/lib/api/branding';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -14,25 +17,37 @@ import { renderCreditNotePdf, showPdf } from '@/lib/credit-note-pdf';
 import { creditNoteRef } from '@/lib/invoice-number';
 import { legacyCreditVat } from '@/lib/credit-note';
 import { withIntent } from '@/lib/command-intent';
-import { clientBalance, expectedSalesEntry, invoiceActivity, fmtDateTime } from '@/lib/invoice-view';
-import { contactValue } from '@/lib/share-links';
+import { expectedSalesEntry, invoiceActivity, fmtDateTime } from '@/lib/invoice-view';
+import { clientCardFigures, dueNote, invoiceTodo } from '@/lib/invoice-detail';
 import { invoiceRef } from '@/lib/invoice-number';
 import type { JournalEntry } from '@/lib/accounting-data';
 import type { CreditNote, Invoice } from '@/lib/schemas';
 import { fmt, fmtDateLong } from '@/data';
 import { fetchInvoiceMovements, fetchStockLevels } from '@/lib/api/stock';
 import { fmtDelta, fmtQty, stockQty, type StockLevels, type StockMovement } from '@/lib/stock';
+import './InvoiceSide.css';
 
-function Card({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+function Card({ title, children, action, className }: { title: string; children: ReactNode; action?: ReactNode; className?: string }) {
   return (
-    <section className="rail-card iv-card" aria-label={title}>
+    <section className={`rail-card iv-card${className ? ` ${className}` : ''}`} aria-label={title}>
       <div className="iv-card-head"><h2>{title}</h2>{action}</div>
       {children}
     </section>
   );
 }
 
-export default function InvoiceSide({ invoice, total, paid, credited, amountDue, creditNotes, client, vatOnInvoice, salesSplit, showPaymentLink = false, refreshKey = 0 }: {
+/** What the « À faire » box can do; each is absent when the user may not (read-only roles). */
+export interface InvoiceTodoActions {
+  onRemind?: () => void;
+  onPay?: () => void;
+  onIssue?: () => void;
+  /** « Émission… » while the invoice is being issued */
+  issuing?: boolean;
+  issueDisabled?: boolean;
+  remindDisabled?: boolean;
+}
+
+export default function InvoiceSide({ invoice, total, paid, credited, amountDue, creditNotes, client, vatOnInvoice, salesSplit, showPaymentLink = false, refreshKey = 0, actions = {}, paymentConfirm, reminderConfirm }: {
   invoice: Invoice;
   /** TTC of the invoice (its lines for a draft). */
   total: number;
@@ -49,6 +64,11 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   showPaymentLink?: boolean;
   /** Goes up once a payment, issue, credit note or edit has been posted: entries are read again. */
   refreshKey?: number;
+  actions?: InvoiceTodoActions;
+  /** The green line of a payment just recorded (with « Annuler »), shown in Règlement. */
+  paymentConfirm?: ReactNode;
+  /** The green line of a reminder just prepared, shown in « À faire » in place of its buttons. */
+  reminderConfirm?: ReactNode;
 }) {
   const { invoices, payments, quotes, products, orgId, activity: teamActivity, clientsMap, orgSettings, invoiceTemplate, showToast, branding } = useApp();
   const { postable, credits, writable } = usePermissions();
@@ -147,22 +167,76 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   const allCredits = Array.isArray(clientCredits)
     ? [...clientCredits.filter(c => !creditNotes.some(n => n.id === c.id)), ...creditNotes]
     : null;
-  const owed = allCredits ? clientBalance(invoice.client, invoices, payments, allCredits) : null;
+  const figures = allCredits
+    ? clientCardFigures(invoice.client, { invoices, payments, creditNotes: allCredits }, { org: orgSettings.paymentTerms, invoice })
+    : null;
+  const owed = figures?.balance ?? null;
+  const todo = invoiceTodo(invoice, amountDue);
+  const shownDue = invoice.status === 'draft' ? total : amountDue;
   const fromQuote = quotes.find(q => q.invoiceId === invoice.id);
-  const contact = contactValue(client.contact), email = contactValue(client.email), phone = contactValue(client.phone);
 
   return (
     <aside className="rail iv-rail" aria-label="Informations sur la facture">
+      {todo && (
+        <Card title="À faire" className={`iv-todo ${todo.kind}`} action={todo.kind !== 'draft' ? <span className="iv-pill">{todo.pill}</span> : undefined}>
+          <p className="iv-todo-line">{todo.line}</p>
+          {reminderConfirm || (
+            todo.kind === 'draft'
+              ? actions.onIssue && (
+                <div className="iv-todo-btns">
+                  <button type="button" className="btn btn-sm btn-primary" onClick={actions.onIssue} disabled={actions.issueDisabled || actions.issuing}>
+                    {actions.issuing ? 'Émission…' : 'Émettre la facture'}
+                  </button>
+                </div>
+              )
+              : (actions.onRemind || actions.onPay) && (
+                <div className="iv-todo-btns">
+                  {actions.onRemind && <button type="button" className="btn btn-sm btn-primary" onClick={actions.onRemind} disabled={actions.remindDisabled}>Relancer</button>}
+                  {actions.onPay && <button type="button" className="btn btn-sm" onClick={actions.onPay}>Encaisser</button>}
+                </div>
+              )
+          )}
+        </Card>
+      )}
+
       <Card title="Règlement">
-        <dl className="iv-rows">
-          <div><dt>Total TTC</dt><dd>{fmt(total)} F CFA</dd></div>
-          <div><dt>Payé</dt><dd>{paid ? `− ${fmt(paid)} F CFA` : '—'}</dd></div>
-          <div><dt>Avoirs</dt><dd>{credited ? `− ${fmt(credited)} F CFA` : '—'}</dd></div>
-          <div className="iv-due"><dt>Reste dû</dt><dd className={invoice.status === 'overdue' && amountDue > 0 ? 'dt-late' : undefined}>{fmt(invoice.status === 'draft' ? total : amountDue)} F CFA</dd></div>
+        <dl className="iv-rows iv-pay-rows">
+          <div><dt>Total TTC</dt><dd>{fmt(total)}</dd></div>
+          <div><dt>Payé</dt><dd>{paid ? fmt(paid) : '—'}</dd></div>
+          {credited > 0 && <div><dt>Avoirs</dt><dd>{fmt(credited)}</dd></div>}
+          <div className="iv-due iv-fig">
+            <dt>Reste dû</dt>
+            <dd className={invoice.status === 'overdue' && amountDue > 0 ? 'dt-late' : undefined}>{fmt(shownDue)}</dd>
+            {shownDue > 0 && <dd className="iv-fig-note">{dueNote(invoice, total, shownDue)}</dd>}
+          </div>
         </dl>
+        {paymentConfirm && <div className="iv-pay-confirm">{paymentConfirm}</div>}
       </Card>
 
       {showPaymentLink && <PaymentLinkCard orgId={orgId} invoiceId={invoice.id} writable={writable} onToast={showToast} />}
+
+      <Card
+        title="Client"
+        action={<button type="button" className="dt-linkcell" onClick={() => navigate('/contacts', withIntent({ command: 'open-client', client: client.code }))}>Voir la fiche</button>}
+      >
+        <p className="iv-client">{client.name}</p>
+        <dl className="iv-rows">
+          <div className="iv-fig"><dt>Solde total</dt><dd className={owed !== null && owed > 0 ? 'iv-strong' : undefined}>
+            {owed !== null ? fmt(owed) : clientCredits === 'error' ? 'Indisponible' : '…'}
+          </dd>
+            {figures && (
+              <dd className="iv-fig-note">
+                {figures.balanceNote}{figures.lateNote && <> · <span className="late">{figures.lateNote}</span></>}
+              </dd>
+            )}
+          </div>
+          {figures && (
+            <div className="iv-fig"><dt>Délai de paiement</dt><dd className="iv-strong">{figures.delay}</dd>
+              <dd className="iv-fig-note">{figures.delayNote}</dd>
+            </div>
+          )}
+        </dl>
+      </Card>
 
       {invoice.status !== 'draft' && (creditNotes.length > 0 || creditDrafts.length > 0) && (
         <Card title="Avoirs">
@@ -257,21 +331,6 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
             )}
         </Card>
       )}
-
-      <Card
-        title="Client"
-        action={<button type="button" className="dt-linkcell" onClick={() => navigate('/contacts', withIntent({ command: 'open-client', client: client.code }))}>Voir la fiche</button>}
-      >
-        <p className="iv-client">{client.name}</p>
-        <dl className="iv-rows">
-          {contact && <div><dt>Contact</dt><dd>{contact}</dd></div>}
-          {email && <div><dt>E-mail</dt><dd><a href={`mailto:${email}`}>{email}</a></dd></div>}
-          {phone && <div><dt>Téléphone</dt><dd>{phone}</dd></div>}
-          <div><dt>Solde total</dt><dd className={owed !== null && owed > 0 ? 'iv-strong' : undefined}>
-            {owed !== null ? `${fmt(owed)} F CFA` : clientCredits === 'error' ? 'Indisponible' : '…'}
-          </dd></div>
-        </dl>
-      </Card>
 
       <Card title="Responsable">
         <OwnerLine table="invoices" id={invoice.id} ownerId={invoice.ownerId} ownerName={invoice.ownerName} />

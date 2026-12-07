@@ -1,9 +1,12 @@
-// A client's record beside the list (PRO-169): figures, Responsable, then one line per fact (identity, tax and
-// social, contact, manager and bank: the record merged with the values read on its KYB pieces, src/lib/client-facts.ts),
-// the state of the KYB pieces, documents of the Coffre, latest invoices and quotes, the ledger account, and the
-// actions on it.
+// A client's record beside the list (PRO-169): its actions as icon buttons on the name line (lot 2: Nouvelle
+// facture, Encaisser, Relancer, then Modifier), the « Paiements · 6 derniers mois » block (ClientPayments), Responsable,
+// then one line per fact (identity, tax and social, contact, manager and bank: the record merged with the values read
+// on its KYB pieces, src/lib/client-facts.ts), the state of the KYB pieces, documents of the Coffre, latest invoices
+// and quotes, and the ledger account.
+// « Encaisser » and « Relancer » run the shared flows over the page (payment dialog, send dialog); their green
+// confirmation line, with « Annuler » for a payment, shows at the top of the Paiements block.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import KybPieces from '@/components/contacts/KybPieces';
 import ClientIdentity, { type TakeFromPiece } from '@/components/contacts/ClientIdentity';
 import ClientVaultSection, { type ClientVaultProps } from '@/components/contacts/ClientVaultSection';
@@ -11,7 +14,15 @@ import type { ClientDocumentsApi } from '@/lib/use-client-documents';
 import { useApp } from '@/context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import Icon from '@/components/Icon';
+import IconBar, { IconButton } from '@/components/IconBar';
 import StatusPill from '@/components/sales/StatusPill';
+import ClientPayments from '@/components/contacts/ClientPayments';
+import { clientPayments } from '@/lib/client-payments';
+import { termDays } from '@/lib/invoice-detail';
+import { paymentDialogInvoice, paymentOutcomeSub } from '@/lib/payment-flow';
+import { usePaymentFlow } from '@/lib/use-payment-flow';
+import { useReminderFlow } from '@/lib/use-reminder-flow';
+import { useCreditNotes } from '@/lib/use-credit-notes';
 import { OwnerLine } from '@/components/owner/OwnerControls';
 import { usePermissions } from '@/lib/use-permissions';
 import { canEditClient } from '@/lib/permissions';
@@ -20,20 +31,21 @@ import { clientFacts, kybListedIds } from '@/lib/client-facts';
 import { todayISO } from '@/lib/invoice-status';
 import { invoiceRef } from '@/lib/invoice-number';
 import { withIntent } from '@/lib/command-intent';
-import { QUOTE_STATUS, invoiceRowStatus, type InvoiceRow } from '@/lib/sales-tables';
+import { QUOTE_STATUS, invoiceRowStatus, invoiceRows, type InvoiceRow } from '@/lib/sales-tables';
 import type { ClientRow } from '@/lib/client-table';
 import type { ClientRecord, Quote } from '@/lib/schemas';
-import { clientInitials, fmt, fmtCompact, fmtDate } from '@/data';
+import { clientInitials, fmt, fmtDate } from '@/data';
 
 const STATUS: Record<ClientRow['status'], string> = { active: 'Actif', lead: 'Prospect', inactive: 'Inactif' };
 
-export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEdit, onDelete, onClose, onTake }: {
+export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, onDelete, onClose, onTake }: {
   client: ClientRow | null;
   /** The KYB documents (PRO-176). */
   kyb?: ClientDocumentsApi;
   /** The client's documents of the Coffre (PRO-193); left out when the plan has no Coffre. */
   vault?: Omit<ClientVaultProps, 'writable'>;
-  year: number;
+  /** No longer shown (« Reçu » is the current calendar year); kept for the caller. */
+  year?: number;
   docs: { invoices: InvoiceRow[]; quotes: Quote[]; invoiceCount: number; quoteCount: number };
   onEdit: (code: string) => void;
   onDelete: (code: string) => void;
@@ -43,8 +55,38 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
 }) {
   const navigate = useNavigate();
   const { writable, deletable, postable } = usePermissions();
-  const { orgSettings, userRole, userId } = useApp();
+  const { orgSettings, userRole, userId, invoices, payments } = useApp();
   const orgName = orgSettings.name;
+  const creditNotes = useCreditNotes();
+  // Short line for the narrow panel; no « rejoint Réglé »: nothing moves here
+  const pay = usePaymentFlow({ style: 'short', sub: c => paymentOutcomeSub(c, true) });
+  const remind = useReminderFlow();
+  const code = client?.code;
+
+  // This client's invoices with their balances (credit notes included), as the list counts them
+  const rows = useMemo(
+    () => (code ? invoiceRows(invoices.filter(i => i.client === code), payments, creditNotes) : []),
+    [code, invoices, payments, creditNotes],
+  );
+  const terms = termDays(orgSettings.paymentTerms);
+  const paymentsData = useMemo(
+    () => (client ? clientPayments(rows, payments, client, terms) : null),
+    [client, rows, payments, terms],
+  );
+  const byDue = (a: InvoiceRow, b: InvoiceRow) => a.due.localeCompare(b.due);
+  const open = rows.filter(r => (r.status === 'pending' || r.status === 'overdue') && r.balance > 0).sort(byDue);
+  const late = open.filter(r => r.status === 'overdue');
+
+  // A confirmation line belongs to the client it was taken on: switching client closes them
+  const flows = useRef({ pay, remind });
+  useEffect(() => { flows.current = { pay, remind }; });
+  useEffect(() => {
+    const f = flows;
+    return () => {
+      for (const c of f.current.pay.confirmations) f.current.pay.dismiss(c.invoiceId);
+      for (const c of f.current.remind.confirmations) f.current.remind.dismiss(c.invoiceId);
+    };
+  }, [code]);
 
   if (!client) {
     return (
@@ -63,39 +105,64 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
   // « Modifier », « Reprendre » and « Garder la fiche »: only who may edit this client (a member, their own clients)
   const editable = canEditClient(userRole, userId, client.ownerId);
   const take: TakeFromPiece | undefined = onTake && (patch => onTake(client.code, patch));
+  const recordActions = (editable || deletable) && <>
+    {editable && <IconButton icon="edit" label="Modifier le client" onClick={() => onEdit(client.code)} />}
+    {deletable && <MoreMenu label={`Autres actions pour ${client.name}`} onDelete={() => onDelete(client.code)} />}
+  </>;
+  // The lines of the actions just taken on this client's invoices, newest first
+  const ids = new Set(rows.map(r => r.id));
+  const confirmations = [
+    ...pay.confirmations.filter(c => ids.has(c.invoiceId)).map(c => pay.renderConfirm(c.invoiceId)),
+    ...remind.confirmations.filter(c => ids.has(c.invoiceId)).map(c => remind.renderConfirm(c.invoiceId)),
+  ];
 
   return (
     <aside className="cr-panel" aria-label={`Fiche de ${client.name}`}>
-      <div className="cr-head">
-        <div className={`cr-av ${client.av}`} aria-hidden="true">{clientInitials(client.name)}</div>
+      <div className="cr-head cp-head">
+        <div className="cr-av" aria-hidden="true">{clientInitials(client.name)}</div>
         <div className="cr-title">
-          <h2 className="cr-name">{client.name}</h2>
-          <div className="cr-sub">
-            <span className="dt-tag" title={type.label}>{type.code}</span>
-            <span>{type.label}</span>
-            <StatusPill label={STATUS[client.status]} tone={client.status === 'active' ? 'paid' : client.status === 'lead' ? 'wait' : 'muted'} />
+          <h2 className="cr-name" title={client.name}>{client.name}</h2>
+          <div className="cr-sub" title={`${type.label} · ${STATUS[client.status]}`}>
+            <span>{type.code}</span>
+            <span aria-hidden="true">·</span>
+            <span className={`cp-status ${client.status}`}>{STATUS[client.status]}</span>
           </div>
         </div>
+        {(writable || editable || deletable) && (
+          <IconBar
+            label={`Actions pour ${client.name}`}
+            // Modifier after a separator, when there is something before it
+            trailing={writable && recordActions}
+          >
+            {writable && <>
+              <IconButton icon="file-plus" label="Nouvelle facture" onClick={() => navigate('/invoices', withIntent({ command: 'new-invoice', client: client.code }))} />
+              <IconButton
+                icon="cash" label="Enregistrer un encaissement" disabled={open.length === 0} hint="Aucune facture à encaisser"
+                onClick={() => {
+                  const list = open.map(r => paymentDialogInvoice(r, { payments, clientName: client.name, creditNotes }));
+                  if (list.length === 1) pay.open(list[0]); else pay.openPicker(list);
+                }}
+              />
+              <IconButton
+                icon="bell" label="Relancer" disabled={late.length === 0 || remind.preparing !== null}
+                hint={late.length === 0 ? 'Aucune facture en retard' : 'Relance en préparation…'}
+                badge={{ count: late.length, label: late.length > 1 ? `${late.length} factures en retard` : '1 facture en retard' }}
+                // The oldest late invoice first: the next click reminds the next one once it is paid
+                onClick={() => remind.open(late[0].id)}
+              />
+            </>}
+            {!writable && recordActions}
+          </IconBar>
+        )}
         <button type="button" className="icon-btn cr-close" onClick={onClose} aria-label="Fermer la fiche"><Icon name="x" size={16} ariaHidden /></button>
       </div>
 
-      {(writable || deletable) && (
-        <div className="cr-actions">
-          {writable && (
-            <button type="button" className="btn btn-primary cr-main" onClick={() => navigate('/invoices', withIntent({ command: 'new-invoice', client: client.code }))}>
-              <Icon name="plus" size={15} ariaHidden /> Nouvelle facture
-            </button>
-          )}
-          {editable && <button type="button" className="btn" onClick={() => onEdit(client.code)}><Icon name="edit" size={15} ariaHidden /> Modifier</button>}
-          {deletable && <MoreMenu label={`Autres actions pour ${client.name}`} onDelete={() => onDelete(client.code)} />}
-        </div>
+      {paymentsData && (
+        <ClientPayments
+          data={paymentsData}
+          confirmations={confirmations.length > 0 ? confirmations : undefined}
+        />
       )}
-
-      <dl className="cr-figures">
-        <div><dt>Facturé {year}</dt><dd>{fmtCompact(client.invoicedYear)} <small>F CFA</small></dd></div>
-        <div><dt>Payé</dt><dd>{fmtCompact(client.paid)} <small>F CFA</small></dd></div>
-        <div><dt>Solde dû</dt><dd className={client.late ? 'dt-late' : undefined}>{fmtCompact(client.balance)} <small>F CFA</small></dd></div>
-      </dl>
 
       <section className="cr-section">
         <OwnerLine table="clients" id={client.code} ownerId={client.ownerId} ownerName={client.ownerName} />
@@ -157,6 +224,8 @@ export default function ClientRecordPanel({ client, year, docs, kyb, vault, onEd
           </dl>
         </section>
       )}
+      {pay.dialog}
+      {remind.dialog}
     </aside>
   );
 }
@@ -178,8 +247,8 @@ function MoreMenu({ label, onDelete }: { label: string; onDelete: () => void }) 
   }, [open]);
   return (
     <div className="dt-menu-root" ref={rootRef}>
-      <button ref={btnRef} type="button" className="btn cr-more" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(o => !o)}>
-        <Icon name="dots" size={16} ariaHidden />
+      <button ref={btnRef} type="button" className="ib-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(o => !o)}>
+        <Icon name="dots" size={15} ariaHidden />
       </button>
       {open && (
         <div className="dt-menu" role="menu" aria-label={label}>

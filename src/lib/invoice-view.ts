@@ -1,9 +1,9 @@
 // What the invoice page of the ERP look (PRO-166) shows besides the document:
-// the status badge, the issue line, the activity, the client's total
-// balance, and the expected sales entry. Kept free of React to be tested.
+// the status badge, the issue line, the activity and the expected sales
+// entry. Kept free of React to be tested.
 
 import type { CreditNote, Invoice, Payment } from '@/lib/schemas';
-import { daysOverdue, invoiceBalance, todayISO } from '@/lib/invoice-status';
+import { daysOverdue, todayISO } from '@/lib/invoice-status';
 import { creditNoteRef } from '@/lib/invoice-number';
 import { splitTtc } from '@/lib/vat';
 import type { RowStatus } from '@/lib/sales-tables';
@@ -65,13 +65,6 @@ export function invoiceActivity(
   // Newest first; on the same day, the later step first
   const order: Record<ActivityEntry['kind'], number> = { created: 0, issued: 1, due: 2, overdue: 3, credit: 4, payment: 5 };
   return out.sort((a, b) => b.at.slice(0, 10).localeCompare(a.at.slice(0, 10)) || order[b.kind] - order[a.kind]);
-}
-
-/** What the client still owes on all its invoices. */
-export function clientBalance(code: string, invoices: Invoice[], payments: Payment[], creditNotes: Pick<CreditNote, 'invoiceId' | 'amount'>[]): number {
-  return invoices
-    .filter(i => i.client === code && (i.status === 'pending' || i.status === 'overdue'))
-    .reduce((s, i) => s + invoiceBalance(i, payments, creditNotes).balance, 0);
 }
 
 export interface EntryLineView { account: string; label: string; debit: number; credit: number }
