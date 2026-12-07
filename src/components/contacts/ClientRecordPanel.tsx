@@ -1,5 +1,5 @@
 // A client's record beside the list (PRO-169): its actions as icon buttons on the name line (lot 2: Nouvelle
-// facture, Encaisser, Relancer, then Modifier), the « Paiements · 6 derniers mois » block (ClientPayments), Responsable,
+// facture, Encaisser, Relancer, then « ⋯ » with Modifier and Supprimer), the « Paiements · 6 derniers mois » block (ClientPayments), Responsable,
 // then one line per fact (identity, tax and social, contact, manager and bank: the record merged with the values read
 // on its KYB pieces, src/lib/client-facts.ts), the state of the KYB pieces, documents of the Coffre, latest invoices
 // and quotes, and the ledger account.
@@ -105,10 +105,14 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
   // « Modifier », « Reprendre » and « Garder la fiche »: only who may edit this client (a member, their own clients)
   const editable = canEditClient(userRole, userId, client.ownerId);
   const take: TakeFromPiece | undefined = onTake && (patch => onTake(client.code, patch));
-  const recordActions = (editable || deletable) && <>
-    {editable && <IconButton icon="edit" label="Modifier le client" onClick={() => onEdit(client.code)} />}
-    {deletable && <MoreMenu label={`Autres actions pour ${client.name}`} onDelete={() => onDelete(client.code)} />}
-  </>;
+  // Modifier and Supprimer sit in « ⋯ », so the icon bar fits on the name line
+  const recordActions = (editable || deletable) && (
+    <MoreMenu
+      label={`Autres actions pour ${client.name}`}
+      onEdit={editable ? () => onEdit(client.code) : undefined}
+      onDelete={deletable ? () => onDelete(client.code) : undefined}
+    />
+  );
   // The lines of the actions just taken on this client's invoices, newest first
   const ids = new Set(rows.map(r => r.id));
   const confirmations = [
@@ -231,7 +235,7 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
 }
 
 /** « ⋯ » next to the record's buttons: rarely used, risky actions. */
-function MoreMenu({ label, onDelete }: { label: string; onDelete: () => void }) {
+function MoreMenu({ label, onEdit, onDelete }: { label: string; onEdit?: () => void; onDelete?: () => void }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -252,9 +256,16 @@ function MoreMenu({ label, onDelete }: { label: string; onDelete: () => void }) 
       </button>
       {open && (
         <div className="dt-menu" role="menu" aria-label={label}>
-          <button type="button" role="menuitem" className="dt-mi danger" onClick={() => { setOpen(false); onDelete(); }}>
-            <Icon name="trash" size={15} ariaHidden /> Supprimer le client
-          </button>
+          {onEdit && (
+            <button type="button" role="menuitem" className="dt-mi" onClick={() => { setOpen(false); onEdit(); }}>
+              <Icon name="edit" size={15} ariaHidden /> Modifier le client
+            </button>
+          )}
+          {onDelete && (
+            <button type="button" role="menuitem" className="dt-mi danger" onClick={() => { setOpen(false); onDelete(); }}>
+              <Icon name="trash" size={15} ariaHidden /> Supprimer le client
+            </button>
+          )}
         </div>
       )}
     </div>
