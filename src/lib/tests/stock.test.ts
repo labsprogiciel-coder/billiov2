@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LineItem, Product } from '@/lib/schemas';
-import { serialsNote, duplicateSerials, parseSerials, serialProblems, correctionDelta, fmtDelta, fmtQty, isTracked, linesStock, runningStock, shortLines, stockCsvRows, stockFigures, stockState, type StockMovement } from '@/lib/stock';
+import { serialsNote, duplicateSerials, parseSerials, serialProblems, correctionDelta, fmtDelta, fmtQty, isTracked, linesStock, runningStock, shortLines, stockCsvRows, stockState, type StockMovement } from '@/lib/stock';
 
 const good = (id: string, over: Partial<Product> = {}): Product =>
   ({ id, name: id, sku: id.toUpperCase(), type: 'product', unit: 'sac', price: 100, tax: 18, used: 0, ico: '', color: '', trackStock: true, ...over });
@@ -107,12 +107,9 @@ describe('correctionDelta', () => {
   });
 });
 
-describe('stockFigures and export', () => {
+describe('stock export', () => {
   const products = [good('cim', { stockAlert: 40 }), good('fer', { stockAlert: 50 }), good('tol'), good('liv', { type: 'service' })];
   const levels = { cim: { qty: 128 }, fer: { qty: 12 } };
-  it('counts tracked goods, low and out', () => {
-    expect(stockFigures(products, levels)).toEqual({ tracked: 3, low: 1, out: 1 });
-  });
   it('exports tracked goods only', () => {
     expect(stockCsvRows(products, levels)).toEqual([
       ['CIM', 'cim', 'sac', 128, 40, 'En stock'],

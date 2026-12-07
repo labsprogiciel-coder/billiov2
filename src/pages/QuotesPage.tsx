@@ -3,25 +3,22 @@ import { usePermissions } from '@/lib/use-permissions';
 import { useNavigate } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import ConfirmModal from '@/components/ConfirmModal';
-import SendDocumentDialog from '@/components/SendDocumentDialog';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
 import { removeQuote } from '@/lib/api/quotes';
 import { saveQuoteDraft } from '@/lib/api/quote-drafts';
-import { quoteMessage } from '@/lib/document-messages';
-import { createActivity } from '@/lib/api/activities';
-import { contactValue } from '@/lib/share-links';
 import { fetchLineItems } from '@/lib/api/line-items';
-import type { Activity } from '@/lib/schemas';
 import Page from '@/components/Page';
 import QuoteList from '@/components/sales/QuoteList';
 import { useCommandIntent } from '@/lib/command-intent';
 
-/** Devis: the list (PRO-165). Quotes are written on their own page, /quotes/new (PRO-185). */
+/**
+ * Devis: the list (PRO-165). Quotes are written on their own page, /quotes/new (PRO-185).
+ * The client's answer, reminders and PDFs happen in the list itself (lot 3).
+ */
 export default function QuotesPage() {
   const { writable, deletable } = usePermissions();
-  const { showToast, quotes, setQuotes, setActivity, clientsMap, orgSettings, orgId, loading } = useApp();
-  const [sendQuote, setSendQuote] = useState<{ id: string; kind: 'send' | 'reminder' } | null>(null);
+  const { showToast, quotes, setQuotes, orgId, loading } = useApp();
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -32,11 +29,6 @@ export default function QuotesPage() {
     navigate(intent.client ? `/quotes/new?client=${encodeURIComponent(intent.client)}` : '/quotes/new', { replace: true });
     return 'navigated';
   }, !loading);
-
-  function sendReminder(id: string, e?: React.MouseEvent) {
-    e?.stopPropagation();
-    setSendQuote({ id, kind: 'reminder' });
-  }
 
   // A new draft with the same client, subject and lines, dated today
   async function duplicateQuote(id: string, e?: React.MouseEvent) {
@@ -107,7 +99,6 @@ export default function QuotesPage() {
           onOpen={id => navigate(`/quotes/${id}`)}
           onEdit={id => navigate(`/quotes/${id}/edit`)}
           onConvert={q => navigate(`/invoices/new?quote=${encodeURIComponent(q.id)}`)}
-          onRemind={id => sendReminder(id)}
           onDuplicate={id => void duplicateQuote(id)}
           onDelete={id => handleDelete(id)}
           duplicating={duplicating !== null}
@@ -122,40 +113,6 @@ export default function QuotesPage() {
           onClose={() => setDeleteId(null)}
         />
       )}
-      {sendQuote && (() => {
-        const q = quotes.find(x => x.id === sendQuote.id);
-        if (!q) return null;
-        const cl = clientsMap[q.client];
-        const clientName = cl?.name ?? q.client;
-        const msg = quoteMessage(sendQuote.kind, { quoteId: q.id, clientName, orgName: orgSettings.name, amount: q.amount, validUntil: q.valid });
-        return (
-          <SendDocumentDialog
-            title={sendQuote.kind === 'reminder' ? `Relancer ${clientName}` : `Envoyer le devis ${q.id}`}
-            recipientName={clientName}
-            email={contactValue(cl?.email)}
-            phone={contactValue(cl?.phone)}
-            subject={msg.subject}
-            message={msg.message}
-            onSent={channel => {
-              if (channel === 'copy') return;
-              // Opening the email app or WhatsApp doesn't mean the message went out
-              const via = channel === 'email' ? 'par email' : 'par WhatsApp';
-              const parts = sendQuote.kind === 'reminder'
-                ? [{ text: `Relance préparée ${via} pour le devis ` }, { text: q.id, bold: true as const }]
-                : [{ text: 'Devis ' }, { text: q.id, bold: true as const }, { text: ` préparé ${via} pour ` }, { text: clientName, bold: true as const }];
-              const entry: Activity = { kind: 'sent', parts, time: "À l'instant" };
-              setActivity(prev => [entry, ...prev]);
-              createActivity(orgId, { kind: 'sent', parts }).catch(err => {
-                console.error('[createActivity] failed:', err);
-                setActivity(prev => prev.filter(a => a !== entry));
-                showToast('L\'envoi n\'a pas pu être enregistré dans l\'historique.', true);
-              });
-              setSendQuote(null);
-            }}
-            onClose={() => setSendQuote(null)}
-          />
-        );
-      })()}
     </>
   );
 }

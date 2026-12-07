@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// fetchSalesLast30Days: one query on the sales of the last 30 days, sold quantities positive.
+// fetchRecentSales: one query on the sales of the last 30 days, sold quantities positive.
 
 const result: { data: unknown; error: unknown } = { data: [], error: null };
 const chain = {
@@ -10,17 +10,24 @@ const chain = {
 const from = vi.fn((table: string) => (void table, chain));
 vi.mock('@/lib/supabase', () => ({ supabase: { from: (t: string) => from(t) } }));
 
-import { daysOfStockLeft, fetchSalesLast30Days } from '@/lib/api/stock';
+import { fetchRecentSales } from '@/lib/api/stock';
+import { daysOfStockLeft } from '@/lib/stock';
 
 beforeEach(() => { vi.clearAllMocks(); result.data = []; result.error = null; });
 
-describe('fetchSalesLast30Days', () => {
-  it('sums the sales of each product as positive quantities', async () => {
-    result.data = [{ product_id: 'p1', qty: -3 }, { product_id: 'p2', qty: '-1.5' }, { product_id: 'p1', qty: -2 }];
-    const sold = await fetchSalesLast30Days('org', new Date('2026-12-07T10:00:00Z'));
+describe('fetchRecentSales', () => {
+  it('sums the sales and keeps the latest sale of each product', async () => {
+    result.data = [
+      { product_id: 'p1', qty: -3, created_at: '2026-12-01T08:00:00+00:00' },
+      { product_id: 'p1', qty: -2, created_at: '2026-12-05T08:00:00+00:00' },
+      { product_id: 'p2', qty: '-1.5', created_at: '2026-11-20T08:00:00+00:00' },
+    ];
+    const { sold, lastSaleAt } = await fetchRecentSales('org', new Date('2026-12-07T10:00:00Z'));
     expect([...sold]).toEqual([['p1', 5], ['p2', 1.5]]);
+    expect(lastSaleAt.get('p1')).toBe('2026-12-05T08:00:00+00:00');
+    expect(lastSaleAt.get('p2')).toBe('2026-11-20T08:00:00+00:00');
     expect(from).toHaveBeenCalledWith('stock_movements');
-    expect(chain.select).toHaveBeenCalledWith('product_id, qty');
+    expect(chain.select).toHaveBeenCalledWith('product_id, qty, created_at');
     expect(chain.eq).toHaveBeenCalledWith('org_id', 'org');
     expect(chain.eq).toHaveBeenCalledWith('kind', 'sale');
     expect(chain.gte).toHaveBeenCalledWith('created_at', '2026-11-07T10:00:00.000Z');
@@ -28,7 +35,7 @@ describe('fetchSalesLast30Days', () => {
   });
   it('fails on a database error', async () => {
     result.error = new Error('boom');
-    await expect(fetchSalesLast30Days('org')).rejects.toThrow('boom');
+    await expect(fetchRecentSales('org')).rejects.toThrow('boom');
   });
 });
 

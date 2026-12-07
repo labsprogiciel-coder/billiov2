@@ -46,6 +46,35 @@ describe('clientRows', () => {
   });
 });
 
+describe('clientRows, lot 3 figures', () => {
+  it('compares the year with the year before up to the same day', () => {
+    const [kb] = clientRows([client('KB')], [
+      row('a', 'KB', 'paid', 100, 100, 0, '2026-02-01'),
+      row('b', 'KB', 'pending', 50, 20, 30, '2026-11-01'),
+      row('c', 'KB', 'paid', 40, 40, 0, '2025-12-01'),
+      row('d', 'KB', 'paid', 60, 60, 0, '2025-12-20'), // after the 7 December: left out
+      row('e', 'KB', 'paid', 70, 70, 0, '2024-05-01'),
+    ], 2026, undefined, '2026-12-07');
+    expect(kb).toMatchObject({ invoicedYear: 150, paidYear: 120, invoicedPrevYear: 40 });
+    // Looking at a past year, the year before counts whole
+    const [past] = clientRows([client('KB')], [row('d', 'KB', 'paid', 60, 60, 0, '2024-12-20')], 2025, undefined, '2026-12-07');
+    expect(past.invoicedPrevYear).toBe(60);
+  });
+  it('finds the late invoice due first and the last invoice issued', () => {
+    const inv = (id: string, status: InvoiceRow['status'], balance: number, issued: string, due: string, number?: string): InvoiceRow =>
+      ({ ...row(id, 'KB', status, 100, 100 - balance, balance, issued), due, number });
+    const [kb, sh] = clientRows([client('KB'), client('SH')], [
+      inv('a', 'overdue', 100, '2026-09-01', '2026-10-01', 'FAC-2026-0010'),
+      inv('b', 'overdue', 50, '2026-08-01', '2026-09-01', 'FAC-2026-0008'),
+      inv('c', 'overdue', 0, '2026-07-01', '2026-08-01'),
+      inv('d', 'pending', 100, '2026-11-28', '2026-12-28', 'FAC-2026-0142'),
+      inv('e', 'draft', 0, '2026-12-05', '2027-01-05'),
+    ], 2026);
+    expect(kb).toMatchObject({ lateInvoices: 2, oldestLate: { id: 'b' }, lastInvoice: { id: 'd', ref: 'FAC-2026-0142', issued: '2026-11-28' } });
+    expect(sh).toMatchObject({ lateInvoices: 0, oldestLate: null, lastInvoice: null });
+  });
+});
+
 describe('sixMonthsBefore', () => {
   it('goes back six calendar months, clamped to a shorter month', () => {
     expect(sixMonthsBefore('2026-12-07')).toBe('2026-06-07');

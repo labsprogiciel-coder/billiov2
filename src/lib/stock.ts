@@ -182,16 +182,11 @@ export function correctionDelta(current: number, counted: number): number | null
   return delta === 0 ? null : delta;
 }
 
-/** Figures above the stock table. */
-export function stockFigures(products: Product[], levels: StockLevels): { tracked: number; low: number; out: number } {
-  let tracked = 0, low = 0, out = 0;
-  for (const p of products) {
-    if (!isTracked(p)) continue;
-    tracked++;
-    const s = stockState(stockQty(levels, p.id), p.stockAlert);
-    if (s === 'low') low++; else if (s === 'out') out++;
-  }
-  return { tracked, low, out };
+/** Whole days the stock lasts at the pace of the last 30 days; null when nothing sold, 0 when out. */
+export function daysOfStockLeft(qtyInStock: number, sold30: number | undefined): number | null {
+  if (qtyInStock <= 0) return 0;
+  if (!sold30 || sold30 <= 0) return null;
+  return Math.floor(qtyInStock / (sold30 / 30));
 }
 
 /** The stock as CSV rows, for « Exporter ». */

@@ -1,0 +1,50 @@
+/* The client's avatar in the Contacts list and the card it shows on hover or
+   focus (lot 3, board Contacts). Tokens only; nothing wraps. */
+
+.chc { position: relative; display: inline-flex; flex: none; }
+
+.chc-av {
+  width: 26px; height: 26px; flex: none; display: inline-grid; place-items: center; padding: 0;
+  border: 0; border-radius: 50%; background: var(--brand-tint); color: var(--brand);
+  font: inherit; font-size: var(--fs-2xs); font-weight: 700; line-height: 1; cursor: pointer;
+}
+.chc-av.on, .chc-av[aria-expanded="true"] { outline: 2px solid var(--brand); outline-offset: 0; }
+.chc-av:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+.chc-card {
+  position: fixed; z-index: 60; width: 330px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  background: var(--color-background-primary); color: var(--color-text-primary);
+  border: 1px solid var(--color-border-tertiary); border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(16, 24, 40, 0.16);
+  font-size: var(--fs-xs); line-height: 1.35; text-align: left; cursor: default;
+  white-space: nowrap;
+}
+.chc-head, .chc-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chc-name { font-size: var(--fs-md); font-weight: 700; }
+.chc-grey { color: var(--color-text-tertiary); font-weight: 400; }
+.chc-status.good { color: var(--status-paid); }
+.chc-status.muted { color: var(--color-text-tertiary); }
+
+.chc-bal { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.chc-amt { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.chc-unit { font-size: var(--fs-2xs); color: var(--color-text-tertiary); }
+.chc-pill {
+  font-size: var(--fs-2xs); font-weight: 700; padding: 1px 7px; border-radius: 999px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.chc-pill.late { color: var(--status-late); background: var(--status-late-tint); }
+.chc-line b { font-weight: 700; }
+
+.chc-bar { display: flex; gap: 6px; padding-top: 2px; }
+.chc-btn {
+  padding: 4px 9px; font-size: var(--fs-xs); font-weight: 600; border-radius: 6px;
+  border: 1px solid var(--color-border-secondary); box-shadow: none; white-space: nowrap;
+}
+.chc-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.chc-btn[aria-disabled="true"]:hover { background: var(--color-background-primary); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chc-card { animation: chc-in .12s ease-out; }
+}
+@keyframes chc-in { from { opacity: 0; } to { opacity: 1; } }

@@ -1,18 +1,18 @@
 import { invoiceRef } from '@/lib/invoice-number';
 import { useOrgBranding } from '@/lib/use-branding';
-import { documentImages } from '@/lib/api/branding';
 import { useState, useEffect } from 'react';
 import { canWrite } from '@/lib/permissions';
 import posthog from 'posthog-js';
+import { useQuoteAnswer } from '@/lib/use-quote-answer';
+import { useQuotePdf } from '@/lib/use-quote-pdf';
+import { quoteStatusLine } from '@/lib/sales-tables';
+import './QuotePage.css';
 import { useParams, useNavigate } from 'react-router-dom';
 import RichTextView from '@/components/RichTextView';
 import Icon from '@/components/Icon';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
 import { fetchLineItems } from '@/lib/api/line-items';
-import { renderInvoicePdf } from '@/lib/render-pdf';
-import { downloadBlob } from '@/lib/download';
-import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-payment-methods';
 import { fmt, fmtDateLong } from '@/data';
 import type { LineItem } from '@/lib/schemas';
 import { taxSummary, vatRows } from '@/lib/tax-groups';
@@ -40,11 +40,14 @@ const BillioLogoSvg = () => (
 export default function QuotePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { quotes, invoices, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, branding } = useApp();
+  const { quotes, invoices, showToast, clientsMap, orgSettings, orgId, loading, userRole } = useApp();
   // The organisation's logo on the document (PRO-252)
   const { logo } = useOrgBranding();
-  const { lines: paymentMethods, status: paymentMethodsStatus } = usePaymentMethods();
-  const paymentMethodsReady = paymentMethodsStatus === 'ready';
+  // The PDF, as from the list; the client's answer with its « Annuler » (lot 3)
+  const pdf = useQuotePdf();
+  const paymentMethodsReady = pdf.ready;
+  // The card is narrow and the page already names the quote and its client: the line says only what changed
+  const answer = useQuoteAnswer({ text: (_q, status) => (status === 'accepted' ? 'Marqué accepté' : 'Marqué refusé') });
   const [lines, setLines] = useState<LineItem[]>([]);
 
   useEffect(() => {
@@ -104,37 +107,7 @@ export default function QuotePage() {
     posthog.capture('quote_shared_whatsapp', { quote_id: quote.id });
   };
 
-  const handleDownloadPDF = async () => {
-    if (!paymentMethodsReady) { showToast(paymentMethodsNotReadyMessage(paymentMethodsStatus), true); return; }
-    const pdfLines   = lines;
-    const pdfSubject = quote.subject;
-    const pdfIssued  = quote.issued;
-    const pdfValid   = quote.valid;
-    const pdfAmount  = total;
-    try {
-      // A quote never carries the stamp (PRO-252)
-      const { logo } = await documentImages(branding.logoPath);
-      const blob = await renderInvoicePdf({
-        logo,
-        template: invoiceTemplate,
-        invoice: { id: quote.id, subject: pdfSubject, client: quote.client, issued: pdfIssued, due: pdfValid, amount: pdfAmount, status: 'pending', discountPct, notes: quote.notes },
-        lines: pdfLines,
-        client,
-        biz: orgSettings,
-        title: 'Facture Proforma',
-        documentKind: 'devis',
-        clientLabel: 'Adressé à',
-        paymentTerms: documentTerms(quote, orgSettings).payment,
-        paymentMethods,
-        deliveryTerms: documentTerms(quote, orgSettings).delivery,
-      });
-      downloadBlob(blob, `devis-${quote.id.toLowerCase()}.pdf`);
-      posthog.capture('quote_pdf_downloaded', { quote_id: quote.id });
-    } catch (err) {
-      console.error('[handleDownloadPDF] failed:', err);
-      showToast('Impossible de générer le PDF. Veuillez réessayer.', true);
-    }
-  };
+  const handleDownloadPDF = () => pdf.download(quote.id, lines);
 
   // The invoice editor opens with the quote's data (PRO-167); it checks the mandatory mentions at issue
   const requestConvert = () => navigate(`/invoices/new?quote=${encodeURIComponent(quote.id)}`);
@@ -278,32 +251,17 @@ export default function QuotePage() {
           {/* Rail */}
           <aside className="rail">
             <div className="rail-card">
-              <div className="rail-due-label">Montant estimé</div>
-              <div className="rail-due-amt tnum">
-                {fmt(total)}<span className="cur">F CFA</span>
-              </div>
-              {quote.status === 'expired' && (
-                <div className="rail-due-sub">
-                  <Icon name="alert-triangle" ariaHidden />
-                  Devis expiré le {fmtDateLong(quote.valid)}
-                </div>
-              )}
-              {quote.expSoon && quote.status === 'sent' && (
-                <div className="rail-due-sub" style={{ color: 'var(--status-partial)' }}>
-                  <Icon name="clock-pause" ariaHidden />
-                  Expire bientôt
-                </div>
-              )}
-
-              <div className="rail-actions">
+              {/* The amount and the expiry are in the Statut card below (board Devis) */}
+              <div className="rail-actions qp-actions">
                 {canConvert && (
-                  <button className="btn btn-primary btn-block" onClick={requestConvert}>
-                    <Icon name="arrow-right" ariaHidden />
-                    Créer une facture
-                  </button>
+                  <>
+                    <button className="btn btn-primary btn-block" onClick={requestConvert}>
+                      <Icon name="arrow-right" ariaHidden />
+                      Créer une facture
+                    </button>
+                    <div className="rail-divider" />
+                  </>
                 )}
-
-                <div className="rail-divider" />
 
                 <button className="btn btn-block" onClick={handleCopyLink}>
                   <Icon name="link" ariaHidden /> Copier le lien
@@ -325,9 +283,25 @@ export default function QuotePage() {
 
             <div className="rail-card">
               <div className="rail-title">Statut</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                <span className={`status-pill sq-${quote.status}`}>{STATUS_LABEL[quote.status]}</span>
-              </div>
+              <p className="qp-amount">Montant estimé <b className="tnum">{fmt(total)}&nbsp;F&nbsp;CFA</b></p>
+              {(() => {
+                const line = quoteStatusLine(quote);
+                return <p className="qp-status-line" title={line}>{line}</p>;
+              })()}
+              {canWrite(userRole) && quote.status === 'sent' && !answer.confirmation(quote.id) && (
+                <div className="qp-answer">
+                  <span className="qp-answer-label">Réponse du client</span>
+                  <div className="qp-answer-btns">
+                    <button type="button" className="btn btn-sm" onClick={() => void answer.answer(quote, 'accepted')} disabled={answer.busy !== null} aria-busy={answer.busy === quote.id || undefined}>
+                      <Icon name="check" size={13} ariaHidden /> Accepté
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => void answer.answer(quote, 'declined')} disabled={answer.busy !== null} aria-busy={answer.busy === quote.id || undefined}>
+                      <Icon name="x" size={13} ariaHidden /> Refusé
+                    </button>
+                  </div>
+                </div>
+              )}
+              {answer.confirmation(quote.id) && <div className="qp-confirm">{answer.renderConfirm(quote.id)}</div>}
               {(() => {
                 const inv = quote.invoiceId ? invoices.find(i => i.id === quote.invoiceId) : undefined;
                 return inv ? (

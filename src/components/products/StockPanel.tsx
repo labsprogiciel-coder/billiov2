@@ -8,6 +8,7 @@ import { useApp } from '@/context/AppContext';
 import { MOVEMENTS_LIMIT, addStockMovement, addUnits, fetchProductMovements, fetchStockLevels, fetchUnitHistory, fetchUnits, stockError } from '@/lib/api/stock';
 import { CORRECTION_REASONS, STOCK_KIND_LABEL, correctionDelta, fmtDelta, fmtQty, isSerialTracked, parseSerials, runningStock, type StockMovement, type StockUnit } from '@/lib/stock';
 import { invoiceRef } from '@/lib/invoice-number';
+import { unitFor } from '@/lib/stock-table';
 import { todayISO } from '@/lib/invoice-status';
 import { fmtDateLong } from '@/data';
 import type { Product } from '@/lib/schemas';
@@ -177,7 +178,7 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
       <div className="panel-slide-head">
         <div>
           <div className="panel-slide-title">{product.name}</div>
-          <div className="panel-slide-sub">{product.sku !== '—' ? `${product.sku} · ` : ''}<b className={qty <= 0 ? 'dt-late' : undefined}>{fmtQty(qty)}</b> {product.unit} en stock{product.stockAlert !== undefined ? ` · seuil ${fmtQty(product.stockAlert)}` : ''}</div>
+          <div className="panel-slide-sub">{product.sku !== '—' ? `${product.sku} · ` : ''}<b className={qty <= 0 ? 'dt-late' : undefined}>{fmtQty(qty)}</b> {unitFor(product.unit, qty)} en stock{product.stockAlert !== undefined ? ` · seuil ${fmtQty(product.stockAlert)}` : ''}</div>
         </div>
         <button className="icon-btn" onClick={onClose} aria-label="Fermer"><Icon name="x" size={15} ariaHidden /></button>
       </div>

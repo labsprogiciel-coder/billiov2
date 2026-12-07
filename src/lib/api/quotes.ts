@@ -116,3 +116,32 @@ export async function removeQuote(orgId: string, id: string): Promise<void> {
   const { error } = await supabase.from('quotes').delete().eq('org_id', orgId).eq('id', id);
   if (error) throw error;
 }
+
+/** The quote's status changed meanwhile (invoiced, answered elsewhere) or this user may not change it: nothing was written. */
+export class QuoteStatusChangedError extends Error {
+  readonly quoteId: string;
+  constructor(quoteId: string) {
+    super('Ce devis a changé entre-temps. Rechargez la page.');
+    this.name = 'QuoteStatusChangedError';
+    this.quoteId = quoteId;
+  }
+}
+
+/**
+ * The client's answer (lot 3): sets the status only while it is still one of
+ * `from`, so « Annuler » can't undo an invoicing done meanwhile. Throws
+ * QuoteStatusChangedError when no row was written (status changed, or RLS
+ * let nothing through: members only update their own quotes).
+ */
+export async function setQuoteStatus(orgId: string, id: string, status: Quote['status'], from: Quote['status'][]): Promise<void> {
+  if (MOCK) return;
+  const { data, error } = await supabase
+    .from('quotes')
+    .update({ status })
+    .eq('org_id', orgId)
+    .eq('id', id)
+    .in('status', from)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new QuoteStatusChangedError(id);
+}

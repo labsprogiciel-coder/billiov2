@@ -1,0 +1,12 @@
+/* Quote detail, lot 3: the Statut card's grey line and « Réponse du client ». Tokens only. */
+
+.qp-amount { margin: 0 0 6px; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-amount b { font-weight: 700; }
+.qp-status-line { margin: 0 0 12px; font-size: var(--fs-xs); color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-answer { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.qp-answer-label { font-size: var(--fs-xs); color: var(--color-text-secondary); white-space: nowrap; }
+.qp-answer-btns { display: flex; gap: 6px; }
+.qp-answer-btns .btn { white-space: nowrap; }
+.qp-confirm { margin-bottom: 14px; }
+.qp-confirm .confirm-main, .qp-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-actions { margin-top: 0; }
