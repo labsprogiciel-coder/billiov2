@@ -84,6 +84,39 @@ export async function fetchStockLevels(orgId: string): Promise<StockLevels> {
   return out;
 }
 
+/**
+ * Quantity sold of each product over the 30 days up to `today` (a sale's qty is
+ * negative in the ledger; it is counted here as a positive quantity). Returns are
+ * not taken off: this is the pace of sales, for the days of stock left.
+ */
+export async function fetchSalesLast30Days(orgId: string, today: Date = new Date()): Promise<Map<string, number>> {
+  const since = new Date(today.getTime() - 30 * 86_400_000).toISOString();
+  const out = new Map<string, number>();
+  const add = (productId: string, qty: number) => out.set(productId, (out.get(productId) ?? 0) - qty);
+  if (MOCK) {
+    for (const m of mockMovements) if (m.kind === 'sale' && m.createdAt >= since) add(m.productId, m.qty);
+    return out;
+  }
+  // One query, paged only past the API's row cap (a busy month would otherwise read as fewer sales)
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from('stock_movements').select('product_id, qty')
+      .eq('org_id', orgId).eq('kind', 'sale').gte('created_at', since)
+      .order('id').range(from, from + PAGE - 1);
+    if (error) throw error;
+    for (const r of (data ?? []) as { product_id: unknown; qty: unknown }[]) add(String(r.product_id), Number(r.qty));
+    if (!data || data.length < PAGE) break;
+  }
+  return out;
+}
+
+/** Whole days the stock lasts at the pace of the last 30 days; null when nothing sold, 0 when out. */
+export function daysOfStockLeft(qtyInStock: number, sold30: number | undefined): number | null {
+  if (qtyInStock <= 0) return 0;
+  if (!sold30 || sold30 <= 0) return null;
+  return Math.floor(qtyInStock / (sold30 / 30));
+}
+
 /** A product's movements, newest first. */
 export const MOVEMENTS_LIMIT = 200;
 export async function fetchProductMovements(orgId: string, productId: string, limit = MOVEMENTS_LIMIT): Promise<StockMovement[]> {

@@ -98,7 +98,7 @@ export default function ContactsPage() {
   const creditNotes = useCreditNotes();
   const year = new Date().getFullYear();
   const invRows = useMemo(() => invoiceRows(invoices, payments, creditNotes), [invoices, payments, creditNotes]);
-  const cRows = useMemo(() => clientRows(clients, invRows, year), [clients, invRows, year]);
+  const cRows = useMemo(() => clientRows(clients, invRows, year, payments), [clients, invRows, year, payments]);
   const selectedRow = cRows.find(c => c.code === selectedCode) ?? null;
   // KYB documents (PRO-176): every client's status for the list, details for the record
   const kyb = useClientDocuments();

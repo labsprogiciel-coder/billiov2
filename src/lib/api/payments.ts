@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { INITIAL_PAYMENTS } from '@/data';
-import { recordInvoicePaymentEntry } from '@/lib/api/accounting';
+import { recordInvoicePaymentEntry, reverseInvoicePaymentEntry } from '@/lib/api/accounting';
 import type { Payment, Invoice, PayMethod } from '@/lib/schemas';
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
@@ -168,4 +168,72 @@ export async function settleInvoicePayment(
   }
 
   return { payment, invoiceStatus: result.invoice_status, balance: Number(result.balance), accountingOk };
+}
+
+export const UNDO_ERRORS: Record<string, string> = {
+  payment_not_found:  'Ce paiement n\'existe plus.',
+  not_undoable:       'Ce paiement ne peut pas être annulé.',
+  not_author:         'Seule la personne qui a saisi ce paiement peut l\'annuler.',
+  undo_expired:       'Trop tard pour annuler ce paiement.',
+  payment_reconciled: 'Ce paiement est déjà rapproché : il ne peut plus être annulé.',
+  not_allowed:        'Vous ne pouvez pas annuler ce paiement.',
+};
+
+export interface InvoicePaymentUndo {
+  invoiceStatus: Invoice['status'];
+  balance:       number;
+  /** False when the payment was undone but its counter-entry failed. */
+  accountingOk:  boolean;
+}
+
+/**
+ * « Annuler » right after settleInvoicePayment: takes back a payment the user has just recorded by hand.
+ * undo_invoice_payment deletes it and opens the invoice again in one transaction, and refuses anything
+ * else (someone else's payment, an online one, one matched with the statement, one over 10 minutes old).
+ * The journal entry is then reversed with a counter-entry, on the date and for the amount of the payment
+ * the database deleted. Pass the withholdings given to settleInvoicePayment (payments don't store them),
+ * and its `accountingOk` as `entryPosted`: no entry was written, so none is reversed.
+ */
+export async function undoInvoicePayment(
+  orgId: string,
+  opts: {
+    paymentId:           string;
+    invoiceId:           string;
+    clientName:          string;
+    /** settleInvoicePayment's accountingOk: whether the payment's entry was written. */
+    entryPosted:         boolean;
+    /** Demo mode only: the database returns the real amount. */
+    amount?:             number;
+    tvaRetenue?:         number;
+    serviceWithholding?: number;
+  },
+): Promise<InvoicePaymentUndo> {
+  if (MOCK) {
+    return { invoiceStatus: 'pending', balance: opts.amount ?? 0, accountingOk: true };
+  }
+  const { data, error } = await supabase.rpc('undo_invoice_payment', {
+    p_org_id:     orgId,
+    p_payment_id: opts.paymentId,
+  });
+  if (error) throw new Error(UNDO_ERRORS[error.hint ?? ''] ?? error.message);
+  const result = data as { invoice_status: Invoice['status']; balance: number; amount: number; date: string };
+
+  let accountingOk = true;
+  if (opts.entryPosted) {
+    try {
+      await reverseInvoicePaymentEntry(orgId, {
+        invoiceId:          opts.invoiceId,
+        total:              Number(result.amount),
+        date:               result.date,
+        clientName:         opts.clientName,
+        tvaRetenue:         opts.tvaRetenue         && opts.tvaRetenue > 0         ? opts.tvaRetenue         : undefined,
+        serviceWithholding: opts.serviceWithholding && opts.serviceWithholding > 0 ? opts.serviceWithholding : undefined,
+      });
+    } catch (err) {
+      console.error('[reverseInvoicePaymentEntry] failed:', err);
+      accountingOk = false;
+    }
+  }
+
+  return { invoiceStatus: result.invoice_status, balance: Number(result.balance), accountingOk };
 }
