@@ -20,10 +20,10 @@ export const DUE_SOON_DAYS = 45;
 
 /**
  * How long after its date an unmarked deadline still counts as « en retard » (red) in the figures
- * and the top bar. The « déclarée » marks are kept in this browser only (tax-declarations.ts), so an
- * older unmarked deadline is as likely declared elsewhere (another device, another user, before
- * Billio) as late: it stays listed, but reads « non marquée », not red. Interim rule until the marks
- * are shared (a tax_declarations table): a product decision to confirm.
+ * and the top bar. The « déclarée » marks are now shared by the organisation (table tax_declarations,
+ * tax-declarations.ts), but an older unmarked deadline may still have been declared before Billio, or
+ * before the marks were shared: it stays listed, but reads « non marquée », not red. Rule kept as
+ * it was (introduced while the marks were kept per browser): a product decision to confirm.
  */
 export const LATE_WINDOW_DAYS = 45;
 

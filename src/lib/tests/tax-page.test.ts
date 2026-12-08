@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Fiscalité, lot 4: « À déclarer » under the figures, with the computation and « J-n »;
 // « Marquer déclarée » shows the green line, then the deadline moves to « Déjà déclarées ».
+// The marks are the organisation's (table tax_declarations; the API is faked here).
 import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
@@ -15,15 +16,43 @@ const ENTRIES = [
   e('1', 'VE', '2026-11-04', [['411', 13_766_667, 0], ['701', 0, 11_666_667], ['443', 0, 2_100_000]]),
   e('2', 'AC', '2026-11-10', [['601', 4_750_000, 0], ['445', 855_000, 0], ['401', 0, 5_605_000]]),
 ];
-const app = { orgId: 'org-tax', orgSettings: { taxRegime: 'RNI', businessCreationDate: '2020-01-01' } };
+const app = { orgId: 'org-tax', orgSettings: { taxRegime: 'RNI', businessCreationDate: '2020-01-01' }, showToast: vi.fn() };
+const perms = { postable: true };
+const db = vi.hoisted(() => {
+  const rows = new Map<string, Record<string, { on: string; amount: number; label?: string }>>();
+  return {
+    rows,
+    fetch: vi.fn(async (orgId: string) => {
+      const out: Record<string, { on: string; amount: number }> = {};
+      for (const [k, v] of Object.entries(rows.get(orgId) ?? {})) out[k] = { on: v.on, amount: v.amount };
+      return out;
+    }),
+    mark: vi.fn(async (orgId: string, m: { key: string; declaredOn: string; amount: number; label?: string }) => {
+      const marks = rows.get(orgId) ?? {};
+      if (!marks[m.key]) rows.set(orgId, { ...marks, [m.key]: { on: m.declaredOn, amount: m.amount, label: m.label } });
+    }),
+    unmark: vi.fn(async (orgId: string, key: string) => {
+      const { [key]: _gone, ...rest } = rows.get(orgId) ?? {};
+      void _gone;
+      rows.set(orgId, rest);
+    }),
+  };
+});
 vi.mock('@/context/AppContext', () => ({ useApp: () => app }));
-vi.mock('@/lib/use-permissions', () => ({ usePermissions: () => ({ writable: true }) }));
+vi.mock('@/lib/use-permissions', () => ({ usePermissions: () => perms }));
+vi.mock('@/lib/api/tax-declarations', () => ({
+  fetchTaxDeclarations: db.fetch, markTaxDeclared: db.mark, unmarkTaxDeclared: db.unmark,
+}));
 vi.mock('@/lib/accounting-hooks', () => ({
   useTaxData: () => ({ data: { journals: {}, entries: ENTRIES }, loading: false }),
 }));
 
 import TaxPage from '@/pages/accounting/TaxPage';
-import { loadDeclared, markDeclared } from '@/lib/tax-declarations';
+import { legacyStorageKey } from '@/lib/tax-declarations';
+
+/** What the table holds for an organisation (without the labels). */
+const marksOf = (orgId: string) => Object.fromEntries(Object.entries(db.rows.get(orgId) ?? {}).map(([k, v]) => [k, { on: v.on, amount: v.amount }]));
+const markInTable = (orgId: string, key: string, on: string, amount: number) => db.rows.set(orgId, { ...(db.rows.get(orgId) ?? {}), [key]: { on, amount } });
 
 const N = ' ';
 let host: HTMLDivElement;
@@ -32,6 +61,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(new Date(2026, 11, 7, 10));
   localStorage.clear();
+  db.rows.clear();
+  db.fetch.mockClear();
+  db.mark.mockClear();
+  db.unmark.mockClear();
+  perms.postable = true;
+  app.showToast.mockClear();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -91,9 +126,9 @@ describe('TaxPage', () => {
     const line = document.querySelector('.tax-confirm .confirm-line')!;
     expect(line.textContent).toContain(`TVA CA3 — novembre 2026 déclarée le 07/12 · 1${N}245${N}000${N}F${N}CFA`);
     expect(line.textContent).toContain(`Passe dans «${N}Déjà déclarées${N}» dans 8${N}s`);
-    expect(loadDeclared('org-tax')).toEqual({});
+    expect(marksOf('org-tax')).toEqual({});
     await act(async () => { vi.advanceTimersByTime(8_100); });
-    expect(loadDeclared('org-tax')).toEqual({ 'tva-2026-11': { on: '2026-12-07', amount: 1_245_000 } });
+    expect(marksOf('org-tax')).toEqual({ 'tva-2026-11': { on: '2026-12-07', amount: 1_245_000 } });
     expect(rowOf('TVA CA3 — novembre 2026')).toBeUndefined();
     const declared = $$('.tax-deadlines .dt-group-btn').find(b => b.textContent?.startsWith('Déjà déclarées'))!;
     expect(declared.textContent).toContain(`1${N}déclaration`);
@@ -118,7 +153,7 @@ describe('TaxPage', () => {
   });
 
   it('« Remettre à déclarer » is deferred the same way, then the deadline is back to declare', async () => {
-    markDeclared('org-tax', 'tva-2026-10', { on: '2026-11-14', amount: 980_000 });
+    markInTable('org-tax', 'tva-2026-10', '2026-11-14', 980_000);
     await render();
     await click(groupButton('Déjà déclarées'));
     const row = rowOf('TVA CA3 — octobre 2026')!;
@@ -127,9 +162,9 @@ describe('TaxPage', () => {
     const line = document.querySelector('.tax-confirm .confirm-line')!;
     expect(line.textContent).toContain('TVA CA3 — octobre 2026 remise à déclarer');
     expect(line.textContent).toContain(`Revient dans «${N}À déclarer${N}» dans 8${N}s`);
-    expect(loadDeclared('org-tax')).toHaveProperty('tva-2026-10');
+    expect(marksOf('org-tax')).toHaveProperty('tva-2026-10');
     await act(async () => { vi.advanceTimersByTime(8_100); });
-    expect(loadDeclared('org-tax')).toEqual({});
+    expect(marksOf('org-tax')).toEqual({});
     expect(groupOf('TVA CA3 — octobre 2026')).toBe('À déclarer');
   });
 
@@ -143,14 +178,14 @@ describe('TaxPage', () => {
     await click($$('.tax-deadlines .dt-group-btn').find(b => b.getAttribute('aria-expanded') === 'true')!);
     expect(document.querySelector('.tax-confirm')).toBeNull();
     await act(async () => { vi.advanceTimersByTime(8_100); });
-    expect(loadDeclared('org-tax')).toHaveProperty('is-2026');
+    expect(marksOf('org-tax')).toHaveProperty('is-2026');
   });
 
   it('leaving the page keeps the mark that was counting down', async () => {
     await render();
     await click(markButton('TVA CA3 — novembre 2026'));
     act(() => root.unmount());
-    expect(loadDeclared('org-tax')).toEqual({ 'tva-2026-11': { on: '2026-12-07', amount: 1_245_000 } });
+    expect(marksOf('org-tax')).toEqual({ 'tva-2026-11': { on: '2026-12-07', amount: 1_245_000 } });
     root = createRoot(host);
   });
 
@@ -159,10 +194,33 @@ describe('TaxPage', () => {
     await click(markButton('TVA CA3 — novembre 2026'));
     app.orgId = 'org-other';
     await render();
-    expect(loadDeclared('org-tax')).toHaveProperty('tva-2026-11');
+    expect(marksOf('org-tax')).toHaveProperty('tva-2026-11');
     await act(async () => { vi.advanceTimersByTime(10_000); });
-    expect(loadDeclared('org-other')).toEqual({});
+    expect(marksOf('org-other')).toEqual({});
     expect(document.querySelector('.tax-confirm')).toBeNull();
+  });
+
+  it('a mark refused after the page was left says so in the app’s toast', async () => {
+    db.mark.mockImplementationOnce(async () => { throw new Error('Failed to fetch'); });
+    await render();
+    await click(markButton('TVA CA3 — novembre 2026'));
+    act(() => root.unmount());
+    await act(async () => { await Promise.resolve(); });
+    expect(marksOf('org-tax')).toEqual({});
+    expect(app.showToast).toHaveBeenCalledWith('TVA CA3 — novembre 2026 n’a pas pu être marquée déclarée : connexion impossible, réessayez.', true);
+    root = createRoot(host);
+  });
+
+  it('a mark refused after switching organisation says so in the toast, not on the other organisation’s page', async () => {
+    db.mark.mockImplementationOnce(async () => { throw { code: '42501', message: 'new row violates row-level security policy' }; });
+    await render();
+    await click(markButton('TVA CA3 — novembre 2026'));
+    app.orgId = 'org-other';
+    await render();
+    await act(async () => { await Promise.resolve(); });
+    expect(marksOf('org-tax')).toEqual({});
+    expect(app.showToast).toHaveBeenCalledWith('TVA CA3 — novembre 2026 n’a pas pu être marquée déclarée : votre rôle ne permet pas de marquer les déclarations.', true);
+    expect(document.querySelector('.tax-failure')).toBeNull();
   });
 
   it('« Annuler » keeps it to declare', async () => {
@@ -170,7 +228,89 @@ describe('TaxPage', () => {
     await click(rowOf('TVA CA3 — novembre 2026')!.querySelector<HTMLButtonElement>('button[aria-label^="Marquer déclarée"]')!);
     await click(document.querySelector<HTMLButtonElement>('.tax-confirm .confirm-undo')!);
     await act(async () => { vi.advanceTimersByTime(10_000); });
-    expect(loadDeclared('org-tax')).toEqual({});
+    expect(marksOf('org-tax')).toEqual({});
     expect(groupOf('TVA CA3 — novembre 2026')).toBe('À déclarer');
+    // Nothing was sent
+    expect(db.mark).not.toHaveBeenCalled();
+  });
+
+  it('nothing is sent before the 8 s are over; then the mark goes with its label', async () => {
+    await render();
+    await click(markButton('TVA CA3 — novembre 2026'));
+    await act(async () => { vi.advanceTimersByTime(7_000); });
+    expect(db.mark).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1_100); });
+    expect(db.mark).toHaveBeenCalledWith('org-tax', { key: 'tva-2026-11', declaredOn: '2026-12-07', amount: 1_245_000, label: 'TVA CA3 — novembre 2026' });
+  });
+
+  it('the marks of another user or device show (they come from the table)', async () => {
+    markInTable('org-tax', 'tva-2026-11', '2026-12-05', 1_245_000);
+    await render();
+    expect(db.fetch).toHaveBeenCalledWith('org-tax');
+    expect(rowOf('TVA CA3 — novembre 2026')).toBeUndefined();
+    await click(groupButton('Déjà déclarées'));
+    expect(rowOf('TVA CA3 — novembre 2026')!.textContent).toContain('déclarée le 05/12');
+  });
+
+  it('a mark the database refuses comes back to declare, with the reason above the table', async () => {
+    db.mark.mockImplementationOnce(async () => { throw { code: '42501', message: 'new row violates row-level security policy' }; });
+    await render();
+    await click(markButton('TVA CA3 — novembre 2026'));
+    await act(async () => { vi.advanceTimersByTime(8_100); });
+    expect(groupOf('TVA CA3 — novembre 2026')).toBe('À déclarer');
+    const alert = document.querySelector('.tax-deadlines .tax-failure[role="alert"]')!;
+    expect(alert.textContent).toContain('TVA CA3 — novembre 2026 n’a pas pu être marquée déclarée : votre rôle ne permet pas de marquer les déclarations.');
+    await click(alert.querySelector<HTMLButtonElement>('button')!);
+    expect(document.querySelector('.tax-failure')).toBeNull();
+  });
+
+  it('« Remettre à déclarer » refused: the mark stays as it was', async () => {
+    markInTable('org-tax', 'tva-2026-10', '2026-11-14', 980_000);
+    db.unmark.mockImplementationOnce(async () => { throw new Error('Failed to fetch'); });
+    await render();
+    await click(groupButton('Déjà déclarées'));
+    await click(rowOf('TVA CA3 — octobre 2026')!.querySelector<HTMLButtonElement>('button[aria-label="Remettre à déclarer"]')!);
+    await act(async () => { vi.advanceTimersByTime(8_100); });
+    expect(rowOf('TVA CA3 — octobre 2026')!.textContent).toContain('déclarée le 14/11');
+    expect(document.querySelector('.tax-failure')!.textContent).toContain('n’a pas pu être remise à déclarer : connexion impossible, réessayez.');
+  });
+
+  it('marks that can’t be read: said in place, the table shows without them, « Réessayer » reads again', async () => {
+    db.fetch.mockImplementationOnce(async () => { throw new Error('offline'); });
+    markInTable('org-tax', 'tva-2026-11', '2026-12-05', 1_245_000);
+    await render();
+    const alert = document.querySelector('.tax-deadlines .tax-failure[role="alert"]')!;
+    expect(alert.textContent).toContain('Les déclarations déjà marquées n’ont pas pu être lues');
+    expect(groupOf('TVA CA3 — novembre 2026')).toBe('À déclarer');
+    await click(alert.querySelector<HTMLButtonElement>('button')!);
+    expect(document.querySelector('.tax-failure')).toBeNull();
+    expect(rowOf('TVA CA3 — novembre 2026')).toBeUndefined();
+  });
+
+  it('read-only roles see the marks but neither « Marquer déclarée » nor « Remettre à déclarer »', async () => {
+    perms.postable = false;
+    markInTable('org-tax', 'tva-2026-10', '2026-11-14', 980_000);
+    await render();
+    expect(rowOf('TVA CA3 — novembre 2026')).toBeDefined();
+    expect(document.querySelector('button[aria-label^="Marquer déclarée"]')).toBeNull();
+    await click(groupButton('Déjà déclarées'));
+    expect(rowOf('TVA CA3 — octobre 2026')!.textContent).toContain('déclarée le 14/11');
+    expect(document.querySelector('button[aria-label="Remettre à déclarer"]')).toBeNull();
+  });
+
+  it('the marks this browser kept before the table move there once, for a role that posts', async () => {
+    localStorage.setItem(legacyStorageKey('org-tax'), JSON.stringify({ 'tva-2026-10': { on: '2026-11-14', amount: 980_000 } }));
+    perms.postable = false;
+    await render();
+    expect(db.mark).not.toHaveBeenCalled();
+    expect(localStorage.getItem(legacyStorageKey('org-tax'))).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    perms.postable = true;
+    await render();
+    expect(marksOf('org-tax')).toEqual({ 'tva-2026-10': { on: '2026-11-14', amount: 980_000 } });
+    expect(localStorage.getItem(legacyStorageKey('org-tax'))).toBeNull();
+    await click(groupButton('Déjà déclarées'));
+    expect(rowOf('TVA CA3 — octobre 2026')!.textContent).toContain('déclarée le 14/11');
   });
 });

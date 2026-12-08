@@ -25,12 +25,16 @@ const api = vi.hoisted(() => ({
     { source: 'vault', readStatus: 'read', check: [], linked: false },
     { source: 'kyb', readStatus: 'read', check: [], linked: false },
   ]),
+  // The organisation's « Marquer déclarée » marks (table tax_declarations)
+  marks: vi.fn<(orgId: string) => Promise<Record<string, { on: string; amount: number }>>>(async () => ({})),
+  mark: vi.fn(async () => {}),
 }));
 vi.mock('@/context/AppContext', () => ({ useApp: () => app }));
 vi.mock('@/lib/use-permissions', () => ({ usePermissions: () => ({ postable: true, managesOrg: false }) }));
 vi.mock('@/lib/use-modules', () => ({ useModules: () => ({ accounting: true }) }));
 vi.mock('@/lib/api/accounting', () => ({ countDraftEntries: api.drafts, fetchFiscalPeriods: api.periods }));
 vi.mock('@/lib/api/documents', () => ({ fetchDocuments: api.docs }));
+vi.mock('@/lib/api/tax-declarations', () => ({ fetchTaxDeclarations: api.marks, markTaxDeclared: api.mark, unmarkTaxDeclared: vi.fn() }));
 vi.mock('@/lib/vault', () => ({
   fieldsToCheck: (d: { check: string[] }) => d.check,
   isUnlinked: (d: { linked: boolean }) => !d.linked,
@@ -40,6 +44,7 @@ vi.mock('@/components/UpgradeModal', () => ({ default: () => null }));
 
 import TopNav from '@/components/TopNav';
 import { MENU_REFRESH_EVENT } from '@/lib/use-menu-badges';
+import { legacyStorageKey, TAX_DECLARED_EVENT } from '@/lib/tax-declarations';
 
 const N = ' ';
 let host: HTMLDivElement;
@@ -51,8 +56,12 @@ beforeEach(() => {
   localStorage.clear();
   app.invoices = [];
   app.quotes = [];
+  app.orgId = 'org-nav';
   api.drafts.mockClear();
   api.drafts.mockImplementation(async () => 3);
+  api.marks.mockReset();
+  api.marks.mockImplementation(async () => ({}));
+  api.mark.mockReset();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -135,6 +144,66 @@ describe('TopNav badges', () => {
     await act(async () => { window.dispatchEvent(new Event(MENU_REFRESH_EVENT)); });
     await act(async () => { await Promise.resolve(); });
     expect(api.drafts).toHaveBeenCalledTimes(2);
+    expect(area('Comptabilité').querySelector('.tn-count')!.textContent).toBe('9');
+  });
+
+  it('a deadline marked declared (by anyone in the organisation) no longer waits', async () => {
+    api.marks.mockImplementation(async () => ({ 'tva-2025-12': { on: '2026-01-04', amount: 0 } }));
+    await render();
+    expect(api.marks).toHaveBeenCalledWith('org-nav');
+    expect(area('Comptabilité').querySelector('.tn-count')!.textContent).toBe('9');
+    await openMenu('Comptabilité');
+    expect(hintOf('Fiscalité').textContent).toBe('IUTS décembre à déclarer · J-10 · +2');
+  });
+
+  it('follows a mark at once (TAX_DECLARED_EVENT)', async () => {
+    await render();
+    expect(area('Comptabilité').querySelector('.tn-count')!.textContent).toBe('10');
+    api.marks.mockImplementation(async () => ({ 'tva-2025-12': { on: '2026-01-05', amount: 0 } }));
+    await act(async () => { window.dispatchEvent(new CustomEvent(TAX_DECLARED_EVENT, { detail: { orgId: 'org-nav' } })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(area('Comptabilité').querySelector('.tn-count')!.textContent).toBe('9');
+  });
+
+  it('after switching organisation, the previous one’s marks are not counted while the new ones are read', async () => {
+    api.marks.mockImplementation(async () => ({ 'tva-2025-12': { on: '2026-01-04', amount: 0 } }));
+    await render();
+    await openMenu('Comptabilité');
+    expect(hintOf('Fiscalité').textContent).toBe('IUTS décembre à déclarer · J-10 · +2');
+    // The new organisation's marks are still on their way
+    let land: (m: Record<string, { on: string; amount: number }>) => void = () => {};
+    api.marks.mockImplementation(() => new Promise(r => { land = r; }));
+    app.orgId = 'org-nav-2';
+    await render();
+    expect(hintOf('Fiscalité').textContent).not.toContain('déclarer');
+    await act(async () => { land({}); });
+    await act(async () => { await Promise.resolve(); });
+    expect(hintOf('Fiscalité').textContent).toBe('TVA décembre à déclarer · J-10 · +3');
+    app.orgId = 'org-nav';
+  });
+
+  it('marks that can’t be read hide the tax part only', async () => {
+    api.marks.mockImplementation(async () => { throw new Error('offline'); });
+    await render();
+    // 3 drafts + 1 to check + 1 unlinked + December to close; no deadline counted as if undeclared
+    expect(area('Comptabilité').querySelector('.tn-count')!.textContent).toBe('6');
+    await openMenu('Comptabilité');
+    expect(hintOf('Journaux').textContent).toBe(`3${N}brouillons à comptabiliser`);
+    expect(hintOf('Fiscalité').textContent).not.toContain('déclarer');
+  });
+
+  it('moves this browser’s old marks to the table (a role that posts)', async () => {
+    localStorage.setItem(legacyStorageKey('org-nav'), JSON.stringify({ 'tva-2025-12': { on: '2026-01-04', amount: 0 } }));
+    // The table keeps what is sent
+    const table: Record<string, { on: string; amount: number }> = {};
+    api.marks.mockImplementation(async () => ({ ...table }));
+    api.mark.mockImplementation((async (_org: string, m: { key: string; declaredOn: string; amount: number }) => {
+      table[m.key] = { on: m.declaredOn, amount: m.amount };
+    }) as never);
+    await render();
+    await act(async () => { await Promise.resolve(); });
+    expect(api.mark).toHaveBeenCalledWith('org-nav', { key: 'tva-2025-12', declaredOn: '2026-01-04', amount: 0 });
+    expect(localStorage.getItem(legacyStorageKey('org-nav'))).toBeNull();
     expect(area('Comptabilité').querySelector('.tn-count')!.textContent).toBe('9');
   });
 });
