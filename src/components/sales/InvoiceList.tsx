@@ -10,12 +10,13 @@
 // « Annuler » for 8 s, then moves to its new group. Relancer opens the send
 // dialog over the list.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DataTable, { SummaryStrip, type Column, type RowGroup, type StatusFilter } from '@/components/DataTable';
 import IconBar, { IconButton } from '@/components/IconBar';
 import { usePaymentFlow } from '@/lib/use-payment-flow';
 import { useReminderFlow } from '@/lib/use-reminder-flow';
-import { paymentDialogInvoice } from '@/lib/payment-flow';
+import { invoiceWithholding, paymentDialogInvoice } from '@/lib/payment-flow';
+import { fetchLineItems } from '@/lib/api/line-items';
 import { todayISO } from '@/lib/invoice-status';
 import './InvoiceList.css';
 import { useApp } from '@/context/AppContext';
@@ -67,7 +68,7 @@ export interface InvoiceListProps {
 }
 
 export default function InvoiceList({ writable, onOpen, onDownload, downloading, showLate = 0 }: InvoiceListProps) {
-  const { invoices, payments, clientsMap, userId, userRole, orgId } = useApp();
+  const { invoices, payments, clientsMap, userId, userRole, orgId, orgSettings } = useApp();
   const creditNotes = useCreditNotes();
   const creditDrafts = useCreditNoteDrafts();
   const navigate = useNavigate();
@@ -86,9 +87,25 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
   const pay = usePaymentFlow({ onExpire: c => release(c.invoiceId), onUndone: c => release(c.invoiceId) });
   const remind = useReminderFlow({ onDownloadPdf: onDownload });
   const confirming = (r: DocRow) => r.kind === 'invoice' && !!(pay.confirmation(r.id) || remind.confirmation(r.id));
-  const encaisser = (r: DocRow & { kind: 'invoice' }) => {
+  // The dialog's « Retenues » need the invoice's VAT and net amount: its lines are read first
+  // (as on the invoice page), then the dialog opens. If they cannot be read, it opens without them.
+  const opening = useRef<string | null>(null);
+  const encaisser = async (r: DocRow & { kind: 'invoice' }) => {
+    if (opening.current) return;
+    opening.current = r.id;
     setHeld(prev => new Map(prev).set(r.id, r));
-    pay.open(paymentDialogInvoice(r, { payments, clientName: clientName(r.client), creditNotes }));
+    let withholding;
+    try {
+      const lines = orgId ? await fetchLineItems(orgId, { invoiceId: r.id }) : [];
+      withholding = invoiceWithholding(lines, {
+        discountPct: r.discountPct, taxRegime: orgSettings?.taxRegime, scenario: clientsMap[r.client]?.withholdingScenario,
+      });
+    } catch (err) {
+      console.error('[fetchLineItems]', err);
+    } finally {
+      opening.current = null;
+    }
+    pay.open(paymentDialogInvoice(r, { payments, clientName: clientName(r.client), creditNotes, withholding }));
   };
 
   const [typeFilter, setTypeFilter] = useState('all');
@@ -178,7 +195,7 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
     const open = r.balance > 0 && r.status !== 'paid';
     return (
       <IconBar label={`Actions pour ${ref}`} className="inv-ib">
-        {open && writable && <IconButton icon="cash" label="Encaisser" onClick={() => encaisser(r)} />}
+        {open && writable && <IconButton icon="cash" label="Encaisser" onClick={() => void encaisser(r)} />}
         {open && writable && (
           <IconButton
             icon="bell" label="Relancer" onClick={() => remind.open(r.id)}

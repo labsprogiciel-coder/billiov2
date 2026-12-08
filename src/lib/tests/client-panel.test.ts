@@ -121,7 +121,7 @@ describe('ClientIdentity', () => {
     expect(ifu.querySelector('.cf-chip.read')).not.toBeNull();
     expect(onTake).not.toHaveBeenCalled();
     await act(async () => { button('Reprendre dans la fiche', ifu)!.click(); });
-    expect(onTake).toHaveBeenCalledWith({ ifu: '00012345B' });
+    expect(onTake).toHaveBeenCalledWith({ ifu: '00012345B' }, 'fact:ifu');
 
     // A difference: the record, then what the piece says, on the same line
     const rccm = line('RCCM')!;
@@ -135,7 +135,7 @@ describe('ClientIdentity', () => {
     expect(rccm.getAttribute('title')).toBe('L’extrait RCCM indique BF-OUA-2019-B-1234.');
     expect(buttons(rccm)).toEqual(['Reprendre la pièce', 'Garder la fiche', 'Voir la pièce']);
     await act(async () => { button('Reprendre la pièce', rccm)!.click(); });
-    expect(onTake).toHaveBeenLastCalledWith({ rccm: 'BF-OUA-2019-B-1234' });
+    expect(onTake).toHaveBeenLastCalledWith({ rccm: 'BF-OUA-2019-B-1234' }, 'fact:rccm');
     click(button('Voir la pièce', rccm)!);
     expect(api.open).toHaveBeenCalledWith(RCCM);
   });
@@ -150,7 +150,7 @@ describe('ClientIdentity', () => {
   it('keeps the record for the whole team', async () => {
     identity([RCCM]);
     await act(async () => { button('Garder la fiche', line('RCCM')!)!.click(); });
-    expect(api.keep).toHaveBeenCalledWith(RCCM, 'rccm_number', 'BF-OUA-2015-B-1201');
+    expect(api.keep).toHaveBeenCalledWith(RCCM, 'rccm_number', 'BF-OUA-2015-B-1201', 'fact:rccm');
     // The button goes with the difference: focus stays on the line, not on the page
     await act(async () => { await new Promise(r => requestAnimationFrame(r)); });
     expect(document.activeElement).toBe(line('RCCM')!.querySelector('dt'));
@@ -165,27 +165,43 @@ describe('ClientIdentity', () => {
       .toContain('Fiche gardée : L’extrait RCCM indique BF-OUA-2019-B-1234. Fiche gardée par Awa le 05/12/2026.');
   });
 
-  it('compares a doubtful value from its « à vérifier » chip, without a ✓ or a difference', () => {
+  it('shows a doubtful value under its line, « Comparer » opening the editor, without a ✓ or a difference', () => {
     const doubt = ifuToCheck();
     identity([doubt], true, { ifu: '00012345A' });
     const ifu = line('IFU')!;
     expect(ifu.classList.contains('mismatch')).toBe(false);
-    expect(ifu.querySelector('.cf-chip.match, .cf-chip.read')).toBeNull();
-    // The record's value, then the chip; no line under it any more
+    expect(ifu.querySelector('.cf-chip.match, .cf-chip.read, .cf-chip.doubt')).toBeNull();
+    // The record's value on the line, the doubt under it (board: « Lu sur l’attestation… à vérifier » + « Comparer »)
     expect(ifu.querySelector('.cf-value')!.textContent).toBe('00012345A');
-    expect(ifu.querySelectorAll('dd')).toHaveLength(1);
-    expect(ifu.textContent).not.toContain('Lu sur');
-    const chip = ifu.querySelector<HTMLButtonElement>('button.cf-chip.doubt')!;
-    expect(chip.textContent).toBe('à vérifier');
-    expect(chip.getAttribute('aria-label')).toBe('Vérifier IFU : 00012345B');
-    expect(chip.getAttribute('aria-expanded')).toBe('false');
-    click(chip);
-    expect(chip.getAttribute('aria-expanded')).toBe('true');
-    const pop = document.getElementById(chip.getAttribute('aria-controls')!)!;
+    const under = ifu.querySelector<HTMLElement>('.cf-doubt')!;
+    expect(under.querySelector('.cf-doubt-text')!.textContent).toMatch(/^Lu sur .+ : 00012345B · à vérifier$/);
+    const compare = under.querySelector<HTMLButtonElement>('button.cf-compare')!;
+    expect(compare.textContent).toBe('Comparer');
+    expect(compare.getAttribute('aria-label')).toBe('Comparer IFU : 00012345B');
+    expect(compare.getAttribute('aria-expanded')).toBe('false');
+    click(compare);
+    expect(compare.getAttribute('aria-expanded')).toBe('true');
+    const pop = document.getElementById(compare.getAttribute('aria-controls')!)!;
     expect(pop.getAttribute('role')).toBe('dialog');
     expect(buttons(pop)).toEqual(['Voir la pièce', 'Confirmer', 'Corriger']);
     click(button('Confirmer', pop)!);
-    expect(api.correct).toHaveBeenCalledWith(doubt, 'ifu_number', '00012345B');
+    // Its « Annuler » line shows on this fact line
+    expect(api.correct).toHaveBeenCalledWith(doubt, 'ifu_number', '00012345B', 'fact:ifu');
+  });
+
+  it('shows the « Annuler » line of an action on the fact line it changed', () => {
+    const onUndo = vi.fn();
+    const lines = [{ id: 'l1', clientCode: 'KB', where: 'fact:rccm', text: 'Fiche gardée', sub: 'N° RCCM · Extrait RCCM', onUndo, onExpire: () => {} }];
+    const facts = clientFacts(RECORD, 'PM', [RCCM], todayISO());
+    act(() => { root.render(h(ClientIdentity, { facts, api, writable: true, onTake, lines, clientCode: 'KB' })); });
+    const confirm = line('RCCM')!.querySelector('.confirm-line')!;
+    expect(confirm.querySelector('.confirm-main')!.textContent).toBe('Fiche gardée');
+    expect(host.querySelectorAll('.confirm-line')).toHaveLength(1);
+    click(button('Annuler', confirm)!);
+    expect(onUndo).toHaveBeenCalled();
+    // Another client's lines never show here
+    act(() => { root.render(h(ClientIdentity, { facts, api, writable: true, onTake, lines, clientCode: 'SH' })); });
+    expect(host.querySelector('.confirm-line')).toBeNull();
   });
 
   it('gives each doubt of a line its own editor: a draft never moves to the other value', () => {
@@ -193,7 +209,7 @@ describe('ClientIdentity', () => {
     asf.readFields.issued_on = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
     asf.readFields.valid_until = { source: 'ocr', confidence: 0.3, p_null: 0.01 };
     identity([asf]);
-    const [issued, until] = Array.from(line('Situation fiscale')!.querySelectorAll<HTMLButtonElement>('button.cf-chip.doubt'));
+    const [issued, until] = Array.from(line('Situation fiscale')!.querySelectorAll<HTMLButtonElement>('button.cf-compare'));
     click(issued!);
     click(button('Corriger', host.querySelector('.kyb-pop')!)!);
     const input = host.querySelector<HTMLInputElement>('.kyb-pop input')!;
@@ -211,7 +227,7 @@ describe('ClientIdentity', () => {
     expect(host.querySelector<HTMLInputElement>('.kyb-pop input')!.value).toBe('2027-01-31');
     act(() => { host.querySelector<HTMLFormElement>('.kyb-pop form')!.requestSubmit(); });
     expect(api.correct).toHaveBeenCalledTimes(1);
-    expect(api.correct).toHaveBeenCalledWith(asf, 'valid_until', '2027-01-31');
+    expect(api.correct).toHaveBeenCalledWith(asf, 'valid_until', '2027-01-31', 'fact:asf');
   });
 
   it('keeps the other doubt open when a save of the first one ends after it was opened', async () => {
@@ -221,10 +237,10 @@ describe('ClientIdentity', () => {
     let finish!: (ok: boolean) => void;
     api.correct = vi.fn(() => new Promise<boolean>(r => { finish = r; }));
     identity([asf]);
-    const [issued, until] = Array.from(line('Situation fiscale')!.querySelectorAll<HTMLButtonElement>('button.cf-chip.doubt'));
+    const [issued, until] = Array.from(line('Situation fiscale')!.querySelectorAll<HTMLButtonElement>('button.cf-compare'));
     click(issued!);
     click(button('Confirmer', host.querySelector('.kyb-pop')!)!);
-    expect(api.correct).toHaveBeenCalledWith(asf, 'issued_on', '2026-10-01');
+    expect(api.correct).toHaveBeenCalledWith(asf, 'issued_on', '2026-10-01', 'fact:asf');
     // While the save is in flight, the user opens the line's other date
     click(until!);
     expect(until!.getAttribute('aria-expanded')).toBe('true');
@@ -234,17 +250,18 @@ describe('ClientIdentity', () => {
     expect(buttons(host.querySelector('.kyb-pop')!)).toEqual(['Voir la pièce', 'Confirmer', 'Corriger']);
   });
 
-  it('shows the value read with its chip when the record is empty', () => {
+  it('shows the value read under the line when the record is empty, once', () => {
     identity([ifuToCheck()]);
     const ifu = line('IFU')!;
-    expect(ifu.querySelector('.cf-main')!.textContent).toBe('00012345Bà vérifier');
-    expect(ifu.querySelector('.cf-value.warn')!.textContent).toBe('00012345B');
+    expect(ifu.querySelector('.cf-main')!.textContent).toBe('');
+    expect(ifu.querySelector('.cf-doubt-text')!.textContent).toMatch(/: 00012345B · à vérifier$/);
+    expect(ifu.textContent!.match(/00012345B/g)).toHaveLength(1);
     expect(button('Reprendre dans la fiche', ifu)).toBeUndefined();
   });
 
-  it('opens the editor from the keyboard, closes it on Escape and gives the focus back to the chip', () => {
+  it('opens the editor from the keyboard, closes it on Escape and gives the focus back to « Comparer »', () => {
     identity([ifuToCheck()]);
-    const chip = line('IFU')!.querySelector<HTMLButtonElement>('button.cf-chip.doubt')!;
+    const chip = line('IFU')!.querySelector<HTMLButtonElement>('button.cf-compare')!;
     act(() => { chip.focus(); });
     // A native button: Enter and Space click it
     act(() => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); });
@@ -296,7 +313,7 @@ describe('ClientIdentity', () => {
     identity([rib]);
     const toggle = section('Gérant · Banque')!.querySelector<HTMLButtonElement>('.cr-toggle')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(line('Banque')!.querySelector('button.cf-chip.doubt')!.getAttribute('aria-label')).toBe('Vérifier Banque : Coris Bank');
+    expect(line('Banque')!.querySelector('button.cf-compare')!.getAttribute('aria-label')).toBe('Comparer Banque : Coris Bank');
     click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(host.querySelector('.cf-flag')!.textContent).toBe('À vérifier · ');
@@ -307,8 +324,13 @@ describe('KybPieces', () => {
   it('sums up the pieces on one line', () => {
     pieces([RCCM, ifuToCheck(), ...PERSON]);
     expect(host.querySelector('h3')!.textContent).toBe('Pièces KYB');
-    expect(host.querySelector('.kyb-status')!.textContent)
+    // One line: several missing pieces are counted, named on hover and for screen readers
+    const status = host.querySelector<HTMLElement>('.kyb-status-text')!;
+    const seen = Array.from(status.childNodes).filter(n => !(n as Element).classList?.contains('sr-only')).map(n => n.textContent).join('');
+    expect(seen).toBe('4 sur 7 · 1 à vérifier · 3\u00a0manquantes');
+    expect(status.getAttribute('title'))
       .toBe('4 sur 7 · 1 à vérifier · Manquantes : Statuts de la société, Attestation de situation fiscale, Attestation CNSS');
+    expect(status.querySelector('.sr-only')!.textContent).toBe(' : Statuts de la société, Attestation de situation fiscale, Attestation CNSS');
     expect(buttons()).toEqual(['Ajouter', 'Vérifier (1)', 'Demander (3)', 'Voir les 4 pièces']);
     // The values read are not repeated here
     expect(host.textContent).not.toContain('KOSSI');
@@ -394,6 +416,33 @@ describe('KybPieces', () => {
     expect(api.reread).toHaveBeenCalledWith(failed);
     expect(Array.from(host.querySelectorAll('a')).find(a => a.textContent === 'Voir dans le Coffre')!.getAttribute('href'))
       .toBe('/accounting/coffre?client=KB');
+  });
+
+  it('deletes a piece at once, without a confirm box, and shows its « Annuler » line in the section', () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    pieces([RCCM]);
+    click(button('Voir la pièce')!);
+    click(host.querySelector('.kyb-more')!);
+    click(Array.from(host.querySelectorAll('[role="menuitem"]')).find(b => b.textContent === 'Supprimer')!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.remove).toHaveBeenCalledWith(RCCM);
+    // The line the hook gives for this client shows at the top of « Pièces KYB » (none of another client's)
+    const onUndo = vi.fn();
+    api.lines = [
+      { id: 'a', clientCode: 'KB', where: 'kyb', text: 'Pièce supprimée', sub: 'Extrait RCCM', onUndo, onExpire: () => {} },
+      { id: 'b', clientCode: 'SH', where: 'kyb', text: 'Pièce vérifiée', onUndo, onExpire: () => {} },
+      { id: 'c', clientCode: 'KB', where: 'fact:rccm', text: 'Fiche gardée', onUndo, onExpire: () => {} },
+    ];
+    pieces([]);
+    const lines = section('Pièces KYB')!.querySelectorAll('.confirm-line');
+    expect(Array.from(lines).map(l => l.querySelector('.confirm-main')!.textContent)).toEqual(['Pièce supprimée']);
+    click(button('Annuler', lines[0]!)!);
+    expect(onUndo).toHaveBeenCalled();
+  });
+
+  it('names a single missing piece on the status line', () => {
+    pieces([RCCM, kybDoc('ifu', {}), kybDoc('statuts', {}), kybDoc('asf', {}), kybDoc('cnib-gerant', {}), kybDoc('rib', {})]);
+    expect(host.querySelector('.kyb-status-text')!.textContent).toBe('6 sur 7 · Manquante : Attestation CNSS');
   });
 
   it('opens the upload dialog with the piece picker', () => {

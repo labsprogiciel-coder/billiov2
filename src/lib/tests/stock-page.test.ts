@@ -83,7 +83,7 @@ describe('StockPage', () => {
     expect($$('tbody tr:not(.dt-group-head) .stk-name').map(e => e.textContent)).toEqual(['Ciment CIMAF', 'Tôle bac', 'Agglo', 'Brique creuse']);
     const cim = rowOf('Ciment CIMAF');
     expect(cim.textContent).toContain(`vendu 120${N}sacs en 30${N}j`);
-    expect(cim.textContent).toContain('en rupture');
+    expect(cim.textContent).toContain(`≈${N}0${N}jour de ventes`);
     expect(cim.textContent).toContain('Sortie · FAC-0142');
     expect(cim.textContent).toContain(`il y a 2${N}j`);
     expect(rowOf('Tôle bac').textContent).toContain(`12${N}feuilles`);
@@ -112,7 +112,7 @@ describe('StockPage', () => {
     // The row stays in its group with the green line until it goes
     const line = $('.stk-confirm .confirm-line');
     expect(line.textContent).toContain(`Entrée enregistrée${N}: +200${N}sacs · Ciment CIMAF · stock 0 → 200`);
-    expect(line.textContent).toContain('passe dans « En stock »');
+    expect(line.textContent).toContain(`passe dans «${N}En stock${N}»`);
     await act(async () => { button('Annuler', line).click(); });
     expect(added[1]).toEqual({ productId: 'cim', kind: 'correction', qty: -200, reason: 'Annulation', note: 'entrée annulée' });
     expect(document.querySelector('.stk-confirm')).toBeNull();

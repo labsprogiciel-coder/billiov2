@@ -19,7 +19,7 @@ import { invoiceRef, isIssuedLockedError } from '@/lib/invoice-number';
 import { createActivity } from '@/lib/api/activities';
 import { deleteInvoiceEntries, recordInvoiceIssuanceEntry } from '@/lib/api/accounting';
 import { usePaymentFlow } from '@/lib/use-payment-flow';
-import { paymentOutcomeSub, reminderConfirmSub, reminderConfirmText, type ReminderChannel } from '@/lib/payment-flow';
+import { invoiceWithholding, paymentOutcomeSub, reminderConfirmSub, reminderConfirmText, type ReminderChannel } from '@/lib/payment-flow';
 import { updateQuote } from '@/lib/api/quotes';
 import { invoiceBalance, daysOverdue, todayISO } from '@/lib/invoice-status';
 import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-payment-methods';
@@ -43,9 +43,8 @@ import IssueStampDialog from '@/components/invoice/IssueStampDialog';
 import InvoiceSide from '@/components/invoice/InvoiceSide';
 import RichTextView from '@/components/RichTextView';
 import MoreMenu from '@/components/MoreMenu';
-import StatusPill from '@/components/sales/StatusPill';
 import { paperBands } from '@/lib/invoice-template';
-import { invoiceBadge, fmtDateTime } from '@/lib/invoice-view';
+import { fmtDateTime } from '@/lib/invoice-view';
 import { invoiceTotalMention } from '@/lib/amount-in-words';
 import { formatCadastralRef } from '@/lib/cadastral';
 import { serialsNote } from '@/lib/stock';
@@ -324,7 +323,7 @@ export default function InvoicePage() {
     clientName: client.name,
     balance,
     due: invoice.due,
-    withholding: { chargesVat: canInvoiceTVA, vatAmount: tax, netHT: discountedSub, scenario: clientWithholdingScenario },
+    withholding: invoiceWithholding(lines, { discountPct, taxRegime: orgSettings.taxRegime, scenario: clientWithholdingScenario }),
   };
   const overdueDays = isOverdue ? Math.max(1, daysOverdue(invoice.due)) : 0;
 
@@ -332,7 +331,7 @@ export default function InvoicePage() {
     <>
     <Page
       back={{ label: "Retour aux factures", onClick: () => navigate('/invoices') }}
-      title={<span className="iv-title"><span>Facture {invoice.status === 'draft' ? 'brouillon' : invoiceRef(invoice)}</span><StatusPill {...invoiceBadge(invoice, amountDue, paid)} /></span>}
+      title={<span className="iv-title">Facture {invoice.status === 'draft' ? 'brouillon' : invoiceRef(invoice)}</span>}
       subtitle={(
         <span className="iv-sub">
           {/* Short, as on the board: « SONABEL · émise le 26/10 par Awa K. · échéance 25/11 ». The Responsable has its own card. */}

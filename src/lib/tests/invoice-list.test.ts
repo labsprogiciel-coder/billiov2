@@ -13,16 +13,19 @@ const state = vi.hoisted(() => ({
   open: vi.fn(),
   remindOpen: vi.fn(),
   confirmed: null as string | null,
+  lines: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 vi.mock('@/context/AppContext', () => ({
   useApp: () => ({
     invoices: state.invoices, payments: state.payments,
-    clientsMap: { KAB: { name: 'Ets Kaboré', city: '', av: 'av-a' }, SON: { name: 'SONABEL', city: '', av: 'av-a' } },
+    clientsMap: { KAB: { name: 'Ets Kaboré', city: '', av: 'av-a' }, SON: { name: 'SONABEL', city: '', av: 'av-a', withholdingScenario: 'resident-with-ifu' } },
+    orgSettings: { taxRegime: 'RNI' },
     userId: 'u-1', userRole: 'admin', orgId: 'org-1', modules: {}, plan: 'business',
   }),
 }));
+vi.mock('@/lib/api/line-items', () => ({ fetchLineItems: state.lines }));
 vi.mock('@/lib/use-credit-notes', () => ({ useCreditNotes: () => [], useCreditNoteDrafts: () => [] }));
 vi.mock('@/lib/use-team', () => ({ useTeam: () => [] }));
 vi.mock('@/lib/use-reassign', () => ({ useReassign: () => ({ reassign: async () => true, busy: false }) }));
@@ -80,6 +83,8 @@ beforeEach(() => {
   state.payments = [pay('c', 750_000), pay('g', 500_000, '2026-11-04')];
   state.open.mockReset();
   state.remindOpen.mockReset();
+  state.lines.mockReset();
+  state.lines.mockResolvedValue([{ qty: 1, price: 1_000_000 }]);
   state.confirmed = null;
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -109,7 +114,7 @@ describe('InvoiceList (lot 2)', () => {
     expect(text).toContain('Facturé ce mois');
     expect(text).toContain('il y a 34 j');
     expect(text).toContain('dans 6 j');
-    expect(text).toContain('63 % payé');
+    expect(text).toContain('sur 1 200 000 · 63 % payé');
     expect(text).toContain('la plus ancienne : 34 j (Ets Kaboré)');
     expect(host.querySelector('.dt-foot')?.textContent).toContain('dont 1 450 000 en retard');
   });
@@ -117,8 +122,13 @@ describe('InvoiceList (lot 2)', () => {
   it('opens the payment dialog for the row, with what is left to pay', async () => {
     await render();
     const btn = host.querySelector<HTMLButtonElement>('[aria-label="Actions pour FAC-0131"] [aria-label="Encaisser"]');
-    act(() => btn!.click());
-    expect(state.open).toHaveBeenCalledWith(expect.objectContaining({ id: 'c', ref: 'FAC-0131', clientName: 'SONABEL', balance: 450_000 }));
+    await act(async () => btn!.click());
+    expect(state.lines).toHaveBeenCalledWith('org-1', { invoiceId: 'c' });
+    // With the « Retenues » the invoice page gives: VAT, net amount and the client's scenario
+    expect(state.open).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'c', ref: 'FAC-0131', clientName: 'SONABEL', balance: 450_000,
+      withholding: { chargesVat: true, vatAmount: 180_000, netHT: 1_000_000, scenario: 'resident-with-ifu' },
+    }));
     const remind = host.querySelector<HTMLButtonElement>('[aria-label="Actions pour FAC-0131"] [aria-label="Relancer"]');
     act(() => remind!.click());
     expect(state.remindOpen).toHaveBeenCalledWith('c');
@@ -128,7 +138,7 @@ describe('InvoiceList (lot 2)', () => {
 
   it('keeps a paid row in its group while its green line shows', async () => {
     await render();
-    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Actions pour FAC-0118"] [aria-label="Encaisser"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Actions pour FAC-0118"] [aria-label="Encaisser"]')!.click());
     // Saved: the invoice is paid, the line shows
     state.invoices = state.invoices.map(i => i.id === 'b' ? { ...i, status: 'paid' } : i);
     state.payments = [...state.payments, pay('b', 800_000)];

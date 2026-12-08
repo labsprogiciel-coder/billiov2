@@ -1,28 +1,11 @@
 // What the invoice page of the ERP look (PRO-166) shows besides the document:
-// the status badge, the issue line, the activity and the expected sales
+// the issue line, the activity and the expected sales
 // entry. Kept free of React to be tested.
 
 import type { CreditNote, Invoice, Payment } from '@/lib/schemas';
-import { daysOverdue, todayISO } from '@/lib/invoice-status';
+import { todayISO } from '@/lib/invoice-status';
 import { creditNoteRef } from '@/lib/invoice-number';
 import { splitTtc } from '@/lib/vat';
-import type { RowStatus } from '@/lib/sales-tables';
-
-/** « En retard · 36 jours », « Payée », … */
-export function invoiceBadge(invoice: Pick<Invoice, 'status' | 'due'>, balance: number, paid: number, today: string = todayISO()): RowStatus {
-  switch (invoice.status) {
-    case 'draft': return { label: 'Brouillon', tone: 'draft' };
-    case 'paid': return { label: 'Payée', tone: 'paid' };
-    case 'overdue': {
-      const d = daysOverdue(invoice.due, today);
-      return { label: `En retard · ${d} jour${d > 1 ? 's' : ''}${paid > 0 && balance > 0 ? ' · partiellement payée' : ''}`, tone: 'late' };
-    }
-    case 'pending':
-      if (paid > 0 && balance > 0) return { label: 'Partiellement payée', tone: 'partial' };
-      if (invoice.due === today) return { label: 'Échéance aujourd’hui', tone: 'partial' };
-      return { label: 'En attente', tone: 'wait' };
-  }
-}
 
 /** « 14 novembre 2026 à 09:42 » in the user's time zone. */
 export function fmtDateTime(isoDateTime: string): string {

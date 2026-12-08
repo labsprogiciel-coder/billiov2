@@ -1,6 +1,6 @@
 // The payments table of Paiements (PRO-165, lot 2): chips by method with their
-// counts, « À rapprocher » first and « Rapprochés » folded, and « Rapprocher »
-// as the row's icon button, which leaves a green line with « Annuler » in place.
+// counts, « À rapprocher » first, « En attente ou échoués » next and « Rapprochés »
+// folded last, and « Rapprocher » as the row's icon button, which leaves a green line with « Annuler » in place.
 // The figures above it and « Relevé » live in the page.
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -21,6 +21,8 @@ import './payments.css';
 
 const GROUPS: RowGroup<Payment>[] = [
   { key: 'to_match', label: 'À rapprocher', match: p => reconcileStatus(p) === 'to_match', summary: paymentsSummary },
+  // Still waiting (pending or failed): before the folded done group, which always comes last
+  { key: 'not_done', label: 'En attente ou échoués', match: p => reconcileStatus(p) === 'none' },
   { key: 'matched', label: 'Rapprochés', match: p => reconcileStatus(p) === 'matched', summary: paymentsSummary, collapsed: true, foldedNote: 'repliés' },
 ];
 
@@ -100,7 +102,6 @@ export default function PaymentList({ onShownChange }: { onShownChange: (shown: 
       columns={columns}
       filters={filters}
       groups={GROUPS}
-      restLabel="En attente ou échoués"
       search={search}
       footerSummary={shown => <>Encaissé <b>{fmt(shown.filter(p => p.status === 'completed').reduce((s, p) => s + p.amount, 0))}{'\u00a0'}F{'\u00a0'}CFA</b></>}
       emptyMessage={payments.length === 0 ? 'Aucun paiement pour le moment. Les paiements reçus apparaîtront ici.' : 'Aucun paiement ne correspond.'}

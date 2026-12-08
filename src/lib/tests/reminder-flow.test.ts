@@ -50,9 +50,10 @@ describe('useReminderFlow', async () => {
   const { useReminderFlow } = await import('@/lib/use-reminder-flow');
   let flow: ReturnType<typeof useReminderFlow>;
   const onSent = vi.fn();
+  let hint = false;
   function Probe() {
     flow = useReminderFlow({ onSent });
-    return h('div', null, flow.renderConfirm('I1'), flow.dialog);
+    return h('div', null, flow.renderConfirm('I1', { countdownHint: hint }), flow.dialog);
   }
 
   beforeEach(() => {
@@ -79,6 +80,18 @@ describe('useReminderFlow', async () => {
     expect(host.textContent).toContain('Fermer');
     act(() => { vi.advanceTimersByTime(8000); });
     expect(flow.confirmation('I1')).toBeUndefined();
+  });
+
+  it('says how long the line stays when asked (dashboard « Ça vous attend »)', async () => {
+    hint = true;
+    act(() => { root.render(h(Probe)); });
+    await act(async () => { flow.open('I1'); });
+    const wa = [...host.querySelectorAll('a')].find(a => a.href.includes('wa.me') || a.href.includes('whatsapp'))
+      ?? [...host.querySelectorAll('a')].find(a => a.href.startsWith('mailto:'))!;
+    host.addEventListener('click', e => e.preventDefault());
+    act(() => { wa.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
+    expect(host.querySelector('.confirm-sub')!.textContent).toMatch(/ · FAC-0144 · la ligne disparaît dans 8 s$/);
+    hint = false;
   });
 
   it('does not open while the payment methods load', async () => {

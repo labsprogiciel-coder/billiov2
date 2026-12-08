@@ -1,3 +1,4 @@
+import { fmt } from '@/data';
 import { describe, expect, it } from 'vitest';
 import type { Invoice, Payment } from '@/lib/schemas';
 import {
@@ -109,8 +110,8 @@ describe('Factures, l’urgent en haut (lot 2)', () => {
     expect(dueHint('2026-11-03', today)).toEqual({ text: 'il y a 34 j', late: true });
     expect(dueHint('2026-12-11', today)).toEqual({ text: 'dans 4 j', late: false });
     expect(dueHint(today, today).text).toBe('aujourd’hui');
-    expect(paidShareLabel({ amount: 1_200_000, paid: 750_000, balance: 450_000 })).toBe('63 % payé');
-    expect(paidShareLabel({ amount: 1000, paid: 999, balance: 1 })).toBe('99 % payé');
+    expect(paidShareLabel({ amount: 1_200_000, paid: 750_000, balance: 450_000 })).toBe(`sur ${fmt(1_200_000)} · 63\u00a0% payé`);
+    expect(paidShareLabel({ amount: 1000, paid: 999, balance: 1 })).toBe(`sur ${fmt(1000)} · 99\u00a0% payé`);
     expect(paidShareLabel({ amount: 1000, paid: 0, balance: 1000 })).toBeNull();
     expect(invoiceListStatus({ status: 'overdue', due: '2026-11-01', paid: 10, balance: 90 }, today).label).toBe('En retard');
   });

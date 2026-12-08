@@ -217,6 +217,51 @@ describe('ClientRecordPanel actions', () => {
     expect(flows.remind.open).not.toHaveBeenCalled();
   });
 
+  it('gives « ⋯ » the same tooltip as the other buttons of the name line', () => {
+    render();
+    const more = host.querySelector('[aria-label="Autres actions pour KOSSI BTP"]')!;
+    expect(more.classList.contains('ib-btn')).toBe(true);
+    expect(more.querySelector('.ib-tip')!.textContent).toBe('Autres actions');
+  });
+
+  it('offers « Passer en Inactif » instead of « Supprimer » for a client with documents, Supprimer last in red otherwise', () => {
+    const onDelete = vi.fn();
+    const open = () => act(() => { (host.querySelector('[aria-label="Autres actions pour KOSSI BTP"]') as HTMLButtonElement).click(); });
+    const items = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    act(() => { root.render(h(MemoryRouter, null, h(ClientRecordPanel, { client, docs, onEdit, onDelete, onClose: vi.fn(), archiveOnly: true }))); });
+    open();
+    expect(items().map(b => b.textContent?.trim())).toEqual(['Modifier le client', 'Passer en Inactif']);
+    act(() => { items()[1]!.click(); });
+    expect(onDelete).toHaveBeenCalledWith('KB');
+    // Already inactive: nothing to do there
+    act(() => { root.render(h(MemoryRouter, null, h(ClientRecordPanel, { client: { ...client, status: 'inactive' }, docs, onEdit, onDelete, onClose: vi.fn(), archiveOnly: true }))); });
+    open();
+    expect(items().map(b => b.textContent?.trim())).toEqual(['Modifier le client']);
+    open(); // closes it
+    act(() => { root.render(h(MemoryRouter, null, h(ClientRecordPanel, { client, docs, onEdit, onDelete, onClose: vi.fn() }))); });
+    open();
+    expect(items().at(-1)!.classList.contains('danger')).toBe(true);
+  });
+
+  it('shows the record’s « Annuler » lines at the top, and a deleted client’s line on the empty panel', () => {
+    const onUndo = vi.fn();
+    const lines = [
+      { id: '1', clientCode: 'KB', where: 'record', text: '«\u00a0KOSSI BTP\u00a0» passé en Inactif', sub: '5\u00a0documents : historique gardé', onUndo, onExpire: () => {} },
+      { id: '2', clientCode: 'SH', where: 'record', text: 'Autre client', onUndo, onExpire: () => {} },
+      { id: '3', clientCode: 'ZZ', where: 'deleted', text: '«\u00a0ZED\u00a0» supprimé', onUndo, onExpire: () => {} },
+    ];
+    act(() => { root.render(h(MemoryRouter, null, h(ClientRecordPanel, { client, docs, onEdit, onDelete: vi.fn(), onClose: vi.fn(), lines }))); });
+    const texts = () => [...host.querySelectorAll('.confirm-main')].map(e => e.textContent);
+    expect(texts()).toEqual(['«\u00a0ZED\u00a0» supprimé', '«\u00a0KOSSI BTP\u00a0» passé en Inactif']);
+    // Above the Paiements block, not in a toast
+    const head = host.querySelector('.cr-head')!;
+    expect(head.nextElementSibling!.querySelector('.confirm-line')).not.toBeNull();
+    act(() => { root.render(h(MemoryRouter, null, h(ClientRecordPanel, { client: null, docs, onEdit, onDelete: vi.fn(), onClose: vi.fn(), lines }))); });
+    expect(texts()).toEqual(['«\u00a0ZED\u00a0» supprimé']);
+    act(() => { (host.querySelector('.confirm-undo') as HTMLButtonElement).click(); });
+    expect(onUndo).toHaveBeenCalled();
+  });
+
   it('gives an observer no action on the name line', () => {
     app.userRole = 'observer';
     render();

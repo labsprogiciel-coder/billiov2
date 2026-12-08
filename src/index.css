@@ -706,10 +706,10 @@ select.form-input {
 /* Quote status pills (prefixed sq- to avoid collision with invoice s- pills) */
 .sq-accepted { background: var(--status-paid-tint); color: var(--status-paid); }
 .sq-declined { background: var(--status-late-tint); color: var(--status-late); }
-.sq-sent     { background: var(--brand-tint); color: var(--brand); }
+.sq-sent     { background: var(--status-wait-tint); color: var(--status-wait); }
 .sq-expired  { background: var(--status-partial-tint); color: var(--status-partial); }
 .sq-draft    { background: var(--color-background-secondary); color: var(--status-draft); }
-.sq-invoiced { background: var(--c2-tint); color: var(--c2); }
+.sq-invoiced { background: var(--status-paid-tint); color: var(--status-paid); }
 
 /* Convert-to-invoice button */
 
@@ -2152,15 +2152,21 @@ html[data-ui="v2"] .page-section { display: none; }
 .cr-figures dd { margin: 2px 0 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cr-figures small { font-size: 10.5px; color: var(--color-text-tertiary); }
 .cr-section { border-top: 1px solid var(--color-border-quaternary); padding-top: 10px; }
-.cr-section h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary); display: flex; align-items: center; gap: 6px; }
+.cr-section h3 { margin: 0 0 8px; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary); display: flex; align-items: center; gap: 6px; }
 .cr-section dl { margin: 0; display: grid; gap: 4px; }
+.cr-section .dt-muted { margin: 0; font-size: var(--fs-sm); }
+/* The green « Annuler » lines of the record (src/lib/record-lines.ts) */
+.cr-lines { display: grid; gap: 6px; }
+.cr-section > .cr-lines { margin: 0 0 8px; }
+.cr-panel > .cr-lines { margin: 0; }
+.cr-empty > .cr-lines-empty { justify-self: stretch; margin: -24px 0 16px; text-align: left; }
 .cr-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; font-size: 13px; }
 .cr-row dt { color: var(--color-text-secondary); }
 .cr-row dd { margin: 0; overflow-wrap: anywhere; }
-.cr-warn { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--status-partial); font-weight: 600; }
-.cr-count { font-size: 11px; color: var(--color-text-secondary); background: var(--color-background-secondary); border-radius: 9px; padding: 0 6px; letter-spacing: 0; }
+.cr-warn { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--status-partial); font-weight: 600; }
+.cr-count { font-size: var(--fs-2xs); color: var(--color-text-secondary); background: var(--color-background-secondary); border-radius: 9px; padding: 0 6px; letter-spacing: 0; }
 .cr-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.cr-docs li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; font-size: 12.5px; }
+.cr-docs li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; font-size: var(--fs-xs); }
 .cr-doc-date { color: var(--color-text-tertiary); white-space: nowrap; }
 .cr-doc-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cl-cell { display: grid; }
@@ -2211,7 +2217,9 @@ html[data-ui="v2"] .page-section { display: none; }
 .kyb-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
 .kyb-head h3 { margin: 0 auto 0 0; }
 .kyb-head .btn-sm, .kyb-buttons .btn-sm { padding: 3px 8px; font-size: var(--fs-xs); gap: 4px; white-space: nowrap; text-decoration: none; }
-.kyb-status { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.kyb-status { display: flex; align-items: baseline; gap: 4px; margin: 0 0 8px; font-size: var(--fs-sm); color: var(--color-text-secondary); white-space: nowrap; min-width: 0; }
+.kyb-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kyb-status .kyb-reread { flex: none; }
 .kyb-status b { color: var(--color-text-primary); }
 .kyb-reread { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--brand); cursor: pointer; text-decoration: underline; }
 .kyb-reread:disabled { color: var(--color-text-tertiary); cursor: default; }
@@ -2266,7 +2274,12 @@ button.cf-chip.doubt:focus-visible { outline: 2px solid var(--status-partial); o
 .cf-chip.kept { color: var(--color-text-secondary); border: 1px solid var(--color-border-tertiary); font-weight: 500; }
 .cf-take { font-size: var(--fs-xs); }
 .cf-wide { grid-column: 1 / -1; }
-.cf-info { font-size: var(--fs-xs); color: var(--color-text-tertiary); padding-left: calc(var(--cf-key-w) + 8px); overflow-wrap: anywhere; }
+.cf-info { font-size: var(--fs-xs); color: var(--color-text-tertiary); padding-left: calc(var(--cf-key-w) + 8px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A value read with a doubt, under its line: « Lu sur … · à vérifier » then « Comparer » */
+.cf-doubt { display: flex; align-items: baseline; gap: 6px; text-overflow: clip; }
+.cf-doubt-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cf-compare { flex: none; font-size: var(--fs-xs); }
+.cf-doubt-flag { color: var(--status-partial); font-weight: 600; }
 .cf-row.mismatch { padding: 8px; margin: 2px -4px; background: var(--status-partial-tint); border: 1px solid var(--status-partial-border); border-radius: var(--border-radius-md); row-gap: 4px; --cf-key-w: 114px; }
 .cf-diff { display: grid; gap: 6px; }
 .cf-diff-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -2326,10 +2339,10 @@ button.cf-chip.doubt:focus-visible { outline: 2px solid var(--status-partial); o
 /* Invoice page in the ERP look (PRO-166): header, DGI mentions, side panels */
 .crumb-stack { display: grid; gap: 2px; min-width: 0; }
 .crumb-stack .page-sub { margin: 0; font-size: var(--fs-xs); }
-.iv-title { font-size: var(--fs-xl); font-weight: 700; color: var(--color-text-primary); }
-.iv-title { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.iv-title .dt-status { font-size: 12px; font-weight: 600; }
-.iv-sub { display: inline-flex; flex-wrap: wrap; gap: 4px 0; }
+.iv-title { display: block; min-width: 0; font-size: var(--fs-xl); font-weight: 700; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iv-sub { display: flex; flex-wrap: nowrap; min-width: 0; overflow: hidden; white-space: nowrap; }
+.iv-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iv-sub > span + span { flex-shrink: 0; }
 .iv-sub { font-size: var(--fs-xs); color: var(--color-text-tertiary); }
 .iv-sub > span + span::before { content: '·'; margin: 0 4px; color: var(--color-text-tertiary); }
 .more-btn { padding-left: 9px; padding-right: 9px; }
@@ -2340,16 +2353,17 @@ button.cf-chip.doubt:focus-visible { outline: 2px solid var(--status-partial); o
 .iv-card { padding: 12px 14px; }
 .iv-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .iv-card-head h2 { margin: 0; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); }
-.iv-card-head .dt-linkcell { font-size: 12.5px; }
-.iv-rows { margin: 0; display: grid; gap: 8px; font-size: 13px; }
-.iv-rows > div { display: flex; justify-content: space-between; gap: 12px; }
+.iv-card-head .dt-linkcell { font-size: var(--fs-xs); }
+.iv-rows { margin: 0; display: grid; gap: 8px; font-size: var(--fs-sm); }
+.iv-rows > div { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.iv-rows dt { flex-shrink: 0; white-space: nowrap; }
 .iv-rows dt { color: var(--color-text-secondary); }
-.iv-rows dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.iv-rows dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .iv-due dd:not(.iv-fig-note) { font-weight: 700; }
 .iv-pay-rows dd:not(.iv-fig-note) { font-weight: 700; }
 .iv-strong { font-weight: 700; }
 .iv-client { margin: 0 0 6px; font-size: var(--fs-md); font-weight: 700; }
-.iv-note { margin: 0 0 6px; font-size: 12px; }
+.iv-note { margin: 0 0 6px; font-size: var(--fs-xs); }
 .iv-entry + .iv-entry { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border-tertiary); }
 .iv-entry-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 4px; }
 .iv-entry-head span { color: var(--color-text-tertiary); white-space: nowrap; }
@@ -2357,7 +2371,7 @@ button.cf-chip.doubt:focus-visible { outline: 2px solid var(--status-partial); o
 .iv-lines th { text-align: left; font-size: var(--fs-2xs); font-weight: 600; color: var(--color-text-secondary); padding: 2px 0; border-bottom: 1px solid var(--color-border-tertiary); }
 .iv-lines td { padding: 3px 0; border-bottom: 1px solid var(--color-border-tertiary); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iv-lines .num { text-align: right; padding-left: 8px; }
-.iv-activity { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: 12.5px; }
+.iv-activity { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: var(--fs-xs); }
 .iv-sends { margin-bottom: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--color-border-tertiary); }
 .iv-act { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 8px; align-items: start; }
 .iv-act small { color: var(--color-text-tertiary); font-size: 11.5px; }

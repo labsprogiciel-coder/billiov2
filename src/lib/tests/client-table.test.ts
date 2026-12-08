@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientRecord, Payment, Quote } from '@/lib/schemas';
 import type { InvoiceRow } from '@/lib/sales-tables';
-import { clientDocuments, clientRows, sixMonthsBefore } from '@/lib/client-table';
+import { clientDocuments, clientRows, monthsBefore, sixMonthsBefore } from '@/lib/client-table';
 
 const client = (code: string): ClientRecord => ({
   code, av: 'av-a', name: code, contact: '', email: '', phone: '', city: '', invoices: 0, billed: 0, balance: 0, status: 'active',
@@ -44,6 +44,15 @@ describe('clientRows', () => {
     expect(sh.avgDaysToPay).toBeNull();
     expect(zz).toMatchObject({ invoices: 0, avgDaysToPay: null });
   });
+  it('averages over the last 12 months when asked (Contacts: « Paie en » of the ClientPayments board)', () => {
+    const pay = (inv: string, date: string): Payment =>
+      ({ id: inv + date, date, client: '', inv, method: 'momo', ref: '', amount: 1, status: 'completed', source: 'manual' });
+    const rows = [row('a', 'KB', 'paid', 10, 10, 0, '2026-10-01'), row('c', 'KB', 'paid', 10, 10, 0, '2026-01-01'), row('e', 'KB', 'paid', 10, 10, 0, '2025-06-01')];
+    const payments = [pay('a', '2026-10-11'), pay('c', '2026-03-01'), pay('e', '2025-07-01')];
+    const [kb] = clientRows([client('KB')], rows, 2026, payments, '2026-12-07', 12);
+    // a: 10 days, c: 59 days; e was settled more than 12 months ago
+    expect(kb.avgDaysToPay).toBe(34.5);
+  });
 });
 
 describe('clientRows, lot 3 figures', () => {
@@ -72,6 +81,14 @@ describe('clientRows, lot 3 figures', () => {
     ], 2026);
     expect(kb).toMatchObject({ lateInvoices: 2, oldestLate: { id: 'b' }, lastInvoice: { id: 'd', ref: 'FAC-2026-0142', issued: '2026-11-28' } });
     expect(sh).toMatchObject({ lateInvoices: 0, oldestLate: null, lastInvoice: null });
+  });
+});
+
+describe('monthsBefore', () => {
+  it('goes back n calendar months, clamped to a shorter month', () => {
+    expect(monthsBefore('2026-12-07', 12)).toBe('2025-12-07');
+    expect(monthsBefore('2028-02-29', 12)).toBe('2027-02-28');
+    expect(monthsBefore('2026-03-15', 6)).toBe(sixMonthsBefore('2026-03-15'));
   });
 });
 

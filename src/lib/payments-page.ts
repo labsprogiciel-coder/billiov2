@@ -58,7 +58,8 @@ export function toCollect(invoices: Invoice[], payments: Payment[], creditNotes:
     .map(i => {
       const b = invoiceBalance(i, payments, creditNotes);
       const late = effectiveStatus(i, today) === 'overdue';
-      return { invoice: i, balance: b.balance, paid: b.paid, late, daysLate: late ? daysOverdue(i.due, today) : 0 };
+      // An invoice marked late before its due date still counts one day, so the row and the dialog always say « en retard de N j »
+      return { invoice: i, balance: b.balance, paid: b.paid, late, daysLate: late ? Math.max(1, daysOverdue(i.due, today)) : 0 };
     })
     .filter(it => it.balance > 0)
     .sort(collectOrder);
@@ -77,9 +78,9 @@ export function collectWhen(it: CollectItem, fmtDay: (d: string) => string): str
   return `échéance le ${fmtDay(it.invoice.due)}`;
 }
 
-/** Grey line under the invoice: what it was for, so the amount on the right reads as « left to pay ». */
+/** Grey line under the invoice, as on the board: « reste 800 000 F CFA ». */
 export function collectSub(it: CollectItem): string {
-  return it.paid > 0 ? `reste sur ${fcfa(it.invoice.amount)}` : `facture de ${fcfa(it.invoice.amount)}`;
+  return `reste ${fcfa(it.balance)}`;
 }
 
 /** « 11 factures · 7 800 000 F CFA » */
@@ -88,7 +89,7 @@ export function collectSummary(list: CollectItem[]): string {
 }
 
 /** Grey line of the green line once an invoice is paid off. */
-export const PAID_OFF_SUB = 'Ajouté au tableau des paiements';
+export const PAID_OFF_SUB = `Rejoint le tableau des paiements dans 8${NBSP}s`;
 
 // ── The four figures ─────────────────────────────────────────────
 

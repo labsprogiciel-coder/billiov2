@@ -1,0 +1,13 @@
+/* « Modifier le client » dialog (ClientEditDialog.tsx): centred over the page, two columns of fields. */
+.inv-modal.ce-dialog { max-width: 600px; display: flex; flex-direction: column; max-height: calc(100dvh - 32px); border-radius: var(--border-radius-md, 8px); }
+.ce-dialog .inv-modal-title { min-width: 0; }
+.ce-dialog .inv-modal-title .ti { color: var(--brand); flex: none; }
+.ce-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-form { display: flex; flex-direction: column; min-height: 0; }
+.ce-body { gap: 12px; overflow-y: auto; }
+.ce-body .form-group { margin: 0; min-width: 0; }
+.ce-body .form-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ce-optional { color: var(--color-text-tertiary); font-weight: 500; }
+.ce-dialog .inv-modal-foot { border-radius: 0 0 var(--border-radius-md, 8px) var(--border-radius-md, 8px); }
+.ce-dialog .inv-modal-foot .btn { white-space: nowrap; }

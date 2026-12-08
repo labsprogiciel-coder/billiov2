@@ -35,7 +35,10 @@ export interface ClientFigures {
   oldestLate: { id: string; due: string } | null;
   /** Its latest issued invoice, or null. */
   lastInvoice: { id: string; ref: string; issued: string } | null;
-  /** Average days to pay its invoices settled in the last 6 months; null without any (or without payments). */
+  /**
+   * Average days between issue and full payment of its invoices settled in the last `delayMonths` months (6 by
+   * default, 12 on the Contacts page); null without any (or without payments).
+   */
   avgDaysToPay: number | null;
   invoices: number;
 }
@@ -47,20 +50,25 @@ const EMPTY: ClientFigures = {
   openInvoices: 0, lateInvoices: 0, oldestLate: null, lastInvoice: null, avgDaysToPay: null, invoices: 0,
 };
 
+/** The day `months` calendar months before `today` (clamped to the end of a shorter month). */
+export function monthsBefore(today: string, months: number): string {
+  const [y, m, d] = today.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 1 - months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 - months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
 /** The day six calendar months before `today` (clamped to the end of a shorter month). */
 export function sixMonthsBefore(today: string): string {
-  const [y, m, d] = today.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m - 7 + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m - 7, Math.min(d, last))).toISOString().slice(0, 10);
+  return monthsBefore(today, 6);
 }
 
 /**
  * Each client's figures. Without `payments` the average delay to pay stays null;
- * with them it counts the invoices settled in the 6 months up to `today`.
+ * with them it counts the invoices settled in the `delayMonths` months up to `today`.
  */
 export function clientRows(
   clients: ClientRecord[], invoices: InvoiceRow[], year: number,
-  payments?: Pick<Payment, 'inv' | 'date' | 'status'>[], today: string = todayISO(),
+  payments?: Pick<Payment, 'inv' | 'date' | 'status'>[], today: string = todayISO(), delayMonths = 6,
 ): ClientRow[] {
   const by = new Map<string, ClientFigures>();
   // The previous year up to today's day of the year, when `year` is the current one
@@ -86,7 +94,7 @@ export function clientRows(
   }
   if (payments) {
     const days = new Map<string, number[]>();
-    for (const d of settlementDelays(invoices, payments, { from: sixMonthsBefore(today), to: today })) {
+    for (const d of settlementDelays(invoices, payments, { from: monthsBefore(today, delayMonths), to: today })) {
       days.set(d.invoice.client, [...(days.get(d.invoice.client) ?? []), d.days]);
     }
     for (const [code, list] of days) by.set(code, { ...(by.get(code) ?? EMPTY), avgDaysToPay: averageDays(list) });

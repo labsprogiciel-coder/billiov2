@@ -19,6 +19,8 @@ import type { ClientType } from '@/lib/client-type';
 import type { StatusTone } from '@/lib/sales-tables';
 import { todayISO } from '@/lib/invoice-status';
 import { contactValue } from '@/lib/share-links';
+import RecordLines from '@/components/contacts/RecordLines';
+import { KYB_LINES_AT, plural } from '@/lib/record-lines';
 import { useDialogFocus } from '@/lib/use-dialog-focus';
 import { fmtDate } from '@/data';
 
@@ -61,14 +63,25 @@ export default function KybPieces({ client, type, docs, api, can, orgName, coffr
   }
 
   const rereadable = kybRereadable(items, api.readingLive);
+  // One line: a single missing piece is named, several are counted (their names on hover and in « Demander (n) »)
   const status = [
+    ...(summary.complete ? ['Dossier complet'] : []),
+    ...(summary.toCheck ? [`${summary.toCheck} à vérifier`] : []),
+    ...(missing.missing.length === 1 ? [`Manquante : ${missing.missing[0]}`] : []),
+    ...(missing.missing.length > 1 ? [plural(missing.missing.length, 'manquante')] : []),
+    ...(missing.expiring.length === 1 ? [`Bientôt expirée : ${missing.expiring[0]}`] : []),
+    ...(missing.expiring.length > 1 ? [`${plural(missing.expiring.length, 'bientôt expirée', 'bientôt expirées')}`] : []),
+    // A reading under way or to start again shows without opening the list
+    ...kybReadingLine(items, api.readingLive),
+  ];
+  const statusTitle = [
+    `${stored.length} sur ${items.length}`,
     ...(summary.complete ? ['Dossier complet'] : []),
     ...(summary.toCheck ? [`${summary.toCheck} à vérifier`] : []),
     ...(missing.missing.length ? [`${missing.missing.length > 1 ? 'Manquantes' : 'Manquante'} : ${missing.missing.join(', ')}`] : []),
     ...(missing.expiring.length ? [`${missing.expiring.length > 1 ? 'Bientôt expirées' : 'Bientôt expirée'} : ${missing.expiring.join(', ')}`] : []),
-    // A reading under way or to start again shows without opening the list
     ...kybReadingLine(items, api.readingLive),
-  ];
+  ].join(' · ');
 
   return (
     <section className="cr-section kyb">
@@ -80,11 +93,15 @@ export default function KybPieces({ client, type, docs, api, can, orgName, coffr
           </button>
         )}
       </div>
+      <RecordLines lines={api.lines} clientCode={client.code} where={KYB_LINES_AT} />
       <p className={`kyb-status${summary.needsAttention ? ' attention' : ''}`}>
-        <b title={`${stored.length} pièce${stored.length > 1 ? 's' : ''} reçue${stored.length > 1 ? 's' : ''} sur ${items.length} demandée${items.length > 1 ? 's' : ''}`}>
-          {stored.length} sur {items.length}
-        </b>
-        {status.map(s => <span key={s}> · {s}</span>)}
+        <span className="kyb-status-text" title={statusTitle}>
+          <b title={`${stored.length} pièce${stored.length > 1 ? 's' : ''} reçue${stored.length > 1 ? 's' : ''} sur ${items.length} demandée${items.length > 1 ? 's' : ''}`}>
+            {stored.length} sur {items.length}
+          </b>
+          {status.map(s => <span key={s}> · {s}</span>)}
+          {missing.missing.length > 1 && <span className="sr-only"> : {missing.missing.join(', ')}</span>}
+        </span>
         {can.write && rereadable.length > 0 && (
           <>
             {' '}
@@ -230,8 +247,10 @@ function usePopover(
 export interface KybDoubtField { doc: ClientDocument; key: KybFieldKey; label: string }
 
 /** The small editor of a value to check: see the piece, confirm the value or correct it. */
-export function ValueEditor({ id, field, api, writable, outsideRef, onClose }: {
+export function ValueEditor({ id, field, api, writable, outsideRef, onClose, where }: {
   id: string;
+  /** The spot of the record the « Annuler » line of a confirmation or a correction shows on. */
+  where?: string;
   field: KybDoubtField;
   api: ClientDocumentsApi;
   writable: boolean;
@@ -259,7 +278,7 @@ export function ValueEditor({ id, field, api, writable, outsideRef, onClose }: {
 
   const save = async (value: KybValue) => {
     setBusy(true);
-    const ok = await api.correct(reviewed, field.key, value);
+    const ok = await api.correct(reviewed, field.key, value, where);
     setBusy(false);
     if (ok) onClose('done');
   };
@@ -351,7 +370,8 @@ function PiecesMenu({ title, trigger, pieces, rereadable, can, api, onReplace, o
     if (can.write) out.push({ label: 'Remplacer le fichier', run: () => onReplace(item) });
     if (can.write) out.push({ label: 'Modifier les dates', run: () => onDates(item) });
     if (can.remove) {
-      out.push({ label: 'Supprimer', danger: true, run: () => { if (window.confirm(`Supprimer « ${item.doc.label} » de ce dossier ?`)) void api.remove(s); } });
+      // At once: its green line in « Pièces KYB » offers « Annuler » for 8 s before the file is deleted
+      out.push({ label: 'Supprimer', danger: true, run: () => { void api.remove(s); } });
     }
     return out;
   };

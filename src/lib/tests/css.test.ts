@@ -273,6 +273,8 @@ describe('type scale — tables', () => {
     ['.incoming-ref, .incoming-detail', '2xs'], ['.op-badge', '2xs'], ['.reco-btn', 'xs'],
     ['.stk-empty', 'sm'], ['.stk-sn', 'sm'], ['.iv-stock', 'sm'], ['.iv-stock th', '2xs'], ['.iv-stock-alert', 'xs'],
     ['.iv-lines', 'xs'], ['.iv-lines th', '2xs'],
+    // Invoice page header and rail (InvoiceDetail board)
+    ['.iv-card-head .dt-linkcell', 'xs'], ['.iv-rows', 'sm'], ['.iv-note', 'xs'], ['.iv-activity', 'xs'],
     ['.adm-table', 'sm'], ['.adm-table th', '2xs'],
     ['.vault-drop-text', 'sm'], ['.vault-drop-hint', 'xs'], ['.vault-drop-queue', 'xs'], ['.vault-doc-sub', 'xs'], ['.vault-client-filter', 'sm'],
   ];
@@ -285,6 +287,18 @@ describe('type scale — tables', () => {
   // The validated mockup: header cells read in the secondary text colour.
   it.each(['.dt-table th', '.jr-th', '.ec-lines th', '.incoming-table th', '.adm-table th', '.iv-stock th', '.iv-lines th'])('%s is in the secondary text colour', sel => {
     expect(ruleBody(sel)).toMatch(/(?:^|;)\s*color:\s*var\(--color-text-secondary\)/);
+  });
+
+  // Invoice page: the title, the subtitle and the rail values stay on one line
+  // (no-wrap rule); a value too long for the rail is cut with « … ».
+  it.each(['.iv-title', '.iv-sub', '.iv-sub > span', '.iv-rows dd'])('%s never wraps', sel => {
+    const body = ruleBody(sel);
+    expect(body, `rule ${sel} not found`).toBeDefined();
+    expect(body).toMatch(/white-space:\s*nowrap/);
+    expect(body).not.toMatch(/flex-wrap:\s*wrap|overflow-wrap:\s*anywhere/);
+  });
+  it.each(['.iv-title', '.iv-sub > span', '.iv-rows dd'])('%s ends a cut value with an ellipsis', sel => {
+    expect(ruleBody(sel)).toMatch(/text-overflow:\s*ellipsis/);
   });
 
   // Whole table sections: every font-size there is a token. Catches new rules
@@ -491,5 +505,24 @@ describe('UI fonts are loaded', () => {
     for (const file of ['400', '500', '600', '700', '800', '400-italic']) {
       expect(main).toContain(`import '@fontsource/${slug}/${file}.css'`);
     }
+  });
+});
+
+// One --status-* token per role (board « Couleurs de statut »): the quote paper's pills use
+// the tone the list gives each status (QUOTE_STATUS), never --brand or a chart colour.
+describe('quote status pills', () => {
+  const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+  const rule = (cls: string) => css.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+
+  it.each([
+    ['sq-sent', 'wait'],
+    ['sq-accepted', 'paid'],
+    ['sq-invoiced', 'paid'],
+    ['sq-declined', 'late'],
+    ['sq-expired', 'partial'],
+  ])('.%s uses --status-%s and its tint', (cls, tone) => {
+    expect(rule(cls)).toContain(`var(--status-${tone}-tint)`);
+    expect(rule(cls)).toContain(`color: var(--status-${tone})`);
+    expect(rule(cls)).not.toMatch(/--brand|--c\d/);
   });
 });

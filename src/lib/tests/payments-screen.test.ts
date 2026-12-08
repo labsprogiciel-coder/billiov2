@@ -129,6 +129,18 @@ describe('Rapprocher', () => {
     expect(document.querySelector('.pl-confirm')).toBeNull();
   });
 
+  it('lists « En attente ou échoués » before the folded « Rapprochés », which comes last', () => {
+    app.payments = [
+      pay('PAI-1'),
+      pay('PAI-2', { reconciledAt: '2026-12-04T10:00:00Z' }),
+      pay('PAI-3', { status: 'pending' }),
+      pay('PAI-4', { status: 'failed' }),
+    ];
+    render();
+    const labels = Array.from(document.querySelectorAll('.dt-group-label')).map(l => l.textContent);
+    expect(labels).toEqual(['À rapprocher', 'En attente ou échoués', 'Rapprochés']);
+  });
+
   it('shows the method chips with their counts', () => {
     app.payments = [pay('PAI-1'), pay('PAI-2', { method: 'cash' }), pay('PAI-3', { method: 'cheque' })];
     render();

@@ -117,14 +117,14 @@ describe('clientCardFigures', () => {
   it('falls back on the invoice own term, and says when nothing was settled', () => {
     const f = clientCardFigures('C-01', { invoices: invoices.filter(i => i.status !== 'paid'), payments: [], creditNotes: [] }, { invoice: invoices[0] }, TODAY);
     expect(f.delay).toBe('—');
-    expect(f.delayNote).toBe(`aucun règlement en 6 mois · échéance 30${NB}j`);
+    expect(f.delayNote).toBe(`aucune facture soldée en 6 mois · échéance 30${NB}j`);
   });
 
   it('says « à réception » and handles a client with nothing open', () => {
     const f = clientCardFigures('C-03', { invoices, payments, creditNotes: [] }, { org: 'À réception' }, TODAY);
     expect(f.balanceNote).toBe('aucune facture ouverte');
     expect(f.lateNote).toBeUndefined();
-    expect(f.delayNote).toBe('aucun règlement en 6 mois · paiement à réception');
+    expect(f.delayNote).toBe('aucune facture soldée en 6 mois · paiement à réception');
   });
 
   it('says one open invoice in the singular', () => {

@@ -143,7 +143,7 @@ export default function ClientHoverCard({ client, year, termDays, today, selecte
           <span className="chc-line chc-grey" title={card.paidLine}>{card.paidLine}</span>
           {card.delay
             ? <span className="chc-line">Délai moyen <b>{card.delay.avg}</b>{card.delay.terms && <span className="chc-grey"> · {card.delay.terms}</span>}</span>
-            : <span className="chc-line chc-grey">Aucun règlement sur 6 mois</span>}
+            : <span className="chc-line chc-grey">Aucun règlement sur 12 mois</span>}
           {card.last
             ? <span className="chc-line" title={`Dernière facture ${card.last.ref} · ${card.last.ago}`}>Dernière facture <b>{card.last.ref}</b> <span className="chc-grey">· {card.last.ago}</span></span>
             : <span className="chc-line chc-grey">Aucune facture émise</span>}

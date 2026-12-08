@@ -5,7 +5,7 @@ import { canWrite } from '@/lib/permissions';
 import posthog from 'posthog-js';
 import { useQuoteAnswer } from '@/lib/use-quote-answer';
 import { useQuotePdf } from '@/lib/use-quote-pdf';
-import { quoteStatusLine } from '@/lib/sales-tables';
+import { quoteLapsed, quoteRowStatus, quoteStatusLine } from '@/lib/sales-tables';
 import './QuotePage.css';
 import { useParams, useNavigate } from 'react-router-dom';
 import RichTextView from '@/components/RichTextView';
@@ -21,14 +21,8 @@ import { documentTerms } from '@/lib/invoice-editor';
 import Page from '@/components/Page';
 import '@/lib/template-fonts';
 
-const STATUS_LABEL: Record<string, string> = {
-  draft:    'Brouillon',
-  sent:     'Envoyé',
-  accepted: 'Accepté',
-  declined: 'Refusé',
-  expired:  'Expiré',
-  invoiced: 'Facturé',
-};
+/** How long « Copier le lien » reads « Lien copié » (no floating toast: the button says it). */
+export const LINK_COPIED_MS = 3000;
 
 const BillioLogoSvg = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -40,7 +34,7 @@ const BillioLogoSvg = () => (
 export default function QuotePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { quotes, invoices, showToast, clientsMap, orgSettings, orgId, loading, userRole } = useApp();
+  const { quotes, invoices, clientsMap, orgSettings, orgId, loading, userRole } = useApp();
   // The organisation's logo on the document (PRO-252)
   const { logo } = useOrgBranding();
   // The PDF, as from the list; the client's answer with its « Annuler » (lot 3)
@@ -49,6 +43,13 @@ export default function QuotePage() {
   // The card is narrow and the page already names the quote and its client: the line says only what changed
   const answer = useQuoteAnswer({ text: (_q, status) => (status === 'accepted' ? 'Marqué accepté' : 'Marqué refusé') });
   const [lines, setLines] = useState<LineItem[]>([]);
+  // « Copier le lien » confirms in place: the button reads « Lien copié » for a few seconds
+  const [linkCopied, setLinkCopied] = useState(false);
+  useEffect(() => {
+    if (!linkCopied) return;
+    const t = setTimeout(() => setLinkCopied(false), LINK_COPIED_MS);
+    return () => clearTimeout(t);
+  }, [linkCopied]);
 
   useEffect(() => {
     if (id && orgId) fetchLineItems(orgId, { quoteId: id }).then(setLines).catch(err => { console.error('[QuotePage] fetchLineItems error:', err); setLines([]); });
@@ -64,7 +65,7 @@ export default function QuotePage() {
         title="Devis introuvable"
         contentStyle={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-secondary)' }}
       >
-          Le devis #{id} n'existe pas.
+          Le devis #{id} n’existe pas.
       </Page>
     );
   }
@@ -76,6 +77,13 @@ export default function QuotePage() {
   // Totals per DGI tax group (PRO-138)
   const sums         = taxSummary(lines, discountPct, canInvoiceTVA);
   const { subtotal, discount: discountAmt, total } = sums;
+  // The quote's own amount, as in the list: the lines may still be loading, or be missing
+  const amount       = quote.amount;
+  // A sent quote past its date reads « Expiré », as in the list (« Terminés »)
+  const lapsed       = quoteLapsed(quote);
+  const rowStatus    = quoteRowStatus(quote);
+  const pillClass    = lapsed ? 'expired' : quote.status;
+  const pastValid    = quote.status === 'expired' || lapsed;
 
   const quoteUrl    = window.location.href;
   const isTerminal  = ['invoiced', 'declined', 'expired'].includes(quote.status);
@@ -87,21 +95,21 @@ export default function QuotePage() {
 
 
   const handleCopyLink = () => {
-    navigator.clipboard?.writeText(quoteUrl);
-    showToast('Lien copié dans le presse-papiers');
+    void navigator.clipboard?.writeText(quoteUrl);
+    setLinkCopied(true);
   };
 
   const handleShareEmail = () => {
     const subject = encodeURIComponent(`Devis #${quote.id} — ${orgSettings.name || 'Billio'}`);
     const body = encodeURIComponent(
-      `Bonjour,\n\nVeuillez trouver ci-joint notre devis #${quote.id} d'un montant de ${fmt(total)} F CFA.\n\nObjet : ${quote.subject}\nValide jusqu'au : ${fmtDateLong(quote.valid)}\n\nConsultez le devis en ligne :\n${quoteUrl}\n\nCordialement,\n${orgSettings.name || ''}`.trim()
+      `Bonjour,\n\nVeuillez trouver ci-joint notre devis #${quote.id} d’un montant de ${fmt(amount)} F CFA.\n\nObjet : ${quote.subject}\nValide jusqu’au : ${fmtDateLong(quote.valid)}\n\nConsultez le devis en ligne :\n${quoteUrl}\n\nCordialement,\n${orgSettings.name || ''}`.trim()
     );
     window.open(`mailto:?subject=${subject}&body=${body}`);
   };
 
   const handleShareWhatsApp = () => {
     const text = encodeURIComponent(
-      `Bonjour,\n\nVoici notre devis *#${quote.id}* d'un montant de *${fmt(total)} F CFA*.\n\n📋 *${quote.subject}*\n📅 Valide jusqu'au ${fmtDateLong(quote.valid)}\n\nConsultez-le ici : ${quoteUrl}`
+      `Bonjour,\n\nVoici notre devis *#${quote.id}* d’un montant de *${fmt(amount)} F CFA*.\n\n📋 *${quote.subject}*\n📅 Valide jusqu’au ${fmtDateLong(quote.valid)}\n\nConsultez-le ici : ${quoteUrl}`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank');
     posthog.capture('quote_shared_whatsapp', { quote_id: quote.id });
@@ -160,7 +168,7 @@ export default function QuotePage() {
               <div className="pp-doc">
                 <div className="pp-doc-title">Devis</div>
                 <div className="pp-doc-num">#{quote.id}</div>
-                <div className={`pp-status sq-${quote.status}`}>{STATUS_LABEL[quote.status]}</div>
+                <div className={`pp-status sq-${pillClass}`}>{rowStatus.label}</div>
               </div>
             </div>
 
@@ -189,8 +197,8 @@ export default function QuotePage() {
                 <div className="pp-meta-grid">
                   <div className="k">Émis le</div>
                   <div className="v">{fmtDateLong(quote.issued)}</div>
-                  <div className="k">Valide jusqu'au</div>
-                  <div className={`v${quote.status === 'expired' ? ' due' : ''}`}>{fmtDateLong(quote.valid)}</div>
+                  <div className="k">Valide jusqu’au</div>
+                  <div className={`v${pastValid ? ' due' : ''}`}>{fmtDateLong(quote.valid)}</div>
                   <div className="k">Paiement</div>
                   <div className="v">{documentTerms(quote, orgSettings).payment}</div>
                   <div className="k">Livraison</div>
@@ -245,7 +253,7 @@ export default function QuotePage() {
               </div>
             )}
 
-            <div className="pp-foot">{orgSettings.name || 'Mon entreprise'} · Devis généré via Billio · Ce document n'est pas une facture</div>
+            <div className="pp-foot">{orgSettings.name || 'Mon entreprise'} · Devis généré via Billio · Ce document n’est pas une facture</div>
           </div>
 
           {/* Rail */}
@@ -264,7 +272,9 @@ export default function QuotePage() {
                 )}
 
                 <button className="btn btn-block" onClick={handleCopyLink}>
-                  <Icon name="link" ariaHidden /> Copier le lien
+                  {linkCopied
+                    ? <><Icon name="check" ariaHidden style={{ color: 'var(--status-paid)' }} /> Lien copié</>
+                    : <><Icon name="link" ariaHidden /> Copier le lien</>}
                 </button>
                 <button className="btn btn-block" onClick={handleShareEmail}>
                   <Icon name="mail" ariaHidden /> Envoyer par e-mail
@@ -283,7 +293,7 @@ export default function QuotePage() {
 
             <div className="rail-card">
               <div className="rail-title">Statut</div>
-              <p className="qp-amount">Montant estimé <b className="tnum">{fmt(total)}&nbsp;F&nbsp;CFA</b></p>
+              <p className="qp-amount">Montant estimé <b className="tnum">{fmt(amount)}&nbsp;F&nbsp;CFA</b></p>
               {(() => {
                 const line = quoteStatusLine(quote);
                 return <p className="qp-status-line" title={line}>{line}</p>;
@@ -315,8 +325,8 @@ export default function QuotePage() {
                   <span style={{ fontWeight: 600 }}>{fmtDateLong(quote.issued)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--color-text-secondary)' }}>Valide jusqu'au</span>
-                  <span style={{ fontWeight: 600, color: quote.status === 'expired' ? 'var(--status-late)' : undefined }}>{fmtDateLong(quote.valid)}</span>
+                  <span style={{ color: 'var(--color-text-secondary)' }}>Valide jusqu’au</span>
+                  <span style={{ fontWeight: 600, color: pastValid ? 'var(--status-late)' : undefined }}>{fmtDateLong(quote.valid)}</span>
                 </div>
               </div>
             </div>

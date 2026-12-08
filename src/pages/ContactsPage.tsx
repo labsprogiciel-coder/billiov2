@@ -3,21 +3,18 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { usePermissions } from '@/lib/use-permissions';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '@/components/Icon';
-import ConfirmModal from '@/components/ConfirmModal';
-import { EmptyInline } from '@/components/EmptyState';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
-import FiscalDivisionSelect, { fiscalDivisionLabel } from '@/components/FiscalDivisionSelect';
+import FiscalDivisionSelect from '@/components/FiscalDivisionSelect';
 import { createClient, updateClient, removeClient } from '@/lib/api/clients';
-import { fmt, fmtCompact, clientInitials } from '@/data';
 import { getFiscalIdLabel, OHADA_COUNTRY_NAMES } from '@/lib/ohada';
-import { CLIENT_TYPES, clientTypeDef, clientTypeOf, type ClientType } from '@/lib/client-type';
-import type { ClientStatus, ClientRecord, InvoiceStatus, NewClientForm } from '@/lib/schemas';
+import { clientTypeOf } from '@/lib/client-type';
+import type { ClientStatus, ClientRecord, NewClientForm } from '@/lib/schemas';
 import Page from '@/components/Page';
-import { OwnerLine } from '@/components/owner/OwnerControls';
 import { useCommandIntent } from '@/lib/command-intent';
 import ClientList from '@/components/contacts/ClientList';
 import ClientRecordPanel from '@/components/contacts/ClientRecordPanel';
+import ClientEditDialog, { ClientTypeSelect } from '@/components/contacts/ClientEditDialog';
 import { useCreditNotes } from '@/lib/use-credit-notes';
 import { useClientDocuments } from '@/lib/use-client-documents';
 import { kybItems, kybSummary } from '@/lib/kyb';
@@ -28,38 +25,28 @@ import { useDocuments } from '@/lib/use-documents';
 import { useModules } from '@/lib/use-modules';
 import { clientVaultDocuments } from '@/lib/vault';
 import { ROUTE_FEATURE } from '@/lib/nav';
+import { clientDocumentCount, clientForm, clientPatch, ifuHint, previousValues } from '@/lib/client-edit';
+import { plural, quoted, useRecordLines, type RecordLine } from '@/lib/record-lines';
+import { useDeferred } from '@/lib/use-deferred';
+import { csvBlob } from '@/lib/csv';
+import { downloadBlob } from '@/lib/download';
+import { clientsCsvHeader, clientsCsvRows } from '@/lib/client-list';
 
-// ─── Clients sub-components ───────────────────────────────────────────────────
-
-type MiniInv = { id: string; ref: string; sub: string; amt: number; status: InvoiceStatus };
-
-const CLIENT_STATUS_LABEL: Record<ClientStatus, string> = { active: 'Actif', lead: 'Prospect', inactive: 'Inactif' };
-const INV_STATUS_LABEL: Record<MiniInv['status'], string> = { paid: 'Payée', pending: 'En attente', overdue: 'En retard', draft: 'Brouillon' };
 const EMPTY_FORM: NewClientForm = { name: '', contact: '', email: '', phone: '', city: '', country: 'Burkina Faso', status: 'active', ifu: '', rccm: '', taxRegime: '', fiscalDivision: '', clientType: 'PM' };
-/** Type select (DGI client types); the IFU is required for PM and PC. */
-function ClientTypeSelect({ value, onChange }: { value: ClientType; onChange: (t: ClientType) => void }) {
-  return (
-    <select className="form-input" value={value} onChange={e => onChange(e.target.value as ClientType)}>
-      {CLIENT_TYPES.filter(t => t.code !== 'CC').map(t => <option key={t.code} value={t.code}>{t.label}</option>)}
-      {value === 'CC' && <option value="CC">{clientTypeDef('CC').label}</option>}
-    </select>
-  );
-}
-const ifuHint = (t: ClientType | undefined) => clientTypeDef(t ?? 'PP').ifuRequired ? '— requis' : '— optionnel';
+/** « Paie en » of the list, its hover card and the record: the invoices settled in the last 12 months (ClientPayments board). */
+const DELAY_MONTHS = 12;
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function ContactsPage() {
-  const { writable, deletable, postable } = usePermissions();
+  const { writable, postable } = usePermissions();
   const [searchParams] = useSearchParams();
   // Clients data
   const { clients, setClients, invoices, quotes, payments, orgId, showToast, loading: clientsLoading, hasFeature } = useApp();
   const { accounting: accountingOn } = useModules();
-  // ?client=CODE opens that client's form (link from the invoice compliance warning)
+  // ?client=CODE opens that client's record and its form (link from the invoice compliance warning)
   const [linkedClient] = useState(() => searchParams.get('client'));
-  const [clientPanel, setClientPanel] = useState<null | { kind: 'detail'; code: string } | { kind: 'new' }>(
-    () => linkedClient ? { kind: 'detail', code: linkedClient } : null,
-  );
+  const [clientPanel, setClientPanel] = useState<null | { kind: 'new' }>(null);
   const [form, setForm] = useState<NewClientForm>(EMPTY_FORM);
   // From the command box (PRO-162): a new client, or one found by the search
   useCommandIntent(intent => {
@@ -71,34 +58,26 @@ export default function ContactsPage() {
     if (intent.command !== 'new-client' || !writable) return false;
     setClientPanel({ kind: 'new' });
   }, !clientsLoading);
-  const [editMode, setEditMode] = useState(false);
   // ERP look (PRO-169): the client whose record shows beside the list
-  const [selectedCode, setSelectedCode] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<NewClientForm>(EMPTY_FORM);
-  const [deleteClient, setDeleteClient] = useState<ClientRecord | null>(null);
+  const [selectedCode, setSelectedCode] = useState<string | null>(() => linkedClient);
+  // « Modifier le client »: the client whose form is open in its dialog
+  const [editing, setEditing] = useState<string | null>(null);
+  // The green « Annuler » lines of the record (src/lib/record-lines.ts): no toast but for errors
+  const recordLines = useRecordLines();
+  // « Supprimer le client »: gone from the list at once, deleted once its line has run out
+  const deletes = useDeferred<ClientRecord>(cl => { void deleteForGood(cl); });
 
   // ── useMemo calls must be unconditional (before any early return) ─────────
-
-  // Compute invoice counts and amounts from the live invoices array — the stored
-  // invoices_count/billed/balance columns on clients are never updated after creation.
-  const clientStatsMap = useMemo(() => {
-    const map = new Map<string, { count: number; billed: number; balance: number }>();
-    for (const inv of invoices) {
-      if (inv.status === 'draft') continue;
-      const s = map.get(inv.client) ?? { count: 0, billed: 0, balance: 0 };
-      s.count  += 1;
-      s.billed += inv.amount;
-      if (inv.status === 'pending' || inv.status === 'overdue') s.balance += inv.amount;
-      map.set(inv.client, s);
-    }
-    return map;
-  }, [invoices]);
 
   // ERP look: each client's figures from the invoices' real balances
   const creditNotes = useCreditNotes();
   const year = new Date().getFullYear();
   const invRows = useMemo(() => invoiceRows(invoices, payments, creditNotes), [invoices, payments, creditNotes]);
-  const cRows = useMemo(() => clientRows(clients, invRows, year, payments), [clients, invRows, year, payments]);
+  const deleting = useMemo(() => new Set(deletes.pending.map(d => d.key)), [deletes.pending]);
+  const cRows = useMemo(
+    () => clientRows(clients.filter(c => !deleting.has(c.code)), invRows, year, payments, todayISO(), DELAY_MONTHS),
+    [clients, deleting, invRows, year, payments],
+  );
   const selectedRow = cRows.find(c => c.code === selectedCode) ?? null;
   // KYB documents (PRO-176): every client's status for the list, details for the record
   const kyb = useClientDocuments();
@@ -125,104 +104,124 @@ export default function ContactsPage() {
     // The Coffre is an accounting page: admins and accountants, with the accounting module on
     coffreUrl: postable && accountingOn ? `/accounting/coffre?client=${encodeURIComponent(selectedCode)}` : undefined,
   } : undefined;
-  // In the ERP look the side panel is only the edit form: when editing ends,
-  // close it and show that client's record beside the list
-  useEffect(() => {
-    if (clientPanel?.kind !== 'detail' || editMode) return;
-    setSelectedCode(clientPanel.code);
-    setClientPanel(null);
-  }, [clientPanel, editMode]);
 
   const loading = clientsLoading;
   // Opens the linked client's form once it is loaded (writers only)
   const linkedEditOpened = useRef(false);
   useEffect(() => {
     if (!linkedClient || linkedEditOpened.current || !writable) return;
-    const cl = clients.find(c => c.code === linkedClient);
-    if (!cl) return;
+    if (!clients.some(c => c.code === linkedClient)) return;
     linkedEditOpened.current = true;
-    openDetailEdit(cl);
+    setEditing(linkedClient);
   }, [linkedClient, clients, writable]);
 
-  if (loading) return <PageSkeleton title="Contacts" subtitle="Vos clients" variant="accounting" rows={6} />;
+  // Invoices, quotes and payments reference clients by code; deleting a client
+  // that has any would leave those documents without a client.
+  const documentCount = (code: string) => clientDocumentCount(code, { invoices, quotes, payments });
 
-  const detailClient = clientPanel?.kind === 'detail' ? clients.find(c => c.code === clientPanel.code) ?? null : null;
-
-  function closeClientPanel() { setClientPanel(null); setEditMode(false); }
-  function openDetailEdit(cl: ClientRecord | null) {
-    if (!cl) return;
-    setEditForm({ name: cl.name, contact: cl.contact === '—' ? '' : cl.contact, email: cl.email === '—' ? '' : cl.email, phone: cl.phone === '—' ? '' : cl.phone, city: cl.city === '—' ? '' : cl.city, country: cl.country ?? 'Burkina Faso', status: cl.status, ifu: cl.ifu ?? '', rccm: cl.rccm ?? '', taxRegime: cl.taxRegime ?? '', fiscalDivision: cl.fiscalDivision ?? '', clientType: clientTypeOf(cl) });
-    setEditMode(true);
+  /** « Annuler »: the record's values as they were (an error is shown in the line). */
+  async function restoreClient(code: string, before: Partial<ClientRecord>) {
+    try {
+      await updateClient(orgId, code, before);
+    } catch (err) {
+      console.error('[updateClient]', err);
+      throw new Error('la fiche n’a pas pu être remise comme avant.');
+    }
+    setClients(prev => prev.map(c => c.code === code ? { ...c, ...before } : c));
   }
-  async function handleSaveEdit(cl: ClientRecord | null) {
-    if (!cl) return;
-    const patch = { name: editForm.name, contact: editForm.contact || '—', email: editForm.email || '—', phone: editForm.phone || '—', city: editForm.city || '—', country: editForm.country || 'Burkina Faso', status: editForm.status, ifu: editForm.ifu, rccm: editForm.rccm, taxRegime: editForm.taxRegime, fiscalDivision: editForm.fiscalDivision, clientType: editForm.clientType };
-    const previous = clients.find(c => c.code === cl.code);
+
+  /** The edit dialog's « Enregistrer »: saved, then a green line at the top of the record. */
+  async function saveEdit(cl: ClientRecord, form: NewClientForm): Promise<boolean> {
+    const patch = clientPatch(form);
+    const before = previousValues(cl, patch);
     setClients(prev => prev.map(c => c.code === cl.code ? { ...c, ...patch } : c));
     try {
       await updateClient(orgId, cl.code, patch);
-      setEditMode(false);
-      showToast('Client mis à jour');
     } catch (err) {
-      if (previous) setClients(prev => prev.map(c => c.code === cl.code ? previous : c));
+      setClients(prev => prev.map(c => c.code === cl.code ? { ...c, ...before } : c));
       showToast('Erreur lors de la mise à jour. Veuillez réessayer.', true);
       console.error('[updateClient]', err);
+      return false;
     }
+    setSelectedCode(cl.code);
+    recordLines.push({
+      clientCode: cl.code, where: 'record', text: `${quoted(patch.name ?? cl.name)} mis à jour`, sub: 'Fiche client',
+      onUndo: () => restoreClient(cl.code, before),
+    });
+    return true;
   }
-  // « Reprendre » on the record: one field from a value read on a KYB piece, saved first (not optimistic)
-  async function takeFromPiece(code: string, patch: Partial<ClientRecord>): Promise<boolean> {
+  // « Reprendre » on the record: one field from a value read on a KYB piece, saved first (not optimistic); its line
+  // shows on the fact line it changed
+  async function takeFromPiece(code: string, patch: Partial<ClientRecord>, where = 'record'): Promise<boolean> {
+    const cl = clients.find(c => c.code === code);
+    const before = cl ? previousValues(cl, patch) : null;
     try {
       await updateClient(orgId, code, patch);
       setClients(prev => prev.map(c => c.code === code ? { ...c, ...patch } : c));
-      showToast('Fiche mise à jour');
-      return true;
     } catch (err) {
       console.error('[updateClient]', err);
       showToast('La fiche n’a pas pu être mise à jour. Veuillez réessayer.', true);
       return false;
     }
+    recordLines.push({
+      clientCode: code, where, text: 'Fiche mise à jour', sub: 'valeur reprise de la pièce',
+      onUndo: before ? () => restoreClient(code, before) : undefined,
+    });
+    return true;
   }
-  function handleDeleteClient(cl: ClientRecord | null) {
+
+  /** « Supprimer le client »: at once, with 8 s to take it back; a client with documents passes to Inactif instead. */
+  function deleteOrArchive(cl: ClientRecord | undefined) {
     if (!cl) return;
-    setDeleteClient(cl);
+    const n = documentCount(cl.code);
+    if (n > 0) { void archiveClient(cl, n); return; }
+    deletes.start(cl.code, cl);
   }
 
-  // Invoices, quotes and payments reference clients by code; deleting a client
-  // that has any would leave those documents without a client.
-  function documentCount(code: string) {
-    return invoices.filter(i => i.client === code).length
-      + quotes.filter(q => q.client === code).length
-      + payments.filter(p => p.client === code).length;
-  }
-
-  async function archiveClient(cl: ClientRecord) {
-    setDeleteClient(null);
+  async function archiveClient(cl: ClientRecord, documents: number) {
+    const before = cl.status;
     try {
       await updateClient(orgId, cl.code, { status: 'inactive' });
-      setClients(prev => prev.map(c => c.code === cl.code ? { ...c, status: 'inactive' } : c));
-      showToast(`"${cl.name}" est maintenant inactif`);
     } catch (err) {
       console.error('[archiveClient]', err);
       showToast('Erreur lors de la mise à jour. Veuillez réessayer.', true);
+      return;
     }
+    setClients(prev => prev.map(c => c.code === cl.code ? { ...c, status: 'inactive' } : c));
+    recordLines.push({
+      clientCode: cl.code, where: 'record', text: `${quoted(cl.name)} passé en Inactif`,
+      sub: `${plural(documents, 'document')} : historique gardé`,
+      onUndo: () => restoreClient(cl.code, { status: before }),
+    });
   }
 
-  async function confirmDeleteClient() {
-    const cl = deleteClient;
-    if (!cl) return;
-    if (documentCount(cl.code) > 0) { await archiveClient(cl); return; }
-    setDeleteClient(null);
-    setClients(prev => prev.filter(c => c.code !== cl.code));
+  async function deleteForGood(cl: ClientRecord) {
     try {
       await removeClient(orgId, cl.code);
-      closeClientPanel();
-      showToast(`"${cl.name}" supprimé`);
+      setClients(prev => prev.filter(c => c.code !== cl.code));
     } catch (err) {
-      setClients(prev => [cl, ...prev]);
       showToast('Erreur lors de la suppression. Veuillez réessayer.', true);
       console.error('[removeClient]', err);
     }
   }
+
+  if (loading) return <PageSkeleton title="Contacts" subtitle="Vos clients" variant="accounting" rows={6} />;
+
+  function closeClientPanel() { setClientPanel(null); }
+  // « Exporter »: the client list with its figures, as a CSV for Excel
+  function exportClients() {
+    if (cRows.length === 0) { showToast('Aucun client à exporter.', true); return; }
+    downloadBlob(csvBlob(clientsCsvHeader(year), clientsCsvRows(cRows)), `clients-${todayISO()}.csv`);
+  }
+  const editClient = editing ? clients.find(c => c.code === editing) ?? null : null;
+  const lines: RecordLine[] = [
+    ...recordLines.lines,
+    ...deletes.pending.map(d => ({
+      id: `deleted:${d.key}:${d.n}`, clientCode: d.key, where: 'deleted', text: `${quoted(d.item.name)} supprimé`,
+      countdown: deletes.countdownOf(d), onExpire: () => {}, onUndo: () => deletes.cancel(d),
+    })),
+    ...(kyb.lines ?? []),
+  ];
   async function handleAddClient(e: React.FormEvent) {
     e.preventDefault();
     if (!form.name.trim()) return;
@@ -235,9 +234,9 @@ export default function ContactsPage() {
       setClients(prev => prev.some(c => c.code === created.code) ? prev : [created, ...prev]);
       setForm(EMPTY_FORM);
       closeClientPanel();
-      showToast(`"${created.name}" ajouté`);
+      showToast(`${quoted(created.name)} ajouté`);
     } catch (err) {
-      showToast('Erreur lors de l\'enregistrement du client. Veuillez réessayer.', true);
+      showToast('Erreur lors de l’enregistrement du client. Veuillez réessayer.', true);
       console.error('[createClient]', err);
     }
   }
@@ -248,7 +247,7 @@ export default function ContactsPage() {
         title="Contacts"
         subtitle="Vos clients"
         actions={<>
-          <button className="btn"><Icon name="download" size={15} />Exporter</button>
+          <button className="btn" onClick={exportClients}><Icon name="download" size={15} />Exporter</button>
           {writable && <button className="btn btn-primary" onClick={() => setClientPanel({ kind: 'new' })}><Icon name="user-plus" size={15} />Nouveau client</button>}
         </>}
         mainStyle={{ position: 'relative' }}
@@ -266,8 +265,10 @@ export default function ContactsPage() {
                   vault={selectedVault}
                   onClose={() => setSelectedCode(null)}
                   onTake={takeFromPiece}
-                  onEdit={code => { const cl = clients.find(c => c.code === code) ?? null; setClientPanel({ kind: 'detail', code }); openDetailEdit(cl); }}
-                  onDelete={code => handleDeleteClient(clients.find(c => c.code === code) ?? null)}
+                  onEdit={setEditing}
+                  onDelete={code => deleteOrArchive(clients.find(c => c.code === code))}
+                  lines={lines}
+                  archiveOnly={selectedCode ? documentCount(selectedCode) > 0 : false}
                 />
               </div>
 
@@ -277,141 +278,6 @@ export default function ContactsPage() {
 
       {/* ── Client panels ────────────────────────────────────────────────── */}
       <div className={'scrim' + (clientPanel ? ' open' : '')} onClick={closeClientPanel} />
-
-      <div className={'new-inv-panel' + (clientPanel?.kind === 'detail' ? ' open' : '')}>
-        {detailClient && (
-          <>
-            <div className="panel-slide-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div className={`cl-av ${detailClient.av}`} style={{ width: 44, height: 44, borderRadius: 11, fontSize: 14 }}>{clientInitials(detailClient.name)}</div>
-                <div>
-                  <div className="panel-slide-title">{detailClient.name}</div>
-                  <div className="panel-slide-sub" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Icon name="map-pin" size={11} />{detailClient.city}
-                    <span className={`status-pill s-${detailClient.status}`} style={{ marginLeft: 4 }}>{CLIENT_STATUS_LABEL[detailClient.status]}</span>
-                  </div>
-                </div>
-              </div>
-              <button className="icon-btn" onClick={closeClientPanel} aria-label="Fermer"><Icon name="x" size={18} /></button>
-            </div>
-            <div className="panel-body">
-              <div className="stat-row">
-                <div className="stat-box">
-                  <div className="stat-label">Total facturé</div>
-                  <div className="stat-val tnum">{fmtCompact(clientStatsMap.get(detailClient.code)?.billed ?? 0)}<span className="cur">F CFA</span></div>
-                </div>
-                <div className="stat-box">
-                  <div className="stat-label">Solde impayé</div>
-                  <div className={'stat-val tnum' + ((clientStatsMap.get(detailClient.code)?.balance ?? 0) > 0 ? ' bal' : '')}>{fmtCompact(clientStatsMap.get(detailClient.code)?.balance ?? 0)}<span className="cur">F CFA</span></div>
-                </div>
-              </div>
-              <div className="detail-block">
-                <div className="detail-block-title">Contact</div>
-                {editMode ? (
-                  <>
-                    {[
-                      { label: 'Raison sociale', key: 'name' as const, type: 'text' },
-                      { label: 'Contact principal', key: 'contact' as const, type: 'text' },
-                      { label: 'Email', key: 'email' as const, type: 'email' },
-                      { label: 'Téléphone', key: 'phone' as const, type: 'text' },
-                      { label: 'Ville', key: 'city' as const, type: 'text' },
-                    ].map(({ label, key, type }) => (
-                      <div key={key} className="form-group" style={{ marginBottom: 8 }}>
-                        <label className="form-label">{label}</label>
-                        <input className="form-input" type={type} value={editForm[key] as string} onChange={e => setEditForm(f => ({ ...f, [key]: e.target.value }))} />
-                      </div>
-                    ))}
-                    <div className="form-group" style={{ marginBottom: 8 }}>
-                      <label className="form-label">Statut</label>
-                      <select className="form-input" value={editForm.status} onChange={e => setEditForm(f => ({ ...f, status: e.target.value as ClientStatus }))}>
-                        <option value="active">Actif</option>
-                        <option value="lead">Prospect</option>
-                        <option value="inactive">Inactif</option>
-                      </select>
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 8 }}>
-                      <label className="form-label">Pays</label>
-                      <select className="form-input" value={editForm.country} onChange={e => setEditForm(f => ({ ...f, country: e.target.value }))}>
-                        {OHADA_COUNTRY_NAMES.map(c => <option key={c}>{c}</option>)}
-                      </select>
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 8 }}>
-                      <label className="form-label">Type de client</label>
-                      <ClientTypeSelect value={editForm.clientType ?? 'PP'} onChange={t => setEditForm(f => ({ ...f, clientType: t }))} />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 8 }}>
-                      <label className="form-label">{getFiscalIdLabel(editForm.country)} <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 500 }}>{ifuHint(editForm.clientType)}</span></label>
-                      <input className="form-input" type="text" placeholder="00012345 B" value={editForm.ifu} onChange={e => setEditForm(f => ({ ...f, ifu: e.target.value }))} />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 8 }}>
-                      <label className="form-label">RCCM <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 500 }}>— optionnel</span></label>
-                      <input className="form-input" type="text" placeholder="BF-OUA-2021-B-1234" value={editForm.rccm} onChange={e => setEditForm(f => ({ ...f, rccm: e.target.value }))} />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 8 }}>
-                      <label className="form-label">Régime fiscal <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 500 }}>— optionnel</span></label>
-                      <input className="form-input" type="text" placeholder="RNI, RSI…" value={editForm.taxRegime} onChange={e => setEditForm(f => ({ ...f, taxRegime: e.target.value }))} />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Division fiscale <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 500 }}>— optionnel</span></label>
-                      <FiscalDivisionSelect value={editForm.fiscalDivision} onChange={v => setEditForm(f => ({ ...f, fiscalDivision: v }))} />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="contact-line"><Icon name="mail" size={16} /><span>{detailClient.email}</span></div>
-                    <div className="contact-line"><Icon name="phone" size={16} /><span>{detailClient.phone}</span></div>
-                    <div className="contact-line"><Icon name="map-pin" size={16} /><span>{detailClient.city}</span></div>
-                  </>
-                )}
-              </div>
-              {!editMode && (
-                <div className="detail-block">
-                  <OwnerLine table="clients" id={detailClient.code} ownerId={detailClient.ownerId} ownerName={detailClient.ownerName} />
-                </div>
-              )}
-              {!editMode && (
-                <div className="detail-block">
-                  <div className="detail-block-title">Identifiants fiscaux</div>
-                  <div className="contact-line"><Icon name="users" size={16} /><span>Type&nbsp;<strong>{clientTypeDef(clientTypeOf(detailClient)).label}</strong></span></div>
-                  {detailClient.ifu && <div className="contact-line"><Icon name="file-text" size={16} /><span>{getFiscalIdLabel(detailClient.country)}&nbsp;<strong>{detailClient.ifu}</strong></span></div>}
-                  {detailClient.rccm && <div className="contact-line"><Icon name="building" size={16} /><span>RCCM&nbsp;<strong>{detailClient.rccm}</strong></span></div>}
-                  {detailClient.taxRegime && <div className="contact-line"><Icon name="tag" size={16} /><span>Régime&nbsp;<strong>{detailClient.taxRegime}</strong></span></div>}
-                  {detailClient.fiscalDivision && <div className="contact-line"><Icon name="sitemap" size={16} /><span>Division fiscale&nbsp;<strong>{fiscalDivisionLabel(detailClient.fiscalDivision)}</strong></span></div>}
-                </div>
-              )}
-              <div className="detail-block">
-                <div className="detail-block-title">Factures récentes</div>
-                {(() => {
-                  const recentInvs: MiniInv[] = invoices.filter(i => i.client === detailClient.code).slice(0, 5).map(i => ({ id: i.id, ref: invoiceRef(i), sub: i.subject, amt: i.amount, status: i.status }));
-                  return recentInvs.length === 0 ? (
-                    <EmptyInline message="Aucune facture pour ce client." />
-                  ) : recentInvs.map(inv => (
-                    <div key={inv.id} className="mini-inv">
-                      <div><div className="mini-id">#{inv.ref}</div><div className="mini-sub">{inv.sub}</div></div>
-                      <div className="mini-amt">{fmt(inv.amt)} F CFA</div>
-                      <span className={`mini-status st-${inv.status}`}>{INV_STATUS_LABEL[inv.status]}</span>
-                    </div>
-                  ));
-                })()}
-              </div>
-            </div>
-            <div className="panel-footer" style={{ flexDirection: 'column', gap: 8 }}>
-              {editMode ? (
-                <div style={{ display: 'flex', gap: 8, width: '100%' }}>
-                  <button className="btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setEditMode(false)}>Annuler</button>
-                  <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => handleSaveEdit(detailClient)}><Icon name="check" size={15} /> Enregistrer</button>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', gap: 8, width: '100%' }}>
-                  {writable && <button className="btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => openDetailEdit(detailClient)}><Icon name="edit" size={15} /> Modifier</button>}
-                  <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }}><Icon name="plus" size={15} /> Nouvelle facture</button>
-                </div>
-              )}
-              {deletable && <button className="btn" style={{ width: '100%', justifyContent: 'center', color: 'var(--status-late)' }} onClick={() => handleDeleteClient(detailClient)}><Icon name="trash" size={15} /> Supprimer ce client</button>}
-            </div>
-          </>
-        )}
-      </div>
 
       <div className={'new-inv-panel' + (clientPanel?.kind === 'new' ? ' open' : '')}>
         <div className="panel-slide-head">
@@ -477,8 +343,8 @@ export default function ContactsPage() {
             <label className="form-label">Régime fiscal <span style={{ color: 'var(--color-text-tertiary)', fontWeight: 500 }}>— optionnel</span></label>
             <select className="form-input" value={form.taxRegime} onChange={e => setForm(f => ({ ...f, taxRegime: e.target.value }))}>
               <option value="">— Sélectionner —</option>
-              <option value="RNI">RNI — Régime normal d'imposition (CA ≥ 50M F CFA)</option>
-              <option value="RSI">RSI — Régime simplifié d'imposition (CA 15–50M F CFA)</option>
+              <option value="RNI">RNI — Régime normal d’imposition (CA ≥ 50M F CFA)</option>
+              <option value="RSI">RSI — Régime simplifié d’imposition (CA 15–50M F CFA)</option>
               <option value="CME">CME — Contribution des micro-entreprises (CA &lt; 15M F CFA)</option>
             </select>
           </div>
@@ -493,24 +359,15 @@ export default function ContactsPage() {
         </div>
       </div>
 
-      {/* ── Supplier drawers ─────────────────────────────────────────────── */}
-      {deleteClient && (documentCount(deleteClient.code) > 0 ? (
-        <ConfirmModal
-          title="Ce client ne peut pas être supprimé"
-          body={`"${deleteClient.name}" a ${documentCount(deleteClient.code)} document(s) (factures, devis ou paiements). Pour le retirer de vos listes sans perdre l'historique, passez-le en Inactif.`}
-          confirmLabel="Passer en Inactif"
-          onConfirm={confirmDeleteClient}
-          onClose={() => setDeleteClient(null)}
+      {editClient && (
+        <ClientEditDialog
+          key={editClient.code}
+          name={editClient.name}
+          initial={clientForm(editClient)}
+          onSave={form => saveEdit(editClient, form)}
+          onClose={() => setEditing(null)}
         />
-      ) : (
-        <ConfirmModal
-          title="Supprimer le client"
-          body={`Supprimer "${deleteClient.name}" ? Cette action est irréversible.`}
-          confirmLabel="Supprimer le client"
-          onConfirm={confirmDeleteClient}
-          onClose={() => setDeleteClient(null)}
-        />
-      ))}
+      )}
     </>
   );
 }

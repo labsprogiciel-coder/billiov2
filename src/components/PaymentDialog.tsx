@@ -2,7 +2,7 @@
 // invoice, wherever it is opened from. Given an invoice it encashes that one;
 // given only a list of open invoices it starts with a « Facture » picker.
 
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Icon from '@/components/Icon';
 import { fmt } from '@/data';
 import { useDialogFocus } from '@/lib/use-dialog-focus';
@@ -39,6 +39,9 @@ export interface PaymentDialogInvoice {
   balance: number;
   /** Due date (YYYY-MM-DD): « en retard de N j » once past */
   due?: string;
+  /** Days late as the row that opened the dialog says it (wins over `due`), so both agree */
+  daysLate?: number;
+  /** For the « Retenues » section; when absent, `loadWithholding` is asked for it */
   withholding?: PaymentWithholdingInfo;
 }
 
@@ -54,9 +57,14 @@ interface Props {
   /** Saves the payment; a rejection is shown in the dialog, which stays open */
   onSubmit: (values: PaymentDialogValues) => Promise<void>;
   onClose: () => void;
+  /**
+   * Reads the « Retenues » info of an invoice that came without it (from its lines), so the
+   * section shows wherever the dialog is opened from. Undefined or a failure: no section.
+   */
+  loadWithholding?: (invoiceId: string) => Promise<PaymentWithholdingInfo | undefined>;
 }
 
-export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClose }: Props) {
+export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClose, loadWithholding }: Props) {
   const titleId = useId();
   const fieldId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -93,12 +101,23 @@ export default function PaymentDialog({ invoice, invoices = [], onSubmit, onClos
     setError(null);
   };
 
-  const wh = current?.withholding;
+  // Withholding info read for invoices that came without it (null: read, none to show)
+  const [loaded, setLoaded] = useState<Record<string, PaymentWithholdingInfo | null>>({});
+  const toLoad = current && !current.withholding && loadWithholding && !(current.id in loaded) ? current.id : null;
+  useEffect(() => {
+    if (!toLoad || !loadWithholding) return;
+    let live = true;
+    const keep = (w: PaymentWithholdingInfo | null) => { if (live) setLoaded(m => ({ ...m, [toLoad]: w })); };
+    loadWithholding(toLoad).then(w => keep(w ?? null), err => { console.error('[loadWithholding]', err); keep(null); });
+    return () => { live = false; };
+  }, [toLoad, loadWithholding]);
+
+  const wh = current?.withholding ?? (current ? loaded[current.id] ?? undefined : undefined);
   const vatSuggestion = wh?.chargesVat ? suggestedVatWithholding(wh.vatAmount) : 0;
   const belowThreshold = wh ? wh.netHT < SERVICE_WITHHOLDING_THRESHOLD : true;
   const serviceSuggestion = wh?.scenario ? calculateServiceWithholding(wh.netHT, wh.scenario) : null;
   const withheld = values.tvaRetenue > 0 || values.serviceWithholding > 0;
-  const lateDays = current?.due ? daysOverdue(current.due) : 0;
+  const lateDays = current?.daysLate ?? (current?.due ? daysOverdue(current.due) : 0);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

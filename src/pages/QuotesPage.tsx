@@ -3,6 +3,7 @@ import { usePermissions } from '@/lib/use-permissions';
 import { useNavigate } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import ConfirmModal from '@/components/ConfirmModal';
+import ConfirmRow from '@/components/ConfirmRow';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
 import { removeQuote } from '@/lib/api/quotes';
@@ -21,6 +22,8 @@ export default function QuotesPage() {
   const { showToast, quotes, setQuotes, orgId, loading } = useApp();
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  // The copy just made: it stays in the list (« Brouillons ») with its green line and « Annuler »
+  const [copy, setCopy] = useState<{ id: string; from: string } | null>(null);
   const navigate = useNavigate();
 
   // From the command box (PRO-162): a new quote, maybe for a client
@@ -30,7 +33,8 @@ export default function QuotesPage() {
     return 'navigated';
   }, !loading);
 
-  // A new draft with the same client, subject and lines, dated today
+  // A new draft with the same client, subject and lines, dated today. No page change and no
+  // floating toast: the draft shows in « Brouillons » with a green line whose « Annuler » deletes it.
   async function duplicateQuote(id: string, e?: React.MouseEvent) {
     e?.stopPropagation();
     const quote = quotes.find(q => q.id === id);
@@ -48,14 +52,24 @@ export default function QuotesPage() {
       });
       const newId = created.id;
       setQuotes(prev => prev.some(q => q.id === newId) ? prev : [created, ...prev]);
-      showToast(`Brouillon ${newId} créé à partir de ${id}`);
-      navigate(`/quotes/${newId}`);
+      setCopy({ id: newId, from: id });
     } catch (err) {
       console.error('[duplicateQuote] failed:', err);
       showToast('Impossible de dupliquer le devis. Veuillez réessayer.', true);
     } finally {
       setDuplicating(null);
     }
+  }
+
+  async function undoCopy(newId: string) {
+    try {
+      await removeQuote(orgId, newId);
+    } catch (err) {
+      console.error('[undoCopy] failed:', err);
+      throw new Error('La copie n’a pas pu être supprimée. Réessayez.');
+    }
+    setQuotes(prev => prev.filter(q => q.id !== newId));
+    setCopy(null);
   }
 
   function handleDelete(id: string, e?: React.MouseEvent) {
@@ -102,6 +116,10 @@ export default function QuotesPage() {
           onDuplicate={id => void duplicateQuote(id)}
           onDelete={id => handleDelete(id)}
           duplicating={duplicating !== null}
+          notice={copy && {
+            quoteId: copy.id,
+            node: <ConfirmRow key={copy.id} text={`${copy.id} créé à partir de ${copy.from}`} onUndo={() => undoCopy(copy.id)} onExpire={() => setCopy(null)} />,
+          }}
         />
       </Page>
       {deleteId && (
