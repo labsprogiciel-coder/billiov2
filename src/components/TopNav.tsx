@@ -14,16 +14,29 @@ import { usePermissions } from '@/lib/use-permissions';
 import { useModules } from '@/lib/use-modules';
 import { PLAN_LABELS, minPlanForFeature, type Feature } from '@/lib/plans';
 import { ACCOUNTING_MENU, SALES_MENU, isLinkActive, type MenuGroup, type MenuLink } from '@/lib/nav';
+import { useMenuBadges } from '@/lib/use-menu-badges';
+import type { AreaBadge, MenuHint } from '@/lib/menu-badges';
+
+/** The pill after an area's name: orange when things wait, red when something is late. */
+function AreaPill({ badge }: { badge: AreaBadge | null }) {
+  if (!badge) return null;
+  return (
+    <span className={`tn-count${badge.tone === 'wait' ? ' wait' : ''}`} aria-label={badge.label} title={badge.label}>
+      {badge.count > 99 ? '99+' : badge.count}
+    </span>
+  );
+}
 
 export default function TopNav({ onLogout }: { onLogout: () => void }) {
-  const { invoices, hasFeature } = useApp();
+  const { hasFeature } = useApp();
   // The accounting area: admins and accountants (PRO-180)
   const { postable: seesAccounting } = usePermissions();
   const { pathname } = useLocation();
   const { accounting: accountingOn } = useModules();
   const [locked, setLocked] = useState<Feature | null>(null);
 
-  const overdue = useMemo(() => invoices.filter(i => i.status === 'overdue').length, [invoices]);
+  // What waits, on the area names and in their menus (lot 4)
+  const badges = useMenuBadges();
   const salesActive = pathname.startsWith('/invoices') || pathname.startsWith('/quotes') || pathname.startsWith('/payments');
   // Every page stays reachable, À-nouveaux included once adopted (to see them)
   const accountingMenu: MenuGroup[] = ACCOUNTING_MENU;
@@ -41,7 +54,7 @@ export default function TopNav({ onLogout }: { onLogout: () => void }) {
           <NavLink to="/dashboard" className={({ isActive }) => `tn-link${isActive ? ' on' : ''}`}>Tableau de bord</NavLink>
           <AreaMenu
             label="Facturation" to="/invoices" active={salesActive}
-            badge={overdue > 0 ? <span className="tn-count" aria-label={`${overdue} en retard`}>{overdue}</span> : undefined}
+            badge={<AreaPill badge={badges.sales} />} hints={badges.hints}
             groups={[{ title: '', links: SALES_MENU }]}
             hasFeature={hasFeature} onLocked={setLocked}
           />
@@ -50,6 +63,7 @@ export default function TopNav({ onLogout }: { onLogout: () => void }) {
           {accountingOn && seesAccounting && (
             <AreaMenu
               label="Comptabilité" to={accountingMenu[0].links[0].to} active={pathname.startsWith('/accounting')}
+              badge={<AreaPill badge={badges.accounting} />} hints={badges.hints}
               groups={accountingMenu} wide
               hasFeature={hasFeature} onLocked={setLocked}
             />
@@ -84,8 +98,8 @@ function useMenuKeys(open: boolean, menuRef: React.RefObject<HTMLElement | null>
   }, [open, menuRef, close]);
 }
 
-function AreaMenu({ label, to, active, badge, groups, wide, hasFeature, onLocked }: {
-  label: string; to: string; active: boolean; badge?: ReactNode; groups: MenuGroup[]; wide?: boolean;
+function AreaMenu({ label, to, active, badge, hints, groups, wide, hasFeature, onLocked }: {
+  label: string; to: string; active: boolean; badge?: ReactNode; hints?: Record<string, MenuHint>; groups: MenuGroup[]; wide?: boolean;
   hasFeature: (f: Feature) => boolean; onLocked: (f: Feature) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -159,6 +173,8 @@ function AreaMenu({ label, to, active, badge, groups, wide, hasFeature, onLocked
               {g.links.map(link => {
                 const isLocked = !!link.feature && !hasFeature(link.feature);
                 const current = isLinkActive(link.to, pathname, search);
+                // What waits on that page, else its usual line
+                const waits = isLocked ? undefined : hints?.[link.to];
                 return (
                   <button
                     key={link.to}
@@ -176,7 +192,7 @@ function AreaMenu({ label, to, active, badge, groups, wide, hasFeature, onLocked
                         </span>
                       )}
                     </span>
-                    <span className="tn-mi-hint">{link.hint}</span>
+                    <span className={`tn-mi-hint${waits ? ` ${waits.tone}` : ''}`}>{waits?.text ?? link.hint}</span>
                   </button>
                 );
               })}

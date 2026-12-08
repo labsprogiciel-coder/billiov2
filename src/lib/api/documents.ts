@@ -3,6 +3,11 @@
 // (POST /api/documents/:id/read, worker/documents.ts), which writes the values read with their confidence.
 // The database stamps who uploaded and who corrected; the app never sends them, nor any confidence.
 //
+// Deleting puts a document in the « Corbeille » for 15 days (20261214_document_trash.sql): trashDocument and
+// restoreDocument; fetchTrash lists it for owners and admins, and first removes the files of the documents
+// whose 15 days are over (the database erases the rows and queues their files: only the Storage API removes
+// a file). Nothing deletes a row directly any more.
+//
 // Demo mode (VITE_MOCK_AUTH): documents kept in memory, files as object URLs, and a fake reading after ~800 ms
 // that gives plausible values with one amount read with a low confidence, so « corrigez-le » shows.
 
@@ -15,12 +20,13 @@ import {
   type DocKind, type DocumentPatch, type FieldKey, type FieldMeta, type FieldMetas, type ReadStatus,
   type ReadValues, type VaultDocument, type VaultLink, type VaultLinks,
 } from '@/lib/vault';
+import { trashRefusal, type TrashedDocument } from '@/lib/vault-trash';
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
 
 /** A refusal of the documents table's checks becomes an Error with its French message; anything else is kept. */
 function asUserError(error: unknown): unknown {
-  const message = documentRefusal(error);
+  const message = documentRefusal(error) ?? trashRefusal(error);
   return message ? new Error(message, { cause: error }) : error;
 }
 const BUCKET = 'documents';
@@ -74,6 +80,11 @@ export function dbToDocument(row: Record<string, unknown>): VaultDocument {
   };
 }
 
+/** A row of the trash (list_trashed_documents). */
+export function dbToTrashed(row: Record<string, unknown>): TrashedDocument {
+  return { ...dbToDocument(row), deletedAt: String(row.deleted_at ?? '') };
+}
+
 // ---- demo mode ---------------------------------------------------------------------------------------------------
 
 const mockFiles = new Map<string, string>();
@@ -124,6 +135,7 @@ function mockSeed(): VaultDocument[] {
 }
 
 let mockDocs: VaultDocument[] | null = null;
+const mockTrash: TrashedDocument[] = [];
 const mockList = () => (mockDocs ??= mockSeed());
 const mockStamp = (): FieldMeta => ({ source: 'user', confidence: null, p_null: null, by: 'mock-user', by_name: MOCK_TEAM[0]?.name ?? null, at: mockNow() });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -264,22 +276,63 @@ export async function updateDocument(orgId: string, id: string, patch: DocumentP
   return dbToDocument(data[0] as Record<string, unknown>);
 }
 
-/** Admins: removes the row, then the file. */
-export async function removeDocument(orgId: string, doc: VaultDocument): Promise<void> {
+/** Owners and admins: puts the document in the trash (15 days). Returns when it was put there. */
+export async function trashDocument(orgId: string, id: string): Promise<string> {
   if (MOCK) {
     const list = mockList();
-    const i = list.findIndex(x => x.id === doc.id);
-    if (i >= 0) list.splice(i, 1);
-    const url = mockFiles.get(doc.filePath);
-    if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
-    mockFiles.delete(doc.filePath);
-    return;
+    const i = list.findIndex(x => x.id === id);
+    if (i < 0) throw new Error('Ce document est introuvable : il a peut-être déjà été supprimé.');
+    const [doc] = list.splice(i, 1);
+    const deletedAt = mockNow();
+    mockTrash.unshift({ ...doc!, deletedAt });
+    return deletedAt;
   }
-  const { data, error } = await supabase.from('documents').delete().eq('org_id', orgId).eq('id', doc.id).select('id');
+  const { data, error } = await supabase.rpc('trash_document', { p_id: id });
+  if (error) throw asUserError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || String(row.org_id) !== orgId || !row.deleted_at) throw new Error('Le document n’a pas été supprimé. Réessayez.');
+  return String(row.deleted_at);
+}
+
+/** Owners and admins: takes a document back from the trash, as it was. */
+export async function restoreDocument(orgId: string, id: string): Promise<VaultDocument> {
+  if (MOCK) {
+    const i = mockTrash.findIndex(x => x.id === id);
+    if (i < 0) throw new Error('Ce document est introuvable : il a peut-être déjà été supprimé.');
+    const doc: VaultDocument & { deletedAt?: string } = { ...mockTrash.splice(i, 1)[0]! };
+    delete doc.deletedAt;
+    mockList().unshift(doc);
+    return { ...doc };
+  }
+  const { data, error } = await supabase.rpc('restore_document', { p_id: id });
+  if (error) throw asUserError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || String(row.org_id) !== orgId || row.deleted_at) throw new Error('Le document n’a pas été restauré. Réessayez.');
+  return dbToDocument(row);
+}
+
+/**
+ * Owners and admins: removes the files of the documents erased after their 15 days (best effort: a file
+ * that can't be removed stays queued for the next time), then lists the trash, newest first.
+ */
+export async function fetchTrash(orgId: string): Promise<TrashedDocument[]> {
+  if (MOCK) return mockTrash.map(d => ({ ...d }));
+  await removePurgedFiles(orgId).catch(err => console.warn('[fetchTrash] files of erased documents not removed:', err));
+  const { data, error } = await supabase.rpc('list_trashed_documents', { p_org: orgId });
   if (error) throw error;
-  if (!data?.length) throw new Error('Seuls les administrateurs peuvent supprimer un document.');
-  const rm = await supabase.storage.from(BUCKET).remove([doc.filePath]);
-  if (rm.error) console.warn('[removeDocument] file not removed:', rm.error.message);
+  return ((data ?? []) as Record<string, unknown>[]).map(dbToTrashed);
+}
+
+async function removePurgedFiles(orgId: string): Promise<void> {
+  const { data, error } = await supabase.rpc('purge_trashed_documents', { p_org: orgId });
+  if (error) throw error;
+  const paths = ((data ?? []) as unknown[]).map(String).filter(p => p.startsWith(`${orgId}/`));
+  if (!paths.length) return;
+  const rm = await supabase.storage.from(BUCKET).remove(paths);
+  if (rm.error) throw rm.error;
+  // The database forgets only the paths whose file is really gone
+  const ok = await supabase.rpc('confirm_document_file_removals', { p_paths: paths });
+  if (ok.error) throw ok.error;
 }
 
 /** A link to the file for a minute (the bucket is private); with `downloadAs`, the browser saves it. */
@@ -304,8 +357,11 @@ export function subscribeDocuments(
   const ch = supabase
     .channel(`documents:${orgId}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'documents', filter: `org_id=eq.${orgId}` }, ({ eventType, new: n, old: o }) => {
+      const row = n as Record<string, unknown>;
       if (eventType === 'DELETE') on({ type: 'delete', id: String((o as Record<string, unknown>).id) });
-      else on({ type: 'upsert', doc: dbToDocument(n as Record<string, unknown>) });
+      // put in the trash: gone from the list
+      else if (row.deleted_at) on({ type: 'delete', id: String(row.id) });
+      else on({ type: 'upsert', doc: dbToDocument(row) });
     })
     .subscribe();
   return () => { supabase.removeChannel(ch); };

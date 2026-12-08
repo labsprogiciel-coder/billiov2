@@ -1,0 +1,71 @@
+/* Coffre, lot 4 (board « Coffre »): the figure cards that filter, the chips above the table, two-line
+   cells, the doubtful value corrected in place, « Rattacher à… » and its floating list, and the green
+   line laid over its row (as on the Stock list, StockPage.css). Tokens only; nothing wraps. */
+
+/* ── Cards ── */
+.vault-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.vault-card { display: grid; gap: 4px; align-content: start; min-width: 0; padding: 12px 14px; background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); font: inherit; text-align: left; color: var(--color-text-primary); }
+.vault-card-btn { cursor: pointer; }
+.vault-card-btn:hover { border-color: var(--color-border-secondary); box-shadow: var(--shadow-sm); }
+.vault-card-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.vault-card-btn[aria-pressed="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.vault-card-label { font-size: var(--fs-xs); color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vault-card-value { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.vault-card-value b { font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.vault-card-value small { font-size: var(--fs-xs); color: var(--color-text-tertiary); }
+.vault-card-delta { line-height: 1; }
+.vault-card-note { font-size: var(--fs-2xs); color: var(--color-text-tertiary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Table box: the chips sit in it, above the table ── */
+.vault-table { background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); overflow: hidden; }
+.vault-table > .dt { border: 0; border-radius: 0; }
+.vault-toolbar .dt-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.vault-toolbar .dt-search input { min-width: 160px; }
+
+/* ── Cells ── */
+.vault-two { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; line-height: 1.25; vertical-align: middle; }
+.vault-cell { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vault-name { font-weight: 700; color: var(--color-text-primary); }
+.vault-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vault-linked { max-width: 220px; color: var(--color-text-secondary); }
+.vault-kind { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 4px; font-size: var(--fs-2xs); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; background: var(--color-background-secondary); color: var(--color-text-secondary); }
+.vault-kind.k-recu, .vault-kind.k-facture_fournisseur { background: var(--brand-tint); color: var(--brand); }
+.vault-ib { justify-content: flex-end; width: 100%; }
+
+/* The value read with a doubt: amber, « à vérifier », a click away from a field */
+.vault-inline { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--status-partial-border); border-radius: var(--border-radius-sm, 6px); background: var(--status-partial-tint); font: inherit; font-weight: 600; color: var(--color-text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+button.vault-inline { cursor: pointer; }
+button.vault-inline:hover { border-color: var(--status-partial); }
+button.vault-inline:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.vault-inline-text { overflow: hidden; text-overflow: ellipsis; }
+.vault-inline-tag { flex: none; font-size: var(--fs-2xs); font-weight: 600; color: var(--status-partial); }
+.vault-inline.editing { position: relative; padding: 0; border: 0; background: none; }
+.vault-inline-input { width: 130px; padding: 3px 8px; font-size: var(--fs-sm); text-align: right; }
+.vault-inline-err { position: absolute; top: calc(100% + 2px); right: 0; z-index: 2; padding: 2px 6px; border-radius: 4px; background: var(--status-late-tint); color: var(--status-late); font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; }
+
+/* « Rattacher à… ▾ » and its list */
+.vault-pick { display: block; min-width: 0; }
+.vault-pick-btn { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; max-width: 200px; padding: 3px 8px; border: 1px solid var(--brand); border-radius: var(--border-radius-sm, 6px); background: var(--color-background-primary); color: var(--brand); font: inherit; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.vault-pick-btn:hover, .vault-pick-btn[aria-expanded="true"] { background: var(--brand-tint); }
+.vault-pick-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.vault-pick-pop { position: fixed; z-index: 60; display: flex; flex-direction: column; background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); box-shadow: var(--shadow-md); overflow: hidden; }
+.vault-pick-input { margin: 8px; padding: 5px 8px; border: 1px solid var(--brand); border-radius: var(--border-radius-sm, 6px); font: inherit; font-size: var(--fs-sm); color: var(--color-text-primary); background: var(--color-background-primary); outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+.vault-pick-list { list-style: none; margin: 0; padding: 0 0 4px; max-height: 280px; overflow-y: auto; }
+.vault-pick-opt { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; font-size: var(--fs-sm); cursor: pointer; }
+.vault-pick-opt.active { background: var(--brand-tint); }
+.vault-pick-title, .vault-pick-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vault-pick-sub { font-size: var(--fs-2xs); color: var(--color-text-tertiary); }
+.vault-pick-hint { margin: 0; padding: 0 10px 8px; font-size: var(--fs-2xs); color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── The green line covers the whole row it replaces ── */
+.dt-table tr:has(.vault-line) { position: relative; }
+.vault-line-space { display: block; height: 34px; }
+.vault-covered { visibility: hidden; }
+.vault-line { position: absolute; inset: 0; display: flex; }
+.vault-line .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.vault-line .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.vault-line .confirm-main, .vault-line .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 760px) {
+  .vault-cards { grid-template-columns: minmax(0, 1fr); }
+}

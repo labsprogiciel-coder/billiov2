@@ -1,0 +1,32 @@
+/* Fiscalité, lot 4: the « Échéances fiscales » table under the figures — two-line
+   cells (label, then the computation), the date with its « J-n », « Marquer
+   déclarée » on the row, and the green « Annuler » line laid over its row (as on
+   the Devis and Stock lists). Nothing wraps. Tokens only. */
+
+.tax-deadlines { margin-bottom: 20px; }
+.tax-deadlines-title {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 8px;
+  font-size: var(--fs-sm); font-weight: 700; color: var(--color-text-primary); white-space: nowrap;
+}
+
+.tax-two { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; line-height: 1.25; vertical-align: middle; }
+.tax-cell { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tax-sub { font-size: var(--fs-xs); color: var(--color-text-secondary); }
+.tax-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* « 15/12 · J-8 »: red when late, amber within 45 days, grey further or declared */
+.tax-due { white-space: nowrap; color: var(--color-text-secondary); }
+.tax-due.overdue { color: var(--status-late); font-weight: 600; }
+.tax-due.pending { color: var(--status-partial); font-weight: 600; }
+
+.tax-next { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; white-space: nowrap; }
+.tax-next .btn { white-space: nowrap; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.tax-confirm) { position: relative; }
+.tax-confirm-space { display: block; height: 34px; }
+.tax-covered { visibility: hidden; }
+.tax-confirm { position: absolute; inset: 0; display: flex; }
+.tax-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.tax-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.tax-confirm .confirm-main, .tax-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

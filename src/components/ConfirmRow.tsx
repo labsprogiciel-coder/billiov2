@@ -10,7 +10,7 @@
 
 import { useEffect, useState, type FocusEvent, type ReactNode } from 'react';
 import Icon from '@/components/Icon';
-import { useUndoable, UNDO_DELAY_MS } from '@/lib/use-undoable';
+import { useUndoable, UNDO_DELAY_MS, type Countdown } from '@/lib/use-undoable';
 
 export interface ConfirmRowProps {
   /** What was done, e.g. « Paiement de 150 000 F CFA enregistré ». */
@@ -21,6 +21,11 @@ export interface ConfirmRowProps {
   onUndo?: () => void | Promise<void>;
   onExpire: () => void;
   delay?: number;
+  /**
+   * The page's countdown (src/lib/use-deferred.ts), when the action must happen even if the line
+   * leaves the screen: the line then only pauses it and stops it on « Annuler ».
+   */
+  countdown?: Countdown;
   /** Renders a <tr> with one cell over this many columns; without it, a block. */
   colSpan?: number;
   className?: string;
@@ -28,8 +33,8 @@ export interface ConfirmRowProps {
 
 const noop = () => {};
 
-export default function ConfirmRow({ text, sub, onUndo, onExpire, delay = UNDO_DELAY_MS, colSpan, className }: ConfirmRowProps) {
-  const { busy, error, undo, hold, release } = useUndoable({ onUndo: onUndo ?? noop, onExpire, delay });
+export default function ConfirmRow({ text, sub, onUndo, onExpire, delay = UNDO_DELAY_MS, countdown, colSpan, className }: ConfirmRowProps) {
+  const { busy, error, undo, hold, release } = useUndoable({ onUndo: onUndo ?? noop, onExpire, delay, countdown });
   const [announce, setAnnounce] = useState(false);
   useEffect(() => { const t = setTimeout(() => setAnnounce(true), 0); return () => clearTimeout(t); }, []);
 

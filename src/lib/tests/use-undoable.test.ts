@@ -42,6 +42,22 @@ describe('createCountdown', () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  it('restart runs the whole delay again, even once stopped, still held', () => {
+    const done = vi.fn();
+    const c = createCountdown(8000, done);
+    vi.advanceTimersByTime(5000);
+    c.stop();
+    c.hold('hover');
+    c.restart();
+    vi.advanceTimersByTime(60000);
+    expect(done).not.toHaveBeenCalled();
+    c.release('hover');
+    vi.advanceTimersByTime(7999);
+    expect(done).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
   it('never fires once stopped', () => {
     const done = vi.fn();
     const c = createCountdown(8000, done);
@@ -123,6 +139,46 @@ describe('useUndoable', () => {
     expect(onExpire).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1); });
     expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useUndoable with the page’s countdown', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  let api: Undoable;
+  function Probe(props: UndoableOptions) { api = useUndoable(props); return null; }
+  const mount = (props: UndoableOptions) => act(() => { root.render(h(Probe, props)); });
+  beforeEach(() => { host = document.createElement('div'); root = createRoot(host); });
+  afterEach(() => { act(() => root.unmount()); });
+
+  it('holds it while hovered, and lets it run on once the line leaves the screen', () => {
+    const done = vi.fn();
+    const onExpire = vi.fn();
+    const countdown = createCountdown(UNDO_DELAY_MS, done);
+    mount({ onUndo: vi.fn(), onExpire, countdown });
+    act(() => { api.hold('hover'); vi.advanceTimersByTime(30000); });
+    expect(done).not.toHaveBeenCalled();
+    // The row is filtered out while hovered: the line goes, its hold with it
+    act(() => root.unmount());
+    root = createRoot(host);
+    vi.advanceTimersByTime(UNDO_DELAY_MS);
+    expect(done).toHaveBeenCalledTimes(1);
+    // the page expires the action, not the line
+    expect(onExpire).not.toHaveBeenCalled();
+  });
+
+  it('stops it on « Annuler », and runs it again from the start if « Annuler » fails', async () => {
+    const done = vi.fn();
+    const countdown = createCountdown(UNDO_DELAY_MS, done);
+    mount({ onUndo: vi.fn().mockRejectedValueOnce(new Error('Trop tard')).mockResolvedValueOnce(undefined), onExpire: vi.fn(), countdown });
+    act(() => { vi.advanceTimersByTime(UNDO_DELAY_MS - 1000); });
+    await act(async () => { await api.undo(); });
+    expect(api.error).toBe('Trop tard');
+    act(() => { vi.advanceTimersByTime(UNDO_DELAY_MS - 1); });
+    expect(done).not.toHaveBeenCalled();
+    await act(async () => { await api.undo(); });
+    act(() => { vi.advanceTimersByTime(30000); });
+    expect(done).not.toHaveBeenCalled();
   });
 });
 

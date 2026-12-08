@@ -1895,6 +1895,8 @@ html[data-ui="v2"] .page-section { display: none; }
 .tn-link.on, .tn-area.on .tn-link { color: var(--nav-fg-active); border-bottom-color: var(--nav-accent); }
 .tn-link:focus-visible, .tn-toggle:focus-visible, .tn-brand:focus-visible, .tn-avatar-btn:focus-visible { outline: 2px solid var(--nav-accent); outline-offset: -2px; }
 .tn-count { font-size: var(--fs-2xs); font-weight: 700; background: var(--status-late); color: #fff; border-radius: 9px; padding: 0 6px; line-height: 16px; }
+/* Lot 4: orange while things wait, red (above) once something is late */
+.tn-count.wait { background: var(--status-partial); }
 .tn-area { position: relative; display: flex; align-items: stretch; }
 .tn-area.on { box-shadow: inset 0 -3px 0 var(--nav-accent); }
 .tn-area .tn-link { padding-right: 2px; }
@@ -1924,7 +1926,10 @@ html[data-ui="v2"] .page-section { display: none; }
 .tn-mi.on { background: var(--brand-tint); box-shadow: inset 3px 0 0 var(--brand); }
 .tn-mi.on .tn-mi-label { color: var(--brand); }
 .tn-mi-label { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
-.tn-mi-hint { color: var(--color-text-tertiary); font-size: var(--fs-xs); }
+.tn-mi-hint { color: var(--color-text-tertiary); font-size: var(--fs-xs); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A page's hint that says what waits there (lot 4) */
+.tn-mi-hint.wait { color: var(--status-partial); font-weight: 600; }
+.tn-mi-hint.late { color: var(--status-late); font-weight: 600; }
 .tn-mi.danger .tn-mi-label { color: var(--status-late); }
 .tn-sep { height: 1px; background: var(--color-border-tertiary); margin: 4px 6px; }
 .tn-who { padding: 8px 10px 10px; border-bottom: 1px solid var(--color-border-tertiary); margin-bottom: 4px; display: grid; gap: 1px; }

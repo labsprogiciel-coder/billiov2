@@ -5,9 +5,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import {
-  documentUrl, fetchDocument, fetchDocuments, removeDocument, requestReading, subscribeDocuments,
-  updateDocument, uploadDocument,
+  documentUrl, fetchDocument, fetchDocuments, fetchTrash, requestReading, restoreDocument, subscribeDocuments,
+  trashDocument, updateDocument, uploadDocument,
 } from '@/lib/api/documents';
+import type { TrashedDocument } from '@/lib/vault-trash';
 import { clientDocumentUrl, fetchClientDocuments } from '@/lib/api/client-documents';
 import { fetchSupplierBills } from '@/lib/api/accounting';
 import { KYB_DOCS, type ClientDocument } from '@/lib/kyb';
@@ -32,13 +33,25 @@ export interface DocumentsApi {
   uploadMany: (files: File[], opts?: UploadOptions) => Promise<void>;
   /** Number of files of the current import still being processed. */
   queued: number;
-  /** Corrects one value from what the user typed. Returns true when saved. */
-  correct: (doc: VaultDocument, key: FieldKey, raw: string) => Promise<boolean>;
-  link: (doc: VaultDocument, link: VaultLink) => Promise<boolean>;
+  /**
+   * Corrects one value from what the user typed. Returns true when saved. `silent`: no « Correction
+   * enregistrée » toast (the Coffre's row shows it in place); a refusal still says why.
+   */
+  correct: (doc: VaultDocument, key: FieldKey, raw: string, opts?: { silent?: boolean }) => Promise<boolean>;
+  /** `silent`: no « Document rattaché » toast (the Coffre's row turns into a green line instead). */
+  link: (doc: VaultDocument, link: VaultLink, opts?: { silent?: boolean }) => Promise<boolean>;
   unlink: (doc: VaultDocument, key: LinkKey) => Promise<boolean>;
   /** Runs the automatic reading again. */
   reread: (doc: VaultDocument) => Promise<boolean>;
-  remove: (doc: VaultDocument) => Promise<boolean>;
+  /**
+   * « Supprimer »: puts the document in the trash for 15 days (owners and admins). Returns it as it is
+   * there, or null when it failed (the reason is shown).
+   */
+  trash: (doc: VaultDocument) => Promise<TrashedDocument | null>;
+  /** Takes a document back from the trash. Throws with the French reason (for « Annuler »). */
+  restore: (doc: VaultDocument) => Promise<VaultDocument>;
+  /** The trash (owners and admins, with `trash: true`), newest first; null when it isn't read. */
+  trashed: TrashedDocument[] | null;
   /** A fresh signed URL (1 min) for the preview. */
   url: (doc: VaultDocument) => Promise<string>;
   /** Opens the file in a new tab, or saves it. */
@@ -57,6 +70,8 @@ export interface DocumentsOptions {
   supplierBills?: boolean;
   /** false: nothing is fetched (the organisation's plan has no Coffre). Default true. */
   enabled?: boolean;
+  /** true: also read the trash (the Coffre, for owners and admins). Default false. */
+  trash?: boolean;
 }
 
 const kybLabel = (docType: string) =>
@@ -77,6 +92,8 @@ export function useDocuments(opts: DocumentsOptions = {}): DocumentsApi {
   const [failed, setFailed] = useState(false);
   const [queued, setQueued] = useState(0);
   const [seq, setSeq] = useState(0);
+  const withTrash = !!opts.trash;
+  const [trashed, setTrashed] = useState<TrashedDocument[] | null>(null);
 
   useEffect(() => {
     if (!orgId || !enabled) return;
@@ -96,6 +113,16 @@ export function useDocuments(opts: DocumentsOptions = {}): DocumentsApi {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [orgId, seq, enabled, ownKyb, withBills]);
+
+  // The trash is an extra too: the Coffre opens without it (no « Corbeille » chip then)
+  useEffect(() => {
+    if (!orgId || !enabled || !withTrash) return;
+    let live = true;
+    fetchTrash(orgId)
+      .then(t => { if (live) setTrashed(t); })
+      .catch(err => { console.warn('[documents] trash not read:', err); if (live) setTrashed(null); });
+    return () => { live = false; };
+  }, [orgId, seq, enabled, withTrash]);
 
   const put = useCallback((d: VaultDocument) => setVault(prev => {
     const i = prev.findIndex(x => x.id === d.id);
@@ -213,16 +240,16 @@ export function useDocuments(opts: DocumentsOptions = {}): DocumentsApi {
     docs, loading, failed, supplierBills, queued,
     reload: () => { setLoading(true); setSeq(s => s + 1); },
     uploadMany,
-    correct: async (doc, key, raw) => {
+    correct: async (doc, key, raw, { silent } = {}) => {
       const parsed = parseFieldInput(key, raw);
       if ('error' in parsed) { showToast(parsed.error, true); return false; }
       const ok = await save(doc, correctionPatch(doc, key, parsed.value), 'Correction');
-      if (ok) showToast('Correction enregistrée');
+      if (ok && !silent) showToast('Correction enregistrée');
       return ok;
     },
-    link: async (doc, link) => {
+    link: async (doc, link, { silent } = {}) => {
       const ok = await save(doc, linkPatch(link), 'Rattachement');
-      if (ok) showToast('Document rattaché');
+      if (ok && !silent) showToast('Document rattaché');
       return ok;
     },
     unlink: async (doc, key) => save(doc, { [LINK_COLUMN[key]]: null } as DocumentPatch, 'Rattachement'),
@@ -235,9 +262,30 @@ export function useDocuments(opts: DocumentsOptions = {}): DocumentsApi {
         return fail(err, 'Lecture');
       }
     },
-    remove: async doc => {
-      try { await removeDocument(orgId, doc); drop(doc.id); showToast('Document supprimé'); return true; }
-      catch (err) { return fail(err, 'Suppression'); }
+    trashed,
+    trash: async doc => {
+      try {
+        const deletedAt = await trashDocument(orgId, doc.id);
+        const gone: TrashedDocument = { ...doc, deletedAt };
+        drop(doc.id);
+        setTrashed(prev => (prev ? [gone, ...prev.filter(x => x.id !== doc.id)] : prev));
+        return gone;
+      } catch (err) {
+        fail(err, 'Suppression');
+        return null;
+      }
+    },
+    restore: async doc => {
+      let back: VaultDocument;
+      try {
+        back = await restoreDocument(orgId, doc.id);
+      } catch (err) {
+        console.error('[documents] restore', err);
+        throw new Error(err instanceof Error && err.message ? err.message : 'Le document n’a pas été restauré. Réessayez.');
+      }
+      put(back);
+      setTrashed(prev => (prev ? prev.filter(x => x.id !== doc.id) : prev));
+      return back;
     },
     url: async doc => {
       if (doc.source === 'kyb') {

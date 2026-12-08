@@ -1,0 +1,35 @@
+/* Journaux, lot 4: two-line « Libellé » cells, the draft's button and « ⋯ » in the
+   last column, and the green « Annuler » line laid over its row (as on the Devis
+   and Stock lists). Nothing wraps. Tokens only. */
+
+.jrn-nowrap { white-space: nowrap; }
+.jrn-two { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; line-height: 1.25; vertical-align: middle; }
+.jrn-cell { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jrn-sub { font-size: var(--fs-xs); color: var(--color-text-secondary); }
+.jrn-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.jrn-done { white-space: nowrap; font-size: var(--fs-xs); color: var(--status-paid); }
+.jrn-ok { color: var(--status-paid); }
+.jrn-ko { color: var(--status-late); }
+
+/* Suite: « Comptabiliser » or « Écart … · Corriger », then « ⋯ » */
+.jrn-next { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; white-space: nowrap; }
+.jrn-next .btn { white-space: nowrap; }
+.jrn-gap { color: var(--status-late); border-color: var(--status-late-border); }
+.jrn-gap:hover, .jrn-gap:focus-visible { background: var(--status-late-tint); }
+
+/* A post or delete that could not be sent */
+.jrn-failure {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 9px 12px;
+  border: 1px solid var(--status-late-border); border-radius: var(--border-radius-md);
+  background: var(--status-late-tint); color: var(--status-late); font-size: var(--fs-sm);
+}
+.jrn-failure > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.jrn-confirm) { position: relative; }
+.jrn-confirm-space { display: block; height: 34px; }
+.jrn-covered { visibility: hidden; }
+.jrn-confirm { position: absolute; inset: 0; display: flex; }
+.jrn-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.jrn-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.jrn-confirm .confirm-main, .jrn-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
