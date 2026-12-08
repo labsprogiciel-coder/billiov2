@@ -73,10 +73,20 @@ describe('InvoiceSide', () => {
   });
 
   it('shows the reminder line in place of the buttons', async () => {
-    await show({ actions: { onRemind: vi.fn(), onPay: vi.fn() }, reminderConfirm: h('p', { className: 'sent' }, 'Relance préparée pour SONABEL') });
+    await show({ actions: { onRemind: vi.fn(), onPay: vi.fn() }, todoConfirm: h('p', { className: 'sent' }, 'Relance préparée pour SONABEL') });
     const todo = card('À faire')!;
     expect(todo.querySelector('.sent')?.textContent).toBe('Relance préparée pour SONABEL');
     expect(buttons(todo)).toEqual([]);
+  });
+
+  it('shows a draft’s line (« Brouillon créé ») in place of « Émettre la facture »', async () => {
+    const draft = { ...late, id: 'D1', number: undefined, status: 'draft' } as Invoice;
+    app.invoices = [draft];
+    await show({ invoice: draft, amountDue: 0, paid: 0, actions: { onIssue: vi.fn() } });
+    expect(buttons(card('À faire'))).toEqual(['Émettre la facture']);
+    await show({ invoice: draft, amountDue: 0, paid: 0, actions: { onIssue: vi.fn() }, todoConfirm: h('p', { className: 'dup' }, 'Brouillon créé') });
+    expect(card('À faire')!.querySelector('.dup')?.textContent).toBe('Brouillon créé');
+    expect(buttons(card('À faire'))).toEqual([]);
   });
 
   it('offers to issue a draft', async () => {

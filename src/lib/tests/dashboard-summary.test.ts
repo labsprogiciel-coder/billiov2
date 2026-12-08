@@ -7,6 +7,9 @@ import {
 import type { Invoice } from '@/lib/schemas';
 
 const today = '2026-12-07';
+/** A payment received online, as incoming_payments gives it. */
+const online = (id: string, invoiceId: string | null, amount: number, status: 'to_check' | 'matched', receivedAt: string, externalRef = `pg_${id}`) =>
+  ({ id, invoiceId, amount, status, receivedAt, source: 'paygate' as const, externalRef, payoutStatus: externalRef.endsWith(':mismatch') ? 'none' as const : 'pending' as const });
 const NB = ' ';
 
 const figures = (over: Partial<PeriodFigures> = {}): PeriodFigures => ({
@@ -96,8 +99,8 @@ describe('waitingItems', () => {
         { invoice: { id: '49', client: 'KB' } as Invoice, balance: 200_000, daysLate: 6 },
       ],
       incoming: [
-        { id: 'p1', invoiceId: '44', amount: 450_000, status: 'to_check', receivedAt: '2026-12-06T10:00:00Z' },
-        { id: 'p2', invoiceId: '45', amount: 1, status: 'matched', receivedAt: '2026-12-06T10:00:00Z' },
+        online('p1', '44', 450_000, 'to_check', '2026-12-06T10:00:00Z'),
+        online('p2', '45', 1, 'matched', '2026-12-06T10:00:00Z'),
       ],
       invoices: [inv('d1', 'ME', 600_000, 'draft'), inv('d2', 'SO', 500_000, 'draft'), inv('d3', 'SO', 0, 'draft'), inv('x', 'SO', 9, 'pending')],
       quotes: [
@@ -117,25 +120,50 @@ describe('waitingItems', () => {
       ['Devis', 'DEV-12 · SOFITEX', `expire dans 3${NB}j · 2,4${NB}M`],
     ]);
     expect(items[0]).toMatchObject({ kind: 'remind', invoiceId: '31' });
+    expect(items[2]).toMatchObject({ key: 'reconcile-p1', kind: 'reconcile', incomingId: 'p1', amount: 450_000, settleable: true });
     expect(items[3].invoiceId).toBeUndefined();
     expect(items[5]).toMatchObject({ kind: 'quote', quoteId: 'DEV-12' });
   });
 
-  it('groups several payments to check, and opens a single draft directly', () => {
+  it('lists up to 3 payments to check one by one, and opens a single draft directly', () => {
     const items = waitingItems({
       ...base, chase: [], quotes: [],
       incoming: [
-        { id: 'p1', invoiceId: null, amount: 100_000, status: 'to_check', receivedAt: '2026-12-06T10:00:00Z' },
-        { id: 'p2', invoiceId: null, amount: 50_000, status: 'to_check', receivedAt: '2026-12-05T10:00:00Z' },
+        online('p1', null, 100_000, 'to_check', '2026-12-06T10:00:00Z'),
+        online('p2', '44', 50_000, 'to_check', '2026-12-05T10:00:00Z'),
+        online('p3', '45', 20_000, 'to_check', '2026-12-05T10:00:00Z', 'pg_9:mismatch'),
       ],
       invoices: [inv('d1', 'ME', 600_000, 'draft')],
     });
-    expect(items.map(i => [i.title, i.sub])).toEqual([
-      ['2 paiements en ligne', `à vérifier · 0,15${NB}M`],
-      ['1 brouillon prêt', `Mercure · 0,6${NB}M`],
+    expect(items.map(i => [i.key, i.title, i.sub, i.incomingId, i.settleable])).toEqual([
+      ['reconcile-p1', `0,1${NB}M reçu en ligne`, `facture à trouver · 6${NB}déc.`, 'p1', true],
+      ['reconcile-p2', `50${NB}000${NB}F reçu en ligne`, `FAC-44 · 5${NB}déc.`, 'p2', true],
+      // Paygate settled nothing: checked on the Paiements page
+      ['reconcile-p3', `20${NB}000${NB}F reçu en ligne`, `FAC-45 · 5${NB}déc.`, 'p3', false],
+      ['drafts', '1 brouillon prêt', `Mercure · 0,6${NB}M`, undefined, undefined],
     ]);
-    expect(items[1].invoiceId).toBe('d1');
+    expect(items[3].invoiceId).toBe('d1');
+  });
+
+  it('groups more than 3 payments to check into one line to the Paiements page', () => {
+    const items = waitingItems({
+      ...base, chase: [], quotes: [], invoices: [],
+      incoming: ['p1', 'p2', 'p3', 'p4'].map(id => online(id, null, 50_000, 'to_check', '2026-12-05T10:00:00Z')),
+    });
+    expect(items).toEqual([{ key: 'reconcile', kind: 'reconcile', tag: 'Rapprocher', title: '4 paiements en ligne', sub: `à vérifier · 0,2${NB}M` }]);
     expect(waitingItems({ ...base, chase: [], quotes: [], invoices: [], incoming: [] })).toEqual([]);
+  });
+
+  it('leaves out a payment tied to an invoice the user can’t see (a colleague’s), from the lines and the count', () => {
+    const colleague = online('p9', 'hidden', 600_000, 'to_check', '2026-12-05T10:00:00Z');
+    const seen = { ...base, invoiceRef: (id: string) => (id === 'hidden' ? null : `FAC-${id}`) };
+    const one = waitingItems({ ...seen, chase: [], quotes: [], invoices: [], incoming: [colleague, online('p1', null, 100_000, 'to_check', '2026-12-06T10:00:00Z')] });
+    expect(one.map(i => i.key)).toEqual(['reconcile-p1']);
+    const many = waitingItems({
+      ...seen, chase: [], quotes: [], invoices: [],
+      incoming: [colleague, ...['p1', 'p2', 'p3', 'p4'].map(id => online(id, null, 50_000, 'to_check', '2026-12-05T10:00:00Z'))],
+    });
+    expect(many).toEqual([{ key: 'reconcile', kind: 'reconcile', tag: 'Rapprocher', title: '4 paiements en ligne', sub: `à vérifier · 0,2${NB}M` }]);
   });
 
   it('counts a quote’s days left within a week', () => {

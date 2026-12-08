@@ -27,7 +27,7 @@ import { useStockLevels } from '@/lib/use-stock';
 import { addStockMovement, fetchRecentSales, stockError, type NewMovement } from '@/lib/api/stock';
 import { STOCK_CSV_HEADER, STOCK_STATE_LABEL, isSerialTracked, isTracked, stockCsvRows, stockQty, stockState, type StockLevel, type StockLevels, type StockMovement } from '@/lib/stock';
 import {
-  MOVE_SHORT, agoLine, daysLine, moveConfirmSub, moveConfirmText, qtyText, qtyWithUnit, soldLine, stockGroupOf,
+  agoLine, lastMoveText, daysLine, moveConfirmSub, moveConfirmText, qtyText, qtyWithUnit, soldLine, stockGroupOf,
   stockGroupSummary, stockRowOrder, stockStripFigures, stockStripItems, undoMovement, type StockGroup,
 } from '@/lib/stock-table';
 import { invoiceRef } from '@/lib/invoice-number';
@@ -161,9 +161,8 @@ export default function StockPage() {
 
   const lastMove = (l?: StockLevel) => {
     if (!l?.lastKind || !l.lastAt) return null;
-    const inv = l.lastInvoiceId ? invoices.find(i => i.id === l.lastInvoiceId) : undefined;
-    const doc = l.lastInvoiceId ? (inv ? invoiceRef(inv) : l.lastInvoiceId) : l.lastCreditNoteId;
-    return { main: `${MOVE_SHORT[l.lastKind]}${doc ? ` · ${doc}` : ''}`, sub: agoLine(l.lastAt) };
+    const main = lastMoveText(l, id => { const inv = invoices.find(i => i.id === id); return inv ? invoiceRef(inv) : id; });
+    return main ? { main, sub: agoLine(l.lastAt) } : null;
   };
 
   const entree = (p: Product) => (isSerialTracked(p) ? openPanel(p.id, 'receipt') : setDialog({ productId: p.id, kind: 'receipt' }));

@@ -23,8 +23,8 @@ const mockMovements: StockMovement[] = MOCK ? [
   seed('13', 1, 'receipt', 9, { supplier: 'Burkina Informatique', reference: 'Bon n° 882', serial: '5CD3471K2M' }),
   seed('13', 1, 'receipt', 9, { supplier: 'Burkina Informatique', reference: 'Bon n° 882', serial: '5CD3471K2P' }),
   seed('13', 1, 'receipt', 9, { supplier: 'Burkina Informatique', reference: 'Bon n° 882', serial: '5CD3471K2R' }),
-  seed('14', 1, 'receipt', 12, { serial: '350123456789012' }),
-  seed('14', 1, 'receipt', 12, { serial: '350123456789020' }),
+  seed('14', 1, 'receipt', 12, { supplier: 'Sahel Mobile', reference: 'BL-0451', serial: '350123456789012' }),
+  seed('14', 1, 'receipt', 12, { supplier: 'Sahel Mobile', reference: 'BL-0451', serial: '350123456789020' }),
   seed('11', 50, 'opening', 30),
   seed('12', 30, 'opening', 30),
   seed('10', 46, 'opening', 30),
@@ -54,7 +54,7 @@ function mockLevels(): StockLevels {
   const out: StockLevels = {};
   // Oldest first, so the last one seen is the latest
   for (const m of [...mockMovements].reverse()) {
-    out[m.productId] = { qty: (out[m.productId]?.qty ?? 0) + m.qty, lastAt: m.createdAt, lastKind: m.kind, lastInvoiceId: m.invoiceId, lastCreditNoteId: m.creditNoteId };
+    out[m.productId] = { qty: (out[m.productId]?.qty ?? 0) + m.qty, lastAt: m.createdAt, lastKind: m.kind, lastInvoiceId: m.invoiceId, lastCreditNoteId: m.creditNoteId, lastReference: m.reference?.trim() || undefined };
   }
   return out;
 }
@@ -79,6 +79,8 @@ export async function fetchStockLevels(orgId: string): Promise<StockLevels> {
       lastKind: (r.last_kind ?? undefined) as StockKind | undefined,
       lastInvoiceId: r.last_invoice_id ? String(r.last_invoice_id) : undefined,
       lastCreditNoteId: r.last_credit_note_id ? String(r.last_credit_note_id) : undefined,
+      // Absent before 20261219_stock_last_reference: the label then reads « Entrée » alone
+      lastReference: typeof r.last_reference === 'string' && r.last_reference.trim() ? r.last_reference.trim() : undefined,
     };
   }
   return out;

@@ -2,7 +2,7 @@
 // the figures of its strip, and what a receipt or a correction made in a dialog says and undoes.
 // Kept free of React so it can be tested.
 
-import { CORRECTION_REASONS, daysOfStockLeft, fmtQty, isTracked, stockQty, stockState, type StockKind, type StockLevels, type StockMovement, type StockState } from '@/lib/stock';
+import { CORRECTION_REASONS, daysOfStockLeft, fmtQty, isTracked, stockQty, stockState, type StockKind, type StockLevel, type StockLevels, type StockMovement, type StockState } from '@/lib/stock';
 import type { NewMovement } from '@/lib/api/stock';
 import { money } from '@/lib/dashboard-summary';
 import type { Product } from '@/lib/schemas';
@@ -59,6 +59,20 @@ export const MOVE_SHORT: Record<StockKind, string> = {
   return: 'Retour',
   correction: 'Correction',
 };
+
+/**
+ * The words of a product's last movement: « Sortie · FAC-0142 », « Retour · AV-0009 »,
+ * « Entrée · BL-0451 », or the kind alone when the movement names no document. An invoice or a
+ * credit note comes before a typed reference. Null without a last movement.
+ */
+export function lastMoveText(
+  l: Pick<StockLevel, 'lastKind' | 'lastInvoiceId' | 'lastCreditNoteId' | 'lastReference'>,
+  invoiceLabel: (id: string) => string = id => id,
+): string | null {
+  if (!l.lastKind) return null;
+  const doc = l.lastInvoiceId ? invoiceLabel(l.lastInvoiceId) : l.lastCreditNoteId || l.lastReference?.trim();
+  return `${MOVE_SHORT[l.lastKind]}${doc ? ` · ${doc}` : ''}`;
+}
 
 /** The local day (YYYY-MM-DD) of a moment. */
 const localDay = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

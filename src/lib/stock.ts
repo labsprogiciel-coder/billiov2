@@ -31,6 +31,8 @@ export interface StockLevel {
   lastKind?: StockKind;
   lastInvoiceId?: string;
   lastCreditNoteId?: string;
+  /** The reference typed with the last movement (a receipt's delivery note), when it has one. */
+  lastReference?: string;
 }
 
 /** Quantity left per product id. A tracked product without any movement has none: it counts as 0. */

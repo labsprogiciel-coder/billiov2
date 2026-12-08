@@ -11,6 +11,7 @@ import type {
   Product,
   Quote,
 } from '@/lib/schemas';
+import type { IncomingPayment } from '@/lib/api/incoming-payments';
 
 export type { InvoiceStatus as Status, Client, Invoice, ActivityKind, ActivityPart, Activity, LineItem } from '@/lib/schemas';
 
@@ -74,6 +75,19 @@ export const INITIAL_PAYMENTS: Payment[] = [
   { id: 'PAI-2047', date: '2026-06-03', client: 'TK', inv: 'INV-0041', method: 'momo', ref: 'MTN · ****5532',      amount: 720_000,   status: 'completed', source: 'manual' },
   { id: 'PAI-2046', date: '2026-06-02', client: 'AM', inv: 'INV-0039', method: 'cash', ref: 'Reçu #0208',          amount: 600_000,   status: 'completed', source: 'manual' },
   { id: 'PAI-2045', date: '2026-06-01', client: 'OT', inv: 'INV-0038', method: 'wire',  ref: 'VIR · #WV8703',    amount: 1_240_000, status: 'completed', source: 'online' },
+];
+
+// ---------------------------------------------------------------------------
+// Mock payments received online, waiting for a person (« À vérifier »): one for an open invoice, one
+// whose invoice is unknown. The demo store of src/lib/api/incoming-payments.ts starts from these.
+// ---------------------------------------------------------------------------
+
+export const MOCK_INCOMING: IncomingPayment[] = [
+  // INV-0041 has 60 000 F left to pay (PAI-2047): this payment is above it, so it waits « À vérifier »
+  { id: 'in-0002', source: 'paygate', externalRef: 'pg_7Q2M', invoiceId: 'INV-0041', amount: 80_000, commission: 800, net: 79_200,
+    status: 'to_check', detail: 'Montant supérieur au solde de la facture', paymentId: null, payoutStatus: 'pending', receivedAt: '2026-06-09T14:20:00Z' },
+  { id: 'in-0001', source: 'paygate', externalRef: 'pg_5K8D', invoiceId: null, amount: 45_000, commission: 450, net: 44_550,
+    status: 'to_check', detail: 'Facture introuvable', paymentId: null, payoutStatus: 'pending', receivedAt: '2026-06-08T09:05:00Z' },
 ];
 
 // ---------------------------------------------------------------------------

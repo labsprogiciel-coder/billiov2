@@ -8,12 +8,18 @@
 // buttons (Encaisser, Relancer, PDF) in the status cell. Encaisser opens the
 // shared payment dialog; once saved, the row turns into a green line with
 // « Annuler » for 8 s, then moves to its new group. Relancer opens the send
-// dialog over the list.
+// dialog over the list. A draft just deleted (on its page or in the editor) shows as a
+// green line in « Brouillons » for 8 s; « Annuler » takes it back from the trash.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DataTable, { SummaryStrip, type Column, type RowGroup, type StatusFilter } from '@/components/DataTable';
 import IconBar, { IconButton } from '@/components/IconBar';
+import ConfirmRow from '@/components/ConfirmRow';
 import { usePaymentFlow } from '@/lib/use-payment-flow';
+import { useDeferred } from '@/lib/use-deferred';
+import { restoreInvoiceDraft } from '@/lib/api/invoices';
+import { restoreRefusal, trashedLine } from '@/lib/invoice-trash';
+import type { Invoice } from '@/lib/schemas';
 import { useReminderFlow } from '@/lib/use-reminder-flow';
 import { invoiceWithholding, paymentDialogInvoice } from '@/lib/payment-flow';
 import { fetchLineItems } from '@/lib/api/line-items';
@@ -65,10 +71,12 @@ export interface InvoiceListProps {
   downloading: boolean;
   /** Bumped to show the late invoices (command box). */
   showLate?: number;
+  /** A draft just put in the trash: its row stays as a green line with « Annuler » for 8 s. */
+  trashed?: Invoice;
 }
 
-export default function InvoiceList({ writable, onOpen, onDownload, downloading, showLate = 0 }: InvoiceListProps) {
-  const { invoices, payments, clientsMap, userId, userRole, orgId, orgSettings } = useApp();
+export default function InvoiceList({ writable, onOpen, onDownload, downloading, showLate = 0, trashed }: InvoiceListProps) {
+  const { invoices, setInvoices, payments, clientsMap, userId, userRole, orgId, orgSettings } = useApp();
   const creditNotes = useCreditNotes();
   const creditDrafts = useCreditNoteDrafts();
   const navigate = useNavigate();
@@ -86,7 +94,23 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
   });
   const pay = usePaymentFlow({ onExpire: c => release(c.invoiceId), onUndone: c => release(c.invoiceId) });
   const remind = useReminderFlow({ onDownloadPdf: onDownload });
-  const confirming = (r: DocRow) => r.kind === 'invoice' && !!(pay.confirmation(r.id) || remind.confirmation(r.id));
+  // The drafts just put in the trash. The page keeps their countdown (the row may be filtered out
+  // meanwhile): once it runs out the row goes; nothing else to do, the draft is already in the trash.
+  const bin = useDeferred<Invoice>(() => {});
+  const { start: holdTrashed } = bin;
+  useEffect(() => { if (trashed) holdTrashed(trashed.id, trashed); }, [trashed, holdTrashed]);
+  const restore = async (inv: Invoice) => {
+    let back: Invoice;
+    try {
+      back = await restoreInvoiceDraft(orgId, inv.id);
+    } catch (err) {
+      console.error('[restoreInvoiceDraft]', err);
+      throw new Error(restoreRefusal(err));
+    }
+    setInvoices(prev => prev.some(i => i.id === back.id) ? prev : [back, ...prev]);
+  };
+  const binned = (id: string) => bin.of(id);
+  const confirming = (r: DocRow) => r.kind === 'invoice' && !!(pay.confirmation(r.id) || remind.confirmation(r.id) || binned(r.id));
   // The dialog's « Retenues » need the invoice's VAT and net amount: its lines are read first
   // (as on the invoice page), then the dialog opens. If they cannot be read, it opens without them.
   const opening = useRef<string | null>(null);
@@ -123,11 +147,19 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
   const rows = useMemo(() => {
     // Two queries: a draft issued between them shows once, as issued
     const issuedIds = new Set(creditNotes.map(c => c.id));
-    const all = docRows(invRows, [...creditDrafts.filter(d => !issuedIds.has(d.id)), ...creditNotes], invoices)
+    // A draft in the trash keeps its row, where it was, while its green line shows
+    const live = new Set(invRows.map(r => r.id));
+    const binRows = invoiceRows(bin.pending.map(d => d.item).filter(i => !live.has(i.id)), [], []);
+    const withBin = [...invRows];
+    for (const b of binRows) {
+      const at = withBin.findIndex(r => r.status === 'draft' && r.issued <= b.issued);
+      withBin.splice(at < 0 ? withBin.length : at, 0, b);
+    }
+    const all = docRows(withBin, [...creditDrafts.filter(d => !issuedIds.has(d.id)), ...creditNotes], invoices)
       .map(r => (r.kind === 'invoice' && confirmations.some(c => c.invoiceId === r.id) && held.get(r.id)) || r);
     return urgencyOrder(all.filter(r => (typeFilter === 'all' || r.kind === typeFilter)
       && (typeFilter !== 'credit' || natureFilter === 'all' || (r.kind === 'credit' && r.creditNote.nature === natureFilter))), today);
-  }, [invRows, creditDrafts, creditNotes, invoices, typeFilter, natureFilter, confirmations, held, today]);
+  }, [invRows, creditDrafts, creditNotes, invoices, typeFilter, natureFilter, confirmations, held, today, bin.pending]);
   const groups = useMemo<RowGroup<DocRow>[]>(() => GROUPS.map(g => ({
     ...g, match: r => docUrgency(r, today) === g.key, summary: rs => urgencySummary(g.key, rs),
   })), [today]);
@@ -182,9 +214,22 @@ export default function InvoiceList({ writable, onOpen, onDownload, downloading,
   const confirmCell = (r: DocRow) => r.kind === 'invoice' && (
     <>
       <span className="inv-confirm-space" aria-hidden="true" />
-      <div className="inv-confirm">{pay.renderConfirm(r.id) ?? remind.renderConfirm(r.id)}</div>
+      <div className="inv-confirm">{pay.renderConfirm(r.id) ?? remind.renderConfirm(r.id) ?? trashedConfirm(r.id)}</div>
     </>
   );
+  const trashedConfirm = (id: string) => {
+    const d = binned(id);
+    if (!d) return null;
+    return (
+      <ConfirmRow
+        key={d.n}
+        {...trashedLine(clientName(d.item.client), d.item.amount)}
+        countdown={bin.countdownOf(d)}
+        onUndo={async () => { await restore(d.item); bin.cancel(d); }}
+        onExpire={() => bin.cancel(d)}
+      />
+    );
+  };
   const cover = (cell: (r: DocRow) => ReactNode) => (r: DocRow) => (confirming(r)
     ? <span className="inv-covered" aria-hidden="true">{cell(r)}</span>
     : cell(r));

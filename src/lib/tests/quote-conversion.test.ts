@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The conversion's database calls, replaced so each failure can be staged
 const api = vi.hoisted(() => ({
-  createInvoice: vi.fn(), updateInvoice: vi.fn(), fetchInvoiceIssue: vi.fn(), removeInvoice: vi.fn(),
+  createInvoice: vi.fn(), updateInvoice: vi.fn(), fetchInvoiceIssue: vi.fn(), trashInvoiceDraft: vi.fn(),
   fetchLineItems: vi.fn(), saveLineItems: vi.fn(), deleteLineItems: vi.fn(),
   updateQuote: vi.fn(), recordInvoiceIssuanceEntry: vi.fn(),
 }));
 vi.mock('@/lib/api/invoices', () => ({
   createInvoice: api.createInvoice, updateInvoice: api.updateInvoice, fetchInvoiceIssue: api.fetchInvoiceIssue,
-  removeInvoice: api.removeInvoice, newDraftId: () => 'BR-TEST',
+  trashInvoiceDraft: api.trashInvoiceDraft, newDraftId: () => 'BR-TEST',
 }));
 vi.mock('@/lib/api/line-items', () => ({ fetchLineItems: api.fetchLineItems, saveLineItems: api.saveLineItems, deleteLineItems: api.deleteLineItems }));
 vi.mock('@/lib/api/quotes', () => ({ updateQuote: api.updateQuote }));
@@ -25,7 +25,7 @@ beforeEach(() => {
   api.fetchLineItems.mockResolvedValue([]);
   // Like the database: returns the saved draft, owned by the member named
   api.createInvoice.mockImplementation(async (_org: string, p: Record<string, unknown>) => ({ ...p, ownerName: p.ownerId === 'u-awa' ? 'Awa' : undefined }));
-  for (const f of [api.saveLineItems, api.updateQuote, api.deleteLineItems, api.removeInvoice, api.recordInvoiceIssuanceEntry]) f.mockResolvedValue(undefined);
+  for (const f of [api.saveLineItems, api.updateQuote, api.deleteLineItems, api.trashInvoiceDraft, api.recordInvoiceIssuanceEntry]) f.mockResolvedValue(undefined);
 });
 
 describe('convertQuoteToInvoice', () => {
@@ -50,7 +50,7 @@ describe('convertQuoteToInvoice', () => {
     api.fetchInvoiceIssue.mockResolvedValue({ status: 'pending', number: 'FACT-2026-0002' });
     const { invoice } = await convertQuoteToInvoice('org', quote, opts);
     expect(invoice.number).toBe('FACT-2026-0002');
-    expect(api.removeInvoice).not.toHaveBeenCalled();
+    expect(api.trashInvoiceDraft).not.toHaveBeenCalled();
     expect(api.updateQuote).toHaveBeenCalledTimes(1);   // marked invoiced, not restored
   });
 
@@ -59,7 +59,9 @@ describe('convertQuoteToInvoice', () => {
     api.fetchInvoiceIssue.mockResolvedValue({ status: 'draft' });
     await expect(convertQuoteToInvoice('org', quote, opts)).rejects.toThrow('solo_invoice_limit');
     expect(api.updateQuote).toHaveBeenLastCalledWith('org', 'DEV-1', { status: 'accepted', invoiceId: null });
-    expect(api.removeInvoice).toHaveBeenCalledWith('org', 'BR-TEST');
+    // The draft goes to the trash with its lines: no hard delete, no line deleted one by one
+    expect(api.trashInvoiceDraft).toHaveBeenCalledWith('org', expect.objectContaining({ id: 'BR-TEST', status: 'draft' }));
+    expect(api.deleteLineItems).not.toHaveBeenCalled();
   });
 
   it("changes nothing when it can't tell whether the invoice was issued", async () => {
@@ -68,6 +70,6 @@ describe('convertQuoteToInvoice', () => {
     await expect(convertQuoteToInvoice('org', quote, opts)).rejects.toBeInstanceOf(ConversionOutcomeUnknownError);
     expect(api.updateQuote).toHaveBeenCalledTimes(1);
     expect(api.deleteLineItems).not.toHaveBeenCalled();
-    expect(api.removeInvoice).not.toHaveBeenCalled();
+    expect(api.trashInvoiceDraft).not.toHaveBeenCalled();
   });
 });

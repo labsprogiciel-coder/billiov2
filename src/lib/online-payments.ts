@@ -49,3 +49,12 @@ export const paymentPageUrl = (origin: string, token: string) => `${origin.repla
 export function aliasQrFields(alias: string, country: string, invoiceNumber: string, amount: number) {
   return { alias: alias.trim().toLowerCase(), countryCode: country, qrType: 'DYNAMIC' as const, referenceLabel: invoiceNumber.slice(0, 25), amount };
 }
+
+/**
+ * Whether « Rapprocher » can settle a payment received online in place (settle_incoming_payment): one Paygate
+ * confirmed and that still waits « À vérifier ». A mismatch (money for another amount or by another route: Paygate
+ * settled nothing, no payout) is checked on the Paiements page.
+ */
+export function isSettleable(p: { source: string; status: string; externalRef: string; payoutStatus: string; amount: number }): boolean {
+  return p.source === 'paygate' && p.status === 'to_check' && !p.externalRef.endsWith(':mismatch') && p.payoutStatus !== 'none' && p.amount > 0;
+}

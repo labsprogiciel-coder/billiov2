@@ -5,7 +5,8 @@ import { useToast } from '@/context/ToastContext';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_INVOICES, INITIAL_ACTIVITY, INITIAL_CLIENTS, INITIAL_PAYMENTS, INITIAL_PRODUCTS, INITIAL_QUOTES } from '@/data';
-import { fetchInvoices,  dbToInvoice  } from '@/lib/api/invoices';
+import { fetchInvoice, fetchInvoices } from '@/lib/api/invoices';
+import { applyInvoiceRealtime, applyInvoiceTrash, invoiceTrashTopics, readTrashBroadcast } from '@/lib/invoice-trash';
 import { fetchClients,   dbToClient   } from '@/lib/api/clients';
 import { fetchPayments,  dbToPayment  } from '@/lib/api/payments';
 import { fetchProducts,  dbToProduct  } from '@/lib/api/products';
@@ -141,6 +142,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const { showToast } = useToast();
   const realtimeRef  = useRef<RealtimeChannel | null>(null);
+  // The private broadcasts of the drafts' trash (20261218_invoice_draft_trash.sql)
+  const trashChannelsRef = useRef<RealtimeChannel[]>([]);
+  // The drafts a broadcast said are in the trash: their INSERT or UPDATE may still come after it
+  const trashedIdsRef = useRef(new Set<string>());
   const bootRef      = useRef<((user: User) => Promise<void>) | null>(null);
   // User the current data was loaded for. supabase-js re-emits SIGNED_IN every
   // time the tab regains focus; rebooting then would unmount the page (losing
@@ -274,7 +279,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setQuotes(quo);
           setActivity(act);
           setOpeningBalancesAdopted(obAdopted);
-          setupRealtime(resolvedOrgId);
+          setupRealtime(resolvedOrgId, user.id);
           // Not fatal: without a saved default the PDF uses the standard template
           fetchDefaultTemplate(resolvedOrgId)
             .then(t => setInvoiceTemplate(t?.config ?? DEFAULT_CONFIG))
@@ -299,15 +304,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
 
-    function setupRealtime(orgId: string) {
+    function setupRealtime(orgId: string, uid: string) {
       if (realtimeRef.current) supabase.removeChannel(realtimeRef.current);
+      for (const c of trashChannelsRef.current) supabase.removeChannel(c);
+      trashedIdsRef.current = new Set();
+      // RLS keeps the UPDATE of a draft put in the trash from « postgres_changes »: the database tells
+      // it on a private broadcast instead, one topic for those who see every record and one for the
+      // owner (a member only joins the second). A draft taken back is read again, as RLS allows.
+      trashChannelsRef.current = invoiceTrashTopics(orgId, uid).map(topic => supabase
+        .channel(topic, { config: { private: true } })
+        .on('broadcast', { event: 'invoice_trash' }, ({ payload }) => {
+          setInvoices(prev => applyInvoiceTrash(prev, payload));
+          const t = readTrashBroadcast(payload);
+          if (!t) return;
+          if (t.trashed) { trashedIdsRef.current.add(t.id); return; }
+          trashedIdsRef.current.delete(t.id);
+          const id = t.id;
+          fetchInvoice(orgId, id)
+            .then(inv => { if (inv) setInvoices(prev => prev.some(x => x.id === inv.id) ? prev : [inv, ...prev]); })
+            .catch(err => console.warn('[realtime] restored draft not read:', err));
+        })
+        .subscribe());
       const ch = supabase
         .channel(`org:${orgId}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices',  filter: `org_id=eq.${orgId}` }, ({ eventType, new: n, old: o }) => {
-          const row = n as Record<string, unknown>;
-          if (eventType === 'INSERT') setInvoices(prev => prev.some(x => x.id === row.id) ? prev : [dbToInvoice(row), ...prev]);
-          if (eventType === 'UPDATE') setInvoices(prev => prev.map(x => x.id === row.id ? dbToInvoice(row) : x));
-          if (eventType === 'DELETE') setInvoices(prev => prev.filter(x => x.id !== (o as Record<string, unknown>).id));
+          // New and changed invoices; the trash comes through the broadcast above (src/lib/invoice-trash.ts)
+          setInvoices(prev => applyInvoiceRealtime(prev, eventType, n as Record<string, unknown>, o as Record<string, unknown>, trashedIdsRef.current));
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'clients',   filter: `org_id=eq.${orgId}` }, ({ eventType, new: n, old: o }) => {
           const row = n as Record<string, unknown>;
@@ -345,6 +367,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         supabase.removeChannel(realtimeRef.current);
         realtimeRef.current = null;
       }
+      for (const c of trashChannelsRef.current) supabase.removeChannel(c);
+      trashChannelsRef.current = [];
     }
 
     bootRef.current = boot;

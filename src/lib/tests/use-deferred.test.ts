@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The page's countdowns (use-deferred.ts): each action happens once, on time, whether or not its line
 // is on screen; « Annuler » drops it; starting again on a row replaces it; leaving the page does what is left.
-import { act, createElement as h } from 'react';
+import { act, createElement as h, StrictMode, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDeferred, type DeferredQueue } from '@/lib/use-deferred';
@@ -83,5 +83,20 @@ describe('useDeferred', () => {
     vi.advanceTimersByTime(30000);
     expect(done).toHaveBeenCalledTimes(1);
     root = createRoot(host);
+  });
+
+  it('an action started on mount waits once, also when React runs the effects twice (strict mode)', () => {
+    let sq: DeferredQueue<string> | undefined;
+    function OnMount() {
+      sq = useDeferred<string>(done);
+      const { start } = sq;
+      useEffect(() => { start('a', 'post a'); }, [start]);
+      return null;
+    }
+    const other = createRoot(document.createElement('div'));
+    act(() => { other.render(h(StrictMode, null, h(OnMount))); });
+    expect(sq!.pending.map(d => d.key)).toEqual(['a']);
+    expect(sq!.countdownOf(sq!.pending[0]!)).toBeDefined();
+    act(() => other.unmount());
   });
 });

@@ -49,7 +49,7 @@ beforeEach(() => {
   added.length = 0;
   reload.mockClear();
   const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
-  state.levels = { cim: { qty: 0, lastAt: at, lastKind: 'sale', lastInvoiceId: 'FAC-0142' }, tol: { qty: 12 }, brq: { qty: 2400 }, agg: { qty: 30 } };
+  state.levels = { cim: { qty: 0, lastAt: at, lastKind: 'sale', lastInvoiceId: 'FAC-0142' }, tol: { qty: 12 }, brq: { qty: 2400, lastAt: at, lastKind: 'receipt', lastReference: 'BL-0451' }, agg: { qty: 30 } };
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -86,6 +86,10 @@ describe('StockPage', () => {
     expect(cim.textContent).toContain(`≈${N}0${N}jour de ventes`);
     expect(cim.textContent).toContain('Sortie · FAC-0142');
     expect(cim.textContent).toContain(`il y a 2${N}j`);
+    // A receipt names its delivery note, on one line, whole in its title
+    const brq = rowOf('Brique creuse').querySelector<HTMLElement>('.stk-cell[title^="Entrée"]')!;
+    expect(brq.textContent).toBe('Entrée · BL-0451');
+    expect(brq.title).toBe('Entrée · BL-0451');
     expect(rowOf('Tôle bac').textContent).toContain(`12${N}feuilles`);
     expect(rowOf('Agglo').textContent).toContain('sans vente récente');
     expect(cim.querySelector('.stk-qty')!.className).toContain('out');
