@@ -6,7 +6,7 @@ import type { CreditNote, Invoice, Payment, PayMethod, Quote } from '@/lib/schem
 import { daysOverdue, invoiceBalance, todayISO } from '@/lib/invoice-status';
 import { deltaPct, deltaPill } from '@/lib/compare';
 import { periodRanges, type Range } from '@/lib/dashboard-periods';
-import { fmt, fmtCompact } from '@/data';
+import { fmt, fmtCompact, fmtDate } from '@/data';
 import type { StripItem } from '@/components/DataTable';
 
 /** Colour of a status pill (see .dt-status in index.css). */
@@ -129,30 +129,6 @@ export const QUOTE_STATUS: Record<Quote['status'], RowStatus> = {
   expired:  { label: 'Expiré',    tone: 'muted' },
   invoiced: { label: 'Facturé',   tone: 'paid' },
 };
-
-export interface QuoteFigures {
-  /** Sent, no answer yet. */
-  waiting: Figure;
-  /** Accepted and not invoiced yet: ready to invoice. */
-  accepted: Figure;
-  /** Won (accepted or invoiced) out of every quote that got an answer or expired. */
-  rate: { won: number; decided: number; percent: number };
-  /** Sent in the last 90 days (drafts left out). */
-  quoted90: Figure;
-}
-
-export function quoteFigures(quotes: Quote[], today: string = todayISO()): QuoteFigures {
-  const sum = (list: Quote[]): Figure => ({ amount: list.reduce((s, q) => s + q.amount, 0), count: list.length });
-  const won = quotes.filter(q => q.status === 'accepted' || q.status === 'invoiced').length;
-  const decided = quotes.filter(q => q.status === 'accepted' || q.status === 'invoiced' || q.status === 'declined' || q.status === 'expired').length;
-  const since = Date.parse(today + 'T00:00:00Z') - 90 * 86_400_000;
-  return {
-    waiting:  sum(quotes.filter(q => q.status === 'sent')),
-    accepted: sum(quotes.filter(q => q.status === 'accepted')),
-    rate:     { won, decided, percent: decided ? Math.round((won / decided) * 100) : 0 },
-    quoted90: sum(quotes.filter(q => q.status !== 'draft' && Date.parse(q.issued + 'T00:00:00Z') >= since)),
-  };
-}
 
 export const PAY_METHOD_LABEL: Record<PayMethod, string> = {
   momo: 'Mobile Money', wire: 'Virement', cash: 'Espèces', cheque: 'Chèque', pispi: 'PI-SPI',
@@ -378,4 +354,157 @@ export function invoiceStripItems(f: InvoiceMonthFigures, clientName: (id: strin
       note: f.late.oldest ? `la plus ancienne : ${f.late.oldest.days}${NBSP}j (${clientName(f.late.oldest.client)})` : 'Aucune facture en retard',
     },
   ];
+}
+
+// ── Devis, la réponse du client en un clic (lot 3) ───────────────────────────
+// Nothing marks a quote expired on its own: a sent quote past its « valide
+// jusqu’au » date reads as expired (« Expiré », in « Terminés ») while it stays
+// 'sent' in the database, so the client's late answer can still be recorded.
+
+/** A sent quote is « urgent » (red) when it expires within this many days. */
+export const QUOTE_URGENT_DAYS = 3;
+
+/** Where a row of the Devis table stands, most urgent first. */
+export type QuoteUrgency = 'invoice' | 'waiting' | 'draft' | 'done';
+
+/** Sent, no answer, and past its validity date. */
+export function quoteLapsed(q: Pick<Quote, 'status' | 'valid'>, today: string = todayISO()): boolean {
+  return q.status === 'sent' && daysUntil(q.valid, today) < 0;
+}
+
+export function quoteUrgency(q: Pick<Quote, 'status' | 'valid'>, today: string = todayISO()): QuoteUrgency {
+  if (q.status === 'accepted') return 'invoice';
+  if (q.status === 'draft') return 'draft';
+  if (q.status === 'sent' && !quoteLapsed(q, today)) return 'waiting';
+  return 'done';
+}
+
+/** The pill of a quote row: a sent quote past its date reads « Expiré ». */
+export function quoteRowStatus(q: Pick<Quote, 'status' | 'valid'>, today: string = todayISO()): RowStatus {
+  return quoteLapsed(q, today) ? QUOTE_STATUS.expired : QUOTE_STATUS[q.status];
+}
+
+/** The rows in group order: unanswered ones expiring soonest first, the others as they came. */
+export function quoteOrder<T extends Pick<Quote, 'status' | 'valid'>>(rows: T[], today: string = todayISO()): T[] {
+  const waiting: T[] = [], rest: T[] = [];
+  for (const r of rows) (quoteUrgency(r, today) === 'waiting' ? waiting : rest).push(r);
+  return [...waiting.sort((a, b) => a.valid.localeCompare(b.valid)), ...rest];
+}
+
+/** The grey line under a sent quote's « valide jusqu’au » date; null for the others. */
+export function quoteValidHint(q: Pick<Quote, 'status' | 'valid'>, today: string = todayISO()): { text: string; urgent: boolean } | null {
+  if (q.status !== 'sent') return null;
+  const d = daysUntil(q.valid, today);
+  if (d < 0) return { text: 'expiré', urgent: true };
+  if (d === 0) return { text: 'expire aujourd’hui', urgent: true };
+  return { text: `expire dans ${d}${NBSP}j`, urgent: d <= QUOTE_URGENT_DAYS };
+}
+
+/** A group header's context: « 2 devis acceptés · 4 100 000 F CFA », « 18 devis facturés, refusés ou expirés ». */
+export function quoteGroupSummary(key: QuoteUrgency, rows: Pick<Quote, 'amount'>[]): string {
+  const total = `${fmt(rows.reduce((s, r) => s + r.amount, 0))}${NBSP}F${NBSP}CFA`;
+  const n = `${rows.length}${NBSP}devis`;
+  switch (key) {
+    case 'invoice': return `${n} ${rows.length === 1 ? 'accepté' : 'acceptés'} · ${total}`;
+    case 'waiting': return `${n} · ${total}`;
+    case 'draft':   return plural(rows.length, 'brouillon', 'brouillons');
+    case 'done':    return `${n} ${rows.length === 1 ? 'facturé, refusé ou expiré' : 'facturés, refusés ou expirés'}`;
+  }
+}
+
+export interface QuoteListFigures {
+  /** Sent, still valid, no answer; how many expire within SOON_DAYS. */
+  waiting: Figure & { soon: number };
+  /** Accepted, not invoiced yet. */
+  toInvoice: Figure;
+  /** Won (accepted or invoiced) out of those answered or expired. No change: the answer's date isn't stored. */
+  rate: { won: number; decided: number; percent: number | null };
+  /** Issued (drafts left out) in the last 90 days, and in the 90 days before. */
+  quoted90: Figure & { previous: number; changePct: number | null };
+}
+
+/** The four figures above the Devis list. */
+export function quoteListFigures(quotes: Quote[], today: string = todayISO()): QuoteListFigures {
+  const sum = (list: Quote[]) => list.reduce((s, q) => s + q.amount, 0);
+  const waiting = quotes.filter(q => quoteUrgency(q, today) === 'waiting');
+  const toInvoice = quotes.filter(q => q.status === 'accepted');
+  const won = quotes.filter(q => q.status === 'accepted' || q.status === 'invoiced').length;
+  const decided = quotes.filter(q => q.status !== 'draft' && (q.status !== 'sent' || quoteLapsed(q, today))).length;
+  // Days 0–89 before today, then 90–179
+  const issued = quotes.filter(q => q.status !== 'draft');
+  const age = (q: Quote) => -daysUntil(q.issued, today);
+  const now = issued.filter(q => age(q) >= 0 && age(q) < 90);
+  const before = issued.filter(q => age(q) >= 90 && age(q) < 180);
+  const amount = sum(now), previous = sum(before);
+  return {
+    waiting: { amount: sum(waiting), count: waiting.length, soon: waiting.filter(q => daysUntil(q.valid, today) <= SOON_DAYS).length },
+    toInvoice: { amount: sum(toInvoice), count: toInvoice.length },
+    rate: { won, decided, percent: decided ? Math.round((won / decided) * 100) : null },
+    quoted90: { amount, count: now.length, previous, changePct: deltaPct(amount, previous) },
+  };
+}
+
+/** The strip's cards, each with one grey line « sur quoi ». */
+export function quoteStripItems(f: QuoteListFigures): StripItem[] {
+  const devis = (n: number) => `${n}${NBSP}devis`;
+  return [
+    {
+      label: 'En attente de réponse', value: compact(f.waiting.amount), unit: 'F CFA',
+      note: f.waiting.count === 0 ? 'Aucun devis en attente'
+        : f.waiting.soon > 0 ? `${devis(f.waiting.count)} · dont ${f.waiting.soon} ${f.waiting.soon === 1 ? 'expire' : 'expirent'} sous ${SOON_DAYS}${NBSP}j`
+        : devis(f.waiting.count),
+    },
+    {
+      label: 'Acceptés à facturer', value: compact(f.toInvoice.amount), unit: 'F CFA',
+      note: f.toInvoice.count === 0 ? 'Aucun devis à facturer' : devis(f.toInvoice.count),
+    },
+    {
+      label: 'Taux d’acceptation', value: f.rate.percent === null ? '—' : `${f.rate.percent}${NBSP}%`,
+      note: f.rate.decided === 0 ? 'Aucun devis décidé' : `sur ${devis(f.rate.decided)} ${f.rate.decided === 1 ? 'décidé' : 'décidés'}`,
+    },
+    {
+      label: 'Devisé sur 90 jours', value: compact(f.quoted90.amount), unit: 'F CFA',
+      delta: f.quoted90.changePct === null ? undefined : deltaPill(f.quoted90.changePct),
+      note: f.quoted90.previous > 0 ? 'vs 90 jours précédents' : `${devis(f.quoted90.count)} · rien sur les 90${NBSP}j d’avant`,
+    },
+  ];
+}
+
+/** « Émis il y a 9 j », « Émis aujourd’hui », « Émis le 3 décembre » for a date ahead. */
+function issuedAgo(issued: string, today: string): string {
+  const d = -daysUntil(issued, today);
+  if (d === 0) return 'Émis aujourd’hui';
+  return d > 0 ? `Émis il y a ${d}${NBSP}j` : `Émis le ${fmtDate(issued)}`;
+}
+
+/** The grey line of the quote's Statut card: « Émis il y a 9 j · sans réponse · expire dans 3 j (10 décembre) ». */
+export function quoteStatusLine(q: Pick<Quote, 'status' | 'issued' | 'valid'>, today: string = todayISO()): string {
+  if (q.status === 'draft') return 'Brouillon · pas encore envoyé';
+  const head = issuedAgo(q.issued, today);
+  switch (q.status) {
+    case 'sent': {
+      const d = daysUntil(q.valid, today);
+      const when = d < 0 ? `expiré le ${fmtDate(q.valid)}`
+        : d === 0 ? 'expire aujourd’hui'
+        : `expire dans ${d}${NBSP}j (${fmtDate(q.valid)})`;
+      return `${head} · sans réponse · ${when}`;
+    }
+    case 'accepted': return `${head} · accepté · à facturer`;
+    case 'declined': return `${head} · refusé`;
+    case 'expired':  return `${head} · expiré le ${fmtDate(q.valid)}`;
+    case 'invoiced': return `${head} · facturé`;
+  }
+}
+
+/** The green line after a client's answer: « DEV-0118 · SOFITEX marqué accepté ». */
+export function quoteAnswerText(id: string, clientName: string, status: 'accepted' | 'declined'): string {
+  return `${id} · ${clientName} marqué ${status === 'accepted' ? 'accepté' : 'refusé'}`;
+}
+
+/** The grey detail of that line in the list: where the row goes when the line is gone. */
+export function quoteAnswerSub(status: 'accepted' | 'declined', seconds: number): string {
+  const quoted = (s: string) => `«${NBSP}${s}${NBSP}»`;
+  return status === 'accepted'
+    ? `Le bouton ${quoted('Facturer')} apparaît dans ${seconds}${NBSP}s`
+    : `Rangé dans ${quoted('Terminés')} dans ${seconds}${NBSP}s`;
 }

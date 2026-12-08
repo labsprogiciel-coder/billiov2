@@ -6,10 +6,18 @@ import type { ClientRecord, Payment, Quote } from '@/lib/schemas';
 import type { InvoiceRow } from '@/lib/sales-tables';
 import { todayISO } from '@/lib/invoice-status';
 import { averageDays, settlementDelays } from '@/lib/payment-delay';
+import { invoiceRef } from '@/lib/invoice-number';
 
 export interface ClientFigures {
   /** Issued this calendar year (drafts left out). */
   invoicedYear: number;
+  /**
+   * Issued the year before, up to the same day of the year when `year` is the
+   * current one (the 7 December is compared with the 7 December), else the whole year.
+   */
+  invoicedPrevYear: number;
+  /** Received on its invoices issued this calendar year. */
+  paidYear: number;
   /** Issued since the start (drafts left out). */
   invoicedAll: number;
   /** Received on its issued invoices. */
@@ -21,6 +29,12 @@ export interface ClientFigures {
   lateBalance: number;
   /** Pending or late invoices with something still due. */
   openInvoices: number;
+  /** Late invoices with something still due. */
+  lateInvoices: number;
+  /** The late invoice due first (the one to remind), or null. */
+  oldestLate: { id: string; due: string } | null;
+  /** Its latest issued invoice, or null. */
+  lastInvoice: { id: string; ref: string; issued: string } | null;
   /** Average days to pay its invoices settled in the last 6 months; null without any (or without payments). */
   avgDaysToPay: number | null;
   invoices: number;
@@ -28,7 +42,10 @@ export interface ClientFigures {
 
 export type ClientRow = ClientRecord & ClientFigures;
 
-const EMPTY: ClientFigures = { invoicedYear: 0, invoicedAll: 0, paid: 0, balance: 0, late: false, lateBalance: 0, openInvoices: 0, avgDaysToPay: null, invoices: 0 };
+const EMPTY: ClientFigures = {
+  invoicedYear: 0, invoicedPrevYear: 0, paidYear: 0, invoicedAll: 0, paid: 0, balance: 0, late: false, lateBalance: 0,
+  openInvoices: 0, lateInvoices: 0, oldestLate: null, lastInvoice: null, avgDaysToPay: null, invoices: 0,
+};
 
 /** The day six calendar months before `today` (clamped to the end of a shorter month). */
 export function sixMonthsBefore(today: string): string {
@@ -46,16 +63,25 @@ export function clientRows(
   payments?: Pick<Payment, 'inv' | 'date' | 'status'>[], today: string = todayISO(),
 ): ClientRow[] {
   const by = new Map<string, ClientFigures>();
+  // The previous year up to today's day of the year, when `year` is the current one
+  const prevYear = String(year - 1);
+  const prevUntil = today.startsWith(String(year)) ? today.slice(5) : '12-31';
   for (const inv of invoices) {
     if (inv.status === 'draft') continue;
     const f = { ...(by.get(inv.client) ?? EMPTY) };
+    const received = inv.status === 'paid' ? inv.amount : inv.paid;
     f.invoices += 1;
     f.invoicedAll += inv.amount;
-    if (inv.issued.startsWith(String(year))) f.invoicedYear += inv.amount;
-    f.paid += inv.status === 'paid' ? inv.amount : inv.paid;
+    if (inv.issued.startsWith(String(year))) { f.invoicedYear += inv.amount; f.paidYear += received; }
+    if (inv.issued.startsWith(prevYear) && inv.issued.slice(5) <= prevUntil) f.invoicedPrevYear += inv.amount;
+    f.paid += received;
     f.balance += inv.balance;
-    if (inv.status === 'overdue' && inv.balance > 0) { f.late = true; f.lateBalance += inv.balance; }
+    if (inv.status === 'overdue' && inv.balance > 0) {
+      f.late = true; f.lateBalance += inv.balance; f.lateInvoices += 1;
+      if (!f.oldestLate || inv.due < f.oldestLate.due) f.oldestLate = { id: inv.id, due: inv.due };
+    }
     if ((inv.status === 'pending' || inv.status === 'overdue') && inv.balance > 0) f.openInvoices += 1;
+    if (!f.lastInvoice || inv.issued > f.lastInvoice.issued) f.lastInvoice = { id: inv.id, ref: invoiceRef(inv), issued: inv.issued };
     by.set(inv.client, f);
   }
   if (payments) {

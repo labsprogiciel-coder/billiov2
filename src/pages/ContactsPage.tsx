@@ -257,7 +257,7 @@ export default function ContactsPage() {
 
           {/* ── Clients tab, ERP look (PRO-169): list with the record beside it ── */}
               <div className="cr-split">
-                <ClientList rows={cRows} year={year} selected={selectedCode} onSelect={setSelectedCode} kyb={kybByClient} />
+                <ClientList rows={cRows} invoices={invRows} year={year} selected={selectedCode} onSelect={setSelectedCode} kyb={kybByClient} />
                 <ClientRecordPanel
                   client={selectedRow}
                   year={year}

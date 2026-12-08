@@ -1,0 +1,21 @@
+/* « Entrée de marchandise » / « Corriger le stock » (StockMoveDialog): the payment dialog's
+   frame (payment-dialog.css) plus the few things a stock movement adds. Tokens only. */
+
+.stk-dialog-headtext { min-width: 0; }
+.stk-dialog-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stk-dialog-sub .stk-dialog-out { color: var(--status-late); }
+
+/* Stock compté / Écart: two small buttons, the chosen one tinted */
+.stk-dialog-switch { display: inline-flex; align-self: flex-start; gap: 0; border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-sm); overflow: hidden; }
+.stk-dialog-switch button { padding: 4px 10px; border: 0; background: var(--color-background-primary); color: var(--color-text-secondary); font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.stk-dialog-switch button + button { border-left: 1px solid var(--color-border-tertiary); }
+.stk-dialog-switch button.on { background: var(--brand-tint); color: var(--brand); }
+.stk-dialog-switch button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+/* The live line: the stock after, and its state in its colour (with the word) */
+.stk-dialog-after { margin: 0; font-size: var(--fs-xs); color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stk-dialog-after b { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.stk-dialog-after .stk-dialog-state.ok { color: var(--status-paid); }
+.stk-dialog-after .stk-dialog-state.low { color: var(--status-partial); }
+.stk-dialog-after .stk-dialog-state.out { color: var(--status-late); }
+.stk-dialog-wait { margin: 0; font-size: var(--fs-xs); color: var(--color-text-tertiary); }

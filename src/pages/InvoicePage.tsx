@@ -364,7 +364,7 @@ export default function InvoicePage() {
           )}
         </IconBar>
         {writable && (payable || (invoice.status === 'draft' && canDelete(userRole))) && (
-          <MoreMenu label="Autres actions" className="ib-btn" items={[
+          <MoreMenu label="Autres actions" tip="Autres actions" className="ib-btn tone-neutral" items={[
             ...(payable ? [{ label: 'Envoyer la facture', icon: 'send', disabled: !paymentMethodsReady, run: () => openSend('send') }] : []),
             ...(invoice.status === 'draft' && canDelete(userRole) ? [{ label: 'Supprimer la facture', icon: 'trash', danger: true, run: handleDelete }] : []),
           ]} />

@@ -1,0 +1,21 @@
+/* Contacts list, lot 3: the avatar before the name, two-line cells, and the
+   green confirmation line laid over its row. Tokens only; nothing wraps. */
+
+.cl-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cl-name .cl-cell { min-width: 0; gap: 1px; }
+.cl-name .cl-cell b, .cl-name .cl-cell small {
+  display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cl-nowrap { white-space: nowrap; }
+.cl-two { display: inline-flex; flex-direction: column; gap: 2px; white-space: nowrap; line-height: 1.25; }
+.dt-table td.num .cl-two { align-items: flex-end; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.cl-confirm) { position: relative; }
+.cl-confirm-space { display: block; height: 34px; }
+.cl-covered { visibility: hidden; }
+.cl-confirm { position: absolute; inset: 0; display: flex; }
+.cl-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.cl-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.cl-confirm .confirm-main, .cl-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-confirm .confirm-sub { flex: none; }

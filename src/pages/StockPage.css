@@ -1,0 +1,31 @@
+/* Stock list, lot 3: two-line cells, the row's icon buttons on hover or focus, and the green
+   confirmation line laid over its row (as on the Factures list, InvoiceList.css). Tokens only. */
+
+.stk-two { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; line-height: 1.25; vertical-align: middle; }
+.stk-cell { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stk-name { font-weight: 700; color: var(--color-text-primary); }
+.stk-num { font-variant-numeric: tabular-nums; }
+
+/* « En stock »: red at zero, amber under the threshold (the group, the chips and the screen
+   reader text say it in words) */
+.stk-qty { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stk-qty.out { color: var(--status-late); }
+.stk-qty.low { color: var(--status-partial); }
+
+/* Dernier mouvement: the text, and the icon buttons on its right while the row is hovered or focused */
+.stk-last { position: relative; display: flex; align-items: center; min-height: 32px; min-width: 0; }
+.stk-last > .stk-two { flex: 1; }
+.stk-last .stk-ib { position: absolute; right: 0; top: 50%; transform: translateY(-50%); opacity: 0; pointer-events: none; }
+.dt-table tr:hover .stk-last .stk-ib,
+.dt-table tr:focus-within .stk-last .stk-ib { opacity: 1; pointer-events: auto; }
+.dt-table tr:hover .stk-last > .stk-two,
+.dt-table tr:focus-within .stk-last > .stk-two { padding-right: 96px; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.stk-confirm) { position: relative; }
+.stk-confirm-space { display: block; height: 34px; }
+.stk-covered { visibility: hidden; }
+.stk-confirm { position: absolute; inset: 0; display: flex; }
+.stk-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.stk-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.stk-confirm .confirm-main, .stk-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1,0 +1,25 @@
+/* Devis list, lot 3: two-line « valide jusqu’au » cells, the row's icon buttons
+   in « Suite » on hover or focus, and the green line laid over its row (as the
+   Factures list does). Tokens only. */
+
+.quo-nowrap { white-space: nowrap; }
+.quo-strong { font-weight: 600; }
+.quo-client { display: block; max-width: 220px; }
+.quo-two { display: inline-flex; flex-direction: column; gap: 1px; white-space: nowrap; line-height: 1.25; }
+
+/* Suite: « Facturer » or the invoice link, then the icon buttons, seen while the row is hovered or focused */
+.quo-next { display: flex; align-items: center; gap: 8px; min-height: 26px; white-space: nowrap; }
+.quo-next .quo-ib { opacity: 0; pointer-events: none; }
+.dt-table tr:hover .quo-next .quo-ib,
+.dt-table tr:focus-within .quo-next .quo-ib { opacity: 1; pointer-events: auto; }
+
+/* The green line (ConfirmRow block) covers the whole row it replaces */
+.dt-table tr:has(.quo-confirm) { position: relative; }
+.quo-confirm-space { display: block; height: 34px; }
+/* The covered row's cells: kept (the columns keep their widths) but not seen nor reachable */
+.quo-covered { visibility: hidden; }
+.quo-confirm { position: absolute; inset: 0; display: flex; }
+.quo-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
+.quo-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
+.quo-confirm .confirm-main, .quo-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quo-confirm .confirm-sub { flex: none; }

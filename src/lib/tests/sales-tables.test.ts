@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { Invoice, Payment, Quote } from '@/lib/schemas';
+import type { Invoice, Payment } from '@/lib/schemas';
 import {
   docUrgency, dueHint, invoiceFigures, invoiceListStatus, invoiceMonthFigures, invoiceRowStatus, invoiceRows, invoiceStripItems,
-  paidShareLabel, quoteFigures, salesTabRedirect, urgencyOrder, urgencySummary,
+  paidShareLabel, salesTabRedirect, urgencyOrder, urgencySummary,
 } from '@/lib/sales-tables';
 
 const inv = (id: string, status: Invoice['status'], amount: number, due = '2026-11-30'): Invoice =>
   ({ id, subject: 'Travaux', client: 'c1', issued: '2026-11-01', due, amount, status, discountPct: 0 });
 const pay = (inv: string, amount: number, method: Payment['method'] = 'momo', status: Payment['status'] = 'completed'): Payment =>
   ({ id: `P-${inv}-${amount}`, date: '2026-11-10', client: 'c1', inv, method, ref: '', amount, status, source: 'manual' });
-const quote = (id: string, status: Quote['status'], amount: number, issued = '2026-11-01'): Quote =>
-  ({ id, subject: 'Devis', client: 'c1', issued, valid: '2026-12-01', expSoon: false, amount, status });
 
 describe('invoiceRows', () => {
   it('works out what is left to collect', () => {
@@ -59,22 +57,6 @@ describe('invoiceFigures', () => {
     expect(f.waiting).toEqual({ amount: 70_000, count: 1 });
     expect(f.late).toEqual({ amount: 60_000, count: 1 });
     expect(f.collected).toEqual({ amount: 100_000, count: 3 });
-  });
-});
-
-describe('quoteFigures', () => {
-  it('counts answers and the last 90 days', () => {
-    const f = quoteFigures([
-      quote('q1', 'sent', 100), quote('q2', 'accepted', 200), quote('q3', 'invoiced', 300),
-      quote('q4', 'declined', 400), quote('q5', 'draft', 500), quote('q6', 'sent', 600, '2026-01-10'),
-    ], '2026-11-14');
-    expect(f.waiting).toEqual({ amount: 700, count: 2 });
-    expect(f.accepted).toEqual({ amount: 200, count: 1 });
-    expect(f.rate).toEqual({ won: 2, decided: 3, percent: 67 });
-    expect(f.quoted90).toEqual({ amount: 1_000, count: 4 });
-  });
-  it('has no rate before any answer', () => {
-    expect(quoteFigures([quote('q1', 'sent', 1)]).rate.percent).toBe(0);
   });
 });
 
