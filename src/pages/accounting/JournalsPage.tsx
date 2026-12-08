@@ -1,46 +1,63 @@
-import { useState, useMemo } from 'react';
+// Journaux (PRO-180), lot 4 (board « Comptabilité », Proposé): the three figures
+// with their grey line (Brouillons, Mouvement total with its change, Contrôle),
+// then the entries grouped « À comptabiliser » (unbalanced drafts first, then the
+// oldest) before « Comptabilisées » (latest first). A draft row has a real
+// « Comptabiliser » button, or « Écart … · Corriger » when it doesn't balance, and
+// « ⋯ » for the rest (Modifier, Voir les lignes, Supprimer). Posting is final
+// (there is no « décomptabiliser »): the row turns into a green line with
+// « Annuler » and the post is only sent once its 8 s are over. Deleting a draft
+// works the same way, without the browser's confirmation box.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePermissions } from '@/lib/use-permissions';
 import Icon from '@/components/Icon';
 import { PageSkeleton } from '@/components/SkeletonLoader';
-import KPIStrip from '@/components/accounting/KPIStrip';
 import DrawerPanel from '@/components/accounting/DrawerPanel';
 import JournalBadge from '@/components/accounting/JournalBadge';
-import { EmptyState } from '@/components/EmptyState';
 import StatusPill from '@/components/accounting/StatusPill';
+import DataTable, { SummaryStrip, type Column, type RowGroup, type StatusFilter } from '@/components/DataTable';
+import IconBar, { type IconAction } from '@/components/IconBar';
+import ConfirmRow from '@/components/ConfirmRow';
 import type { JournalEntry, Journal, Account } from '@/lib/accounting-data';
-import { fmt, fmtCompact, acctOf } from '@/lib/accounting-data';
+import { fmt, acctOf } from '@/lib/accounting-data';
 import { entrySource } from '@/lib/ledger';
-import EntryComposer from '@/components/accounting/EntryComposer';
-import { useBalanceFns } from '@/lib/accounting-hooks';
+import EntryComposer, { type ComposerPayload } from '@/components/accounting/EntryComposer';
+import { useBalanceFns, useJournalsData } from '@/lib/accounting-hooks';
 import { csvBlob } from '@/lib/csv';
 import { downloadBlob } from '@/lib/download';
 import { todayISO } from '@/lib/invoice-status';
-import { useJournalsData } from '@/lib/accounting-hooks';
-import { JournalsEmptyIllustration } from '@/components/accounting/EmptyIllustrations';
 import { exerciseYear } from '@/lib/period';
+import { UNDO_DELAY_MS } from '@/lib/use-undoable';
+import { useDeferred, type Deferred } from '@/lib/use-deferred';
+import { refreshMenuBadges } from '@/lib/use-menu-badges';
+import {
+  ddmm, draftsSummary, entryCredit, entryDebit, entryOrigin, entryRef, gapLabel, isBalanced, journalConfirm,
+  journalFigures, journalGroup, journalOrder, journalStripItems,
+} from '@/lib/journal-table';
 import Page from '@/components/Page';
+import './JournalsPage.css';
 
-function entryTotal(e: JournalEntry) {
-  return e.lines.reduce((s, l) => s + l.d, 0);
-}
-
-function isBalanced(e: JournalEntry) {
-  const d = e.lines.reduce((s, l) => s + l.d, 0);
-  const c = e.lines.reduce((s, l) => s + l.c, 0);
-  return Math.abs(d - c) < 0.01;
-}
+const SECONDS = Math.round(UNDO_DELAY_MS / 1000);
+const NBSP = '\u00a0';
+// The page's place in the app (label first: not a row action for the icon-family check)
+const SECTION = { label: 'Comptabilité', icon: 'notebook' };
 
 function entryStatus(e: JournalEntry): string {
   if (!isBalanced(e)) return 'unbalanced';
   return e.posted ? 'posted' : 'draft';
 }
 
-
 function EntryDrawer({
-  entry, journals, accounts, onClose, onPost, onDelete,
-}: { entry: JournalEntry; journals: Record<string, Journal>; accounts: Account[]; onClose: () => void; onPost: (id: string) => Promise<void>; onDelete: (id: string) => Promise<void> }) {
+  entry, journals, accounts, onClose, onPost, onDelete, onFix,
+}: {
+  entry: JournalEntry; journals: Record<string, Journal>; accounts: Account[]; onClose: () => void;
+  /** Starts the deferred post or delete (green line in the table). */
+  onPost: (e: JournalEntry) => void; onDelete: (e: JournalEntry) => void;
+  /** Opens the composer on this draft; absent when the role can't. */
+  onFix?: (e: JournalEntry) => void;
+}) {
   const j = journals[entry.journal];
-  const total = entryTotal(entry);
+  const total = entryDebit(entry);
   const balanced = isBalanced(entry);
   const { postable } = usePermissions();
   return (
@@ -70,171 +87,232 @@ function EntryDrawer({
 
       <div className={`balance-banner ${balanced ? 'ok' : 'err'}`}>
         <Icon name={balanced ? 'circle-check' : 'alert-triangle'} size={16} />
-        {balanced ? `Écriture équilibrée · ${fmt(total)} F CFA` : 'Écriture déséquilibrée'}
+        {balanced ? `Écriture équilibrée · ${fmt(total)} F CFA` : `Écriture déséquilibrée · ${gapLabel(entry)}`}
       </div>
 
       {entry.posted
         ? <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--color-text-secondary)', marginTop: 14, display: 'flex', gap: 6, alignItems: 'center' }}><Icon name="lock" size={14} />Écriture comptabilisée : elle ne se modifie plus. Pour la corriger, saisissez une autre écriture.</p>
         : postable && (
           <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-            <button className="btn" style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => { if (window.confirm(`Supprimer le brouillon ${entry.piece || entry.label} ?`)) void onDelete(entry.id).then(onClose, () => window.alert('Ce brouillon n’a pas pu être supprimé : votre rôle ne le permet pas, ou la connexion a échoué.')); }}>
+            <button type="button" className="btn btn-danger" style={{ flex: 1, justifyContent: 'center' }} onClick={() => onDelete(entry)}>
               <Icon name="trash" />Supprimer le brouillon
             </button>
-            <button className="btn btn-primary" style={{ flex: 2, justifyContent: 'center' }} disabled={!balanced}
-              onClick={() => onPost(entry.id).then(onClose)}>
-              <Icon name="check" />Comptabiliser
-            </button>
+            {balanced
+              ? (
+                <button type="button" className="btn btn-primary" style={{ flex: 2, justifyContent: 'center' }} onClick={() => onPost(entry)}>
+                  <Icon name="check" />Comptabiliser
+                </button>
+              )
+              : onFix && (
+                <button type="button" className="btn btn-primary" style={{ flex: 2, justifyContent: 'center' }} onClick={() => onFix(entry)}>
+                  <Icon name="edit" />Corriger
+                </button>
+              )}
           </div>
         )}
     </DrawerPanel>
   );
 }
 
-const PAGE = 50;
+interface Pending { kind: 'post' | 'delete'; entry: JournalEntry }
 
 export default function JournalsPage() {
   const { writable, postable } = usePermissions();
-  const { data, loading, postEntry, removeEntry, createEntry } = useJournalsData(true);
-  const [activeJournal, setActiveJournal] = useState('all');
-  const [draftsOnly, setDraftsOnly] = useState(false);
-  const [query, setQuery] = useState('');
-  const [shown, setShown] = useState(PAGE);
+  const { data, loading, postEntry, removeEntry, createEntry, moveDocuments } = useJournalsData(true);
   const [selected, setSelected] = useState<JournalEntry | null>(null);
-  const [showComposer, setShowComposer] = useState(false);
+  const [composer, setComposer] = useState<{ from?: JournalEntry } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const shownRef = useRef<JournalEntry[]>([]);
+  const today = todayISO();
+  // Correcting replaces the draft: it takes deleting it, so the roles that post (as « Supprimer »)
+  const canFix = writable && postable;
 
-  // Latest first
-  const entries  = useMemo(() => [...(data?.entries ?? [])].sort((a, b) => b.date.localeCompare(a.date) || b.piece.localeCompare(a.piece)), [data]);
-  const journals = data?.journals ?? {};
-  const accounts = data?.accounts ?? [];
+  const entries = useMemo(() => journalOrder(data?.entries ?? []), [data]);
+  const journals = useMemo(() => data?.journals ?? {}, [data]);
+  const accounts = useMemo(() => data?.accounts ?? [], [data]);
   const { signedOf } = useBalanceFns(data ? { entries, opening: data.opening, year: data.year } : null);
+  const strip = useMemo(() => journalStripItems(journalFigures(entries, today)), [entries, today]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return entries.filter(e =>
-      (activeJournal === 'all' || e.journal === activeJournal) &&
-      (!draftsOnly || !e.posted) &&
-      (!q || e.piece.toLowerCase().includes(q) || e.label.toLowerCase().includes(q) || e.lines.some(l => l.acct.startsWith(q))));
-  }, [entries, activeJournal, draftsOnly, query]);
+  // ── Deferred post / delete: sent when the green line's time is up, dropped on « Annuler ».
+  // The page keeps the countdowns (use-deferred.ts): a line filtered out of the table, or on
+  // another page of it, still sends its action on time. Leaving the page sends what is left.
+  const actions = useRef({ postEntry, removeEntry });
+  useEffect(() => { actions.current = { postEntry, removeEntry }; });
+  const send = useCallback(async (p: Pending) => {
+    try {
+      if (p.kind === 'post') await actions.current.postEntry(p.entry.id);
+      else await actions.current.removeEntry(p.entry.id);
+    } catch {
+      setFailure(p.kind === 'post'
+        ? `${entryRef(p.entry)} n’a pas pu être comptabilisée : votre rôle ne le permet pas, ou la connexion a échoué. Elle reste dans «${NBSP}À comptabiliser${NBSP}».`
+        : `Le brouillon ${entryRef(p.entry)} n’a pas pu être supprimé : votre rôle ne le permet pas, ou la connexion a échoué.`);
+    } finally {
+      refreshMenuBadges();
+    }
+  }, []);
+  const queue = useDeferred<Pending>(p => { void send(p); });
+  const start = (kind: Pending['kind'], entry: JournalEntry) => {
+    setSelected(null);
+    setFailure(null);
+    queue.start(entry.id, { kind, entry });
+  };
+  const pendingOf = queue.of;
 
-  const postedCount = entries.filter(e => e.posted).length;
-  const draftCount  = entries.filter(e => !e.posted).length;
-  const totalMvt    = entries.filter(e => e.posted).reduce((s, e) => s + entryTotal(e), 0);
-  const allBalanced = entries.length > 0 && entries.every(isBalanced);
-  const shownD = filtered.reduce((s, e) => s + e.lines.reduce((x, l) => x + l.d, 0), 0);
-  const shownC = filtered.reduce((s, e) => s + e.lines.reduce((x, l) => x + l.c, 0), 0);
+  // « Corriger » / « Modifier »: the composer starts from the draft; saving makes the new draft, moves the
+  // Coffre's documents linked to the old one onto it, then drops the old one. If the documents can't be
+  // moved, the old draft stays (deleting it would unlink them without a word).
+  const createFrom = (from?: JournalEntry) => async (p: ComposerPayload): Promise<string> => {
+    const id = await createEntry(p);
+    if (from) setFailure(await replaceDraft(from, id));
+    refreshMenuBadges();
+    return id;
+  };
+  const replaceDraft = async (from: JournalEntry, id: string): Promise<string | null> => {
+    try { await moveDocuments(from.id, id); } catch {
+      return `Le brouillon corrigé est enregistré, mais les documents du Coffre rattachés à ${entryRef(from)} n’ont pas pu le suivre : l’ancien brouillon est gardé dans «${NBSP}À comptabiliser${NBSP}». Rattachez-les au nouveau, puis supprimez-le.`;
+    }
+    try { await removeEntry(from.id); } catch {
+      return `Le brouillon corrigé est enregistré, mais l’ancien ${entryRef(from)} n’a pas pu être retiré : supprimez-le dans «${NBSP}À comptabiliser${NBSP}».`;
+    }
+    return null;
+  };
+  const fix = (e: JournalEntry) => { setSelected(null); if (canFix) setComposer({ from: e }); else setSelected(e); };
 
-  const jCounts: Record<string, number> = useMemo(() => {
-    const m: Record<string, number> = {};
-    entries.forEach(e => { m[e.journal] = (m[e.journal] || 0) + 1; });
-    return m;
-  }, [entries]);
+  const filters = useMemo<StatusFilter<JournalEntry>[]>(() => {
+    const used = new Set(entries.map(e => e.journal));
+    return Object.values(journals).filter(j => used.has(j.code)).map(j => ({ key: j.code, label: j.name, match: (e: JournalEntry) => e.journal === j.code }));
+  }, [entries, journals]);
+  const groups = useMemo<RowGroup<JournalEntry>[]>(() => [
+    { key: 'todo', label: 'À comptabiliser', match: e => journalGroup(e) === 'todo', summary: rows => draftsSummary(rows, today) },
+    { key: 'posted', label: 'Comptabilisées', match: e => journalGroup(e) === 'posted', summary: () => 'par date' },
+  ], [today]);
+  const search = useMemo(() => ({
+    placeholder: 'Pièce, libellé, compte…',
+    text: (e: JournalEntry) => `${e.piece} ${e.label} ${e.lines.map(l => l.acct).join(' ')}`,
+  }), []);
+  const onShown = useCallback((rows: JournalEntry[]) => { shownRef.current = rows; }, []);
 
   const labelOf = (num: string) => accounts.find(a => a.num === num)?.label ?? acctOf(num)?.label ?? '—';
-
   function exportCsv() {
-    const rows = filtered.flatMap(e => e.lines.map(l => [e.date, e.journal, e.piece, e.label, entrySource(e), l.acct, labelOf(l.acct), l.d || '', l.c || '', e.posted ? 'Comptabilisée' : 'Brouillon']));
+    const rows = shownRef.current.flatMap(e => e.lines.map(l => [e.date, e.journal, e.piece, e.label, entrySource(e), l.acct, labelOf(l.acct), l.d || '', l.c || '', e.posted ? 'Comptabilisée' : 'Brouillon']));
     downloadBlob(csvBlob(['Date', 'Journal', 'Pièce', 'Libellé', 'Origine', 'Compte', 'Intitulé', 'Débit', 'Crédit', 'Statut'], rows), `journaux-${todayISO()}.csv`);
   }
 
-  if (loading) return <PageSkeleton section={{ icon: 'notebook', label: 'Comptabilité' }} title="Journaux" variant="accounting" rows={6} />;
+  if (loading) return <PageSkeleton section={SECTION} title="Journaux" variant="accounting" rows={6} />;
 
-  const chip = (on: boolean) => `chip-f${on ? ' active' : ''}`;
-  const cols = '96px 64px 1fr 130px 130px 130px 110px';
+  // The green line covers its row (see JournalsPage.css): the cells stay under it, hidden, so the columns keep their widths
+  const confirmCell = (d: Deferred<Pending>) => {
+    const c = journalConfirm(d.item.kind, d.item.entry, SECONDS);
+    return (
+      <>
+        <span className="jrn-confirm-space" aria-hidden="true" />
+        <div className="jrn-confirm">
+          <ConfirmRow key={d.n} text={c.text} sub={c.sub} countdown={queue.countdownOf(d)}
+            onUndo={() => queue.cancel(d)} onExpire={() => {}} />
+        </div>
+      </>
+    );
+  };
+  const cover = (cell: (e: JournalEntry) => ReactNode) => (e: JournalEntry) => (pendingOf(e.id)
+    ? <span className="jrn-covered" aria-hidden="true">{cell(e)}</span>
+    : cell(e));
+
+  const nextStep = (e: JournalEntry) => {
+    if (e.posted) return <span className="jrn-done">Comptabilisée</span>;
+    const ref = entryRef(e);
+    const more: IconAction[] = [];
+    if (canFix) more.push({ key: 'edit', icon: 'edit', label: 'Modifier', onClick: () => fix(e) });
+    more.push({ key: 'see', icon: 'eye', label: 'Voir les lignes', onClick: () => setSelected(e) });
+    if (postable) more.push({ key: 'del', icon: 'trash', label: 'Supprimer', danger: true, onClick: () => start('delete', e) });
+    let main: ReactNode = null;
+    if (!isBalanced(e)) {
+      main = (
+        <button type="button" className="btn btn-sm jrn-gap" onClick={() => fix(e)} aria-label={`${gapLabel(e)} sur ${ref} : corriger`}>
+          {gapLabel(e)} · Corriger
+        </button>
+      );
+    } else if (postable) {
+      main = (
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => start('post', e)} aria-label={`Comptabiliser ${ref}`}>
+          Comptabiliser
+        </button>
+      );
+    }
+    // « ⋯ » holds the rest, Supprimer last in red
+    return <span className="jrn-next">{main}<IconBar label={`Actions pour ${ref}`} actions={more} max={1} /></span>;
+  };
+
+  const columns: Column<JournalEntry>[] = [
+    { key: 'date', header: 'Date', width: '72px', cell: e => { const p = pendingOf(e.id); return p ? confirmCell(p) : <span className="jrn-nowrap">{ddmm(e.date)}</span>; } },
+    { key: 'journal', header: 'Journal', width: '72px', cell: cover(e => (journals[e.journal] ? <JournalBadge journal={journals[e.journal]} /> : e.journal)) },
+    {
+      key: 'label', header: 'Libellé',
+      cell: cover(e => (
+        <span className="jrn-two">
+          <span className="jrn-cell"><b>{entryRef(e)}</b>{e.piece.trim() && e.label ? <> · {e.label}</> : null}</span>
+          <span className="jrn-cell jrn-sub">{entryOrigin(e)}</span>
+        </span>
+      )),
+    },
+    { key: 'debit', header: 'Débit', align: 'right', width: '120px', cell: cover(e => <span className="jrn-num">{fmt(entryDebit(e))}</span>) },
+    { key: 'credit', header: 'Crédit', align: 'right', width: '120px', cell: cover(e => <span className="jrn-num">{fmt(entryCredit(e))}</span>) },
+    { key: 'next', header: <span className="sr-only">Suite</span>, width: '230px', cell: cover(nextStep) },
+  ];
 
   return (
     <Page
-      section={{ icon: 'notebook', label: 'Comptabilité' }}
+      section={SECTION}
       title="Journaux"
       subtitle="Chaque écriture avec ses lignes. Une écriture comptabilisée ne se modifie plus."
       actions={<>
         <span className="period-pill"><span className="dot" />Exercice {exerciseYear()} · ouvert</span>
-        <button className="btn" onClick={exportCsv} disabled={filtered.length === 0}><Icon name="download" />Exporter (CSV)</button>
-        {writable && <button className="btn btn-primary" onClick={() => setShowComposer(true)}><Icon name="plus" />Nouvelle écriture</button>}
+        <button type="button" className="btn" onClick={exportCsv} disabled={entries.length === 0}><Icon name="download" />Exporter (CSV)</button>
+        {writable && <button type="button" className="btn btn-primary" onClick={() => setComposer({})}><Icon name="plus" />Nouvelle écriture</button>}
       </>}
       mainStyle={{ position: 'relative' }}
       after={<>
-        {selected && <EntryDrawer entry={selected} journals={journals} accounts={accounts} onClose={() => setSelected(null)} onPost={postEntry} onDelete={removeEntry} />}
-        {showComposer && data && (
+        {selected && (
+          <EntryDrawer entry={selected} journals={journals} accounts={accounts} onClose={() => setSelected(null)}
+            onPost={e => start('post', e)} onDelete={e => start('delete', e)} onFix={canFix ? fix : undefined} />
+        )}
+        {composer && data && (
           <EntryComposer journals={journals} accounts={accounts} entries={entries} periods={data.periods} signedOf={signedOf}
-            postable={postable} onClose={() => setShowComposer(false)} onCreate={createEntry} onPost={postEntry} />
+            postable={postable} onClose={() => setComposer(null)} onCreate={createFrom(composer.from)} onPost={postEntry}
+            initial={composer.from} />
         )}
       </>}
     >
-        <KPIStrip items={[
-          { icon: 'notebook', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'Écritures', value: entries.length, sub: `${postedCount} comptabilisées` },
-          { icon: 'trending-up', iconBg: 'var(--status-paid-tint)', iconColor: 'var(--status-paid)', label: 'Mouvement total', value: fmtCompact(totalMvt), unit: 'F CFA', sub: 'Débit total comptabilisé' },
-          { icon: 'edit', iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)', label: 'Brouillons', value: draftCount, sub: 'En attente de comptabilisation' },
-          { icon: allBalanced ? 'circle-check' : 'alert-triangle', iconBg: allBalanced ? 'var(--status-paid-tint)' : 'var(--status-late-tint)', iconColor: allBalanced ? 'var(--status-paid)' : 'var(--status-late)', label: 'Contrôle', value: allBalanced ? 'OK' : 'Erreur', sub: 'Équilibre des écritures' },
-        ]} />
+      <SummaryStrip items={strip} />
 
-        <div className="acc-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <div className="acc-search">
-            <Icon name="search" size={16} style={{ color: 'var(--color-text-tertiary)', flexShrink: 0 }} />
-            <input type="search" placeholder="Pièce, libellé, compte…" value={query} onChange={e => { setQuery(e.target.value); setShown(PAGE); }} aria-label="Rechercher une écriture" />
-          </div>
-          <div className="chips" role="group" aria-label="Journal">
-            <button className={chip(activeJournal === 'all')} aria-pressed={activeJournal === 'all'} onClick={() => { setActiveJournal('all'); setShown(PAGE); }}>
-              Tous <span className="cnt">{entries.length}</span>
-            </button>
-            {Object.values(journals).map(j => jCounts[j.code] ? (
-              <button key={j.code} className={chip(activeJournal === j.code)} aria-pressed={activeJournal === j.code} onClick={() => { setActiveJournal(j.code); setShown(PAGE); }}>
-                <JournalBadge journal={j} /> {j.name} <span className="cnt">{jCounts[j.code]}</span>
-              </button>
-            ) : null)}
-          </div>
-          <button className={chip(draftsOnly)} aria-pressed={draftsOnly} onClick={() => { setDraftsOnly(d => !d); setShown(PAGE); }}>
-            Brouillons seulement <span className="cnt">{draftCount}</span>
-          </button>
+      {failure && (
+        <div className="jrn-failure" role="alert">
+          <Icon name="alert-triangle" size={15} ariaHidden />
+          <span>{failure}</span>
+          <button type="button" className="confirm-undo" onClick={() => setFailure(null)}>Fermer</button>
         </div>
+      )}
 
-        <div className="jr-table">
-          <div className="jr-row jr-th" style={{ gridTemplateColumns: cols }}>
-            <span>Date</span><span>Journal</span><span>Écriture et lignes</span><span className="r">Débit</span><span className="r">Crédit</span><span>Statut</span><span />
-          </div>
-
-          {filtered.length === 0
-            ? <EmptyState
-                illustration={<JournalsEmptyIllustration />}
-                title="Aucune écriture trouvée"
-                description="Aucune écriture ne correspond au journal, à la recherche ou au filtre choisis."
-              />
-            : filtered.slice(0, shown).map(e => {
-              const j = journals[e.journal];
-              const d = e.lines.reduce((x, l) => x + l.d, 0);
-              const c = e.lines.reduce((x, l) => x + l.c, 0);
-              return (
-                <div key={e.id} className="jr-entry">
-                  <button type="button" className="jr-row jr-head" style={{ gridTemplateColumns: cols }} onClick={() => setSelected(e)} aria-label={`Ouvrir l’écriture ${e.piece || e.label}`}>
-                    <span className="jr-date">{e.date.split('-').reverse().join('/')}</span>
-                    <span>{j ? <JournalBadge journal={j} /> : e.journal}</span>
-                    <span className="jr-label"><b>{e.label}</b><small>{e.piece}{e.piece ? ' · ' : ''}origine : {entrySource(e)}</small></span>
-                    <span className="mono r"><b>{fmt(d)}</b></span>
-                    <span className="mono r"><b>{fmt(c)}</b></span>
-                    <span><StatusPill status={entryStatus(e)} /></span>
-                    <span className="r jr-act">{e.posted ? <Icon name="lock" size={14} ariaHidden /> : postable ? 'Comptabiliser…' : ''}</span>
-                  </button>
-                  {e.lines.map((l, k) => (
-                    <div key={k} className="jr-row jr-line" style={{ gridTemplateColumns: cols }}>
-                      <span /><span />
-                      <span className="jr-acct"><span className="mono">{l.acct}</span> · {labelOf(l.acct)}</span>
-                      <span className="mono r">{l.d ? fmt(l.d) : ''}</span>
-                      <span className="mono r">{l.c ? fmt(l.c) : ''}</span>
-                      <span /><span />
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-
-          {filtered.length > 0 && (
-            <div className="jr-foot">
-              <span>Total affiché : débit {fmt(shownD)} · crédit {fmt(shownC)} · {Math.round(shownD) === Math.round(shownC) ? <b style={{ color: 'var(--status-paid)' }}>équilibré</b> : <b style={{ color: 'var(--status-late)' }}>déséquilibré</b>}</span>
-              <span>{Math.min(shown, filtered.length)} sur {filtered.length}
-                {shown < filtered.length && <button type="button" className="btn btn-sm" style={{ marginLeft: 10 }} onClick={() => setShown(n => n + PAGE)}>Afficher plus</button>}</span>
-            </div>
-          )}
-        </div>
+      <DataTable
+        caption="Écritures des journaux"
+        rows={entries}
+        rowKey={e => e.id}
+        rowLabel={e => `l’écriture ${entryRef(e)}`}
+        noun={{ one: 'écriture', many: 'écritures' }}
+        allLabel="Tous"
+        columns={columns}
+        filters={filters}
+        groups={groups}
+        search={search}
+        pageSize={50}
+        onShownChange={onShown}
+        onRowClick={e => { if (!pendingOf(e.id)) setSelected(e); }}
+        footerSummary={shown => {
+          const d = shown.reduce((s, e) => s + entryDebit(e), 0);
+          const c = shown.reduce((s, e) => s + entryCredit(e), 0);
+          return <>Débit <b>{fmt(d)}</b> · crédit <b>{fmt(c)}</b> · {Math.round(d) === Math.round(c) ? <b className="jrn-ok">équilibré</b> : <b className="jrn-ko">déséquilibré</b>}</>;
+        }}
+        emptyMessage={entries.length === 0 ? 'Aucune écriture pour le moment. Les factures et paiements en créent, ou saisissez-en une.' : 'Aucune écriture ne correspond au journal ou à la recherche.'}
+      />
     </Page>
   );
 }

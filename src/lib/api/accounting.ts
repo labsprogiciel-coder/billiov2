@@ -495,6 +495,18 @@ export async function createManualJournalEntry(
   });
 }
 
+/** How many entries are still drafts (the top bar's badge): a count only, no rows read. */
+export async function countDraftEntries(orgId: string): Promise<number> {
+  if (MOCK) return [...ENTRIES, ...mockEntries].filter(e => !e.posted).length;
+  const { count, error } = await supabase
+    .from('journal_entries')
+    .select('id', { count: 'exact', head: true })
+    .eq('org_id', orgId)
+    .eq('posted', false);
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export async function postJournalEntry(entryId: string): Promise<void> {
   if (MOCK) {
     const e = mockEntries.find(x => x.id === entryId);
@@ -522,6 +534,20 @@ export async function deleteJournalEntry(entryId: string): Promise<void> {
     .select('id');
   if (error) throw error;
   if (!data?.length) throw new Error('Journal entry not deleted: not allowed for this role');
+}
+
+/**
+ * « Corriger » / « Modifier » a draft saves a new draft, then deletes the old one. Before that, the
+ * Coffre's documents linked to the old draft follow it to the new one (otherwise the foreign key
+ * `on delete set null` would unlink them without a word). Server side (move_entry_documents,
+ * 20261215_move_entry_documents.sql), so it reaches every linked document, trashed ones included.
+ * Returns how many moved.
+ */
+export async function moveEntryDocuments(fromId: string, toId: string): Promise<number> {
+  if (MOCK) return 0;
+  const { data, error } = await supabase.rpc('move_entry_documents', { p_from: fromId, p_to: toId });
+  if (error) throw error;
+  return typeof data === 'number' ? data : 0;
 }
 
 // ─── Fixed assets ─────────────────────────────────────────────────────────────

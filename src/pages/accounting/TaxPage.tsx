@@ -1,138 +1,80 @@
+// Fiscalité. Lot 4 (board « Comptabilité », Proposé): the deadlines « À déclarer »
+// (late ones first, then those due within 45 days) come right under the figures,
+// each with its computation (collectée − déductible), its « J-n », its amount and a
+// « Marquer déclarée » button: the row turns into a green line with « Annuler » for
+// 8 s, then moves to « Déjà déclarées ». The other deadlines are folded. The
+// calendar itself lives in src/lib/tax-calendar.ts (shared with the top bar's badge).
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Icon from '@/components/Icon';
 import { PageSkeleton } from '@/components/SkeletonLoader';
-import KPIStrip from '@/components/accounting/KPIStrip';
 import JournalBadge from '@/components/accounting/JournalBadge';
-import type { JournalEntry } from '@/lib/accounting-data';
-import { fmt, fmtCompact } from '@/lib/accounting-data';
+import DataTable, { SummaryStrip, type Column, type RowGroup } from '@/components/DataTable';
+import IconBar from '@/components/IconBar';
+import ConfirmRow from '@/components/ConfirmRow';
+import { fmt } from '@/lib/accounting-data';
 import { useTaxData } from '@/lib/accounting-hooks';
 import { useApp } from '@/context/AppContext';
+import { usePermissions } from '@/lib/use-permissions';
 import { calculateTVA, calculateIS, isRegimeCaducite, isFirstFiscalYear } from '@/lib/tax-bf';
-import type { Regime } from '@/lib/tax-bf';
 import { exerciseYear, monthLabel } from '@/lib/period';
 import { isOpeningEntry } from '@/lib/ledger';
+import { todayISO as localToday } from '@/lib/invoice-status';
+import { UNDO_DELAY_MS } from '@/lib/use-undoable';
+import { useDeferred, type Deferred } from '@/lib/use-deferred';
+import { postedAmounts, revenueAmounts, taxStripItems } from '@/lib/tax-strip';
+import {
+  MONTH_FR, buildTaxLines, ddmm, deadlineDetail, declaredSub, declaredText, dueCountdown, monthlyVat, orgRegimeToMeta,
+  lateSplit, sumPostedCredit, sumPostedCreditPrefix, sumPostedDebit, sumPostedDebitPrefix, taxCalendar, toDeclare, withheldIn,
+  type DeclaredMarks, type Deadline,
+} from '@/lib/tax-calendar';
+import { loadDeclared, markDeclared, unmarkDeclared } from '@/lib/tax-declarations';
 import Page from '@/components/Page';
+import './TaxPage.css';
 
-// ─── Regime metadata ─────────────────────────────────────────────────────────
-
-interface RegimeMeta {
-  label:         string;
-  canInvoiceTVA: boolean;
-  /** 'monthly' | 'quarterly' | null */
-  declarations:  'monthly' | 'quarterly' | null;
-  isColor:       string;
-  isBg:          string;
-}
-
-function orgRegimeToMeta(raw: string): { regime: Regime; meta: RegimeMeta } {
-  switch (raw) {
-    case 'RNI': return {
-      regime: 'RNI',
-      meta: { label: 'RNI', canInvoiceTVA: true, declarations: 'monthly', isColor: 'var(--brand)', isBg: 'var(--brand-tint)' },
-    };
-    case 'RSI': return {
-      regime: 'RSI',
-      meta: { label: 'RSI', canInvoiceTVA: false, declarations: 'quarterly', isColor: 'var(--status-partial)', isBg: 'var(--status-partial-tint)' },
-    };
-    case 'CME': return {
-      regime: 'CME-declaratif',
-      meta: { label: 'CME', canInvoiceTVA: false, declarations: null, isColor: '#5C4033', isBg: '#EFE6DF' },
-    };
-    case 'CSE': return {
-      regime: 'CSE',
-      meta: { label: 'CSE', canInvoiceTVA: false, declarations: null, isColor: 'var(--status-paid)', isBg: 'var(--status-paid-tint)' },
-    };
-    default: return {
-      regime: 'RND',
-      meta: { label: raw || 'RND', canInvoiceTVA: false, declarations: null, isColor: 'var(--color-text-secondary)', isBg: 'var(--color-background-secondary)' },
-    };
-  }
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function sumPostedCredit(entries: JournalEntry[], acct: string): number {
-  return entries
-    .filter(e => e.posted)
-    .flatMap(e => e.lines)
-    .filter(l => l.acct === acct)
-    .reduce((s, l) => s + l.c, 0);
-}
-
-function sumPostedDebitPrefix(entries: JournalEntry[], prefix: string): number {
-  return entries
-    .filter(e => e.posted)
-    .flatMap(e => e.lines)
-    .filter(l => l.acct.startsWith(prefix))
-    .reduce((s, l) => s + l.d, 0);
-}
-
-function sumPostedCreditPrefix(entries: JournalEntry[], prefix: string): number {
-  return entries
-    .filter(e => e.posted)
-    .flatMap(e => e.lines)
-    .filter(l => l.acct.startsWith(prefix))
-    .reduce((s, l) => s + l.c, 0);
-}
-
-/** VAT withheld by clients (4449) in a month « YYYY-MM »: already paid to the DGI, so off that month's VAT due */
-function withheldIn(entries: JournalEntry[], prefix: string): number {
-  return sumPostedDebit(entries.filter(e => e.date.startsWith(prefix) && !isOpeningEntry(e)), '4449');
-}
-
-function sumPostedDebit(entries: JournalEntry[], acct: string): number {
-  return entries
-    .filter(e => e.posted)
-    .flatMap(e => e.lines)
-    .filter(l => l.acct === acct)
-    .reduce((s, l) => s + l.d, 0);
-}
-
-interface TaxLine {
-  entryId: string;
-  journal: string;
-  label:   string;
-  piece:   string;
-  date:    string;
-  htBase:  number;
-  tvaAmount: number;
-  tvaRate:   number;
-  type: 'collected' | 'deductible';
-}
+const SECONDS = Math.round(UNDO_DELAY_MS / 1000);
+const NBSP = '\u00a0';
 
 /**
- * VAT lines, signed: a sale credits 443 and its credit note debits it back,
- * a purchase debits 445 and a supplier credit note credits it back. Only the
- * sales (VE) and purchases (AC) journals reverse the VAT: a debit on 443 in
- * another journal is the VAT settled with the DGI, not a lower VAT collected.
+ * A « Marquer déclarée » (or « Remettre à déclarer ») counting down its 8 s before it is kept, with the
+ * organisation it was made in (kept there even if the organisation changes meanwhile).
  */
-function buildTaxLines(entries: JournalEntry[]): TaxLine[] {
-  const lines: TaxLine[] = [];
-  const rate = 0.18;
-  for (const e of entries) {
-    // The opening entry carries last year's VAT balances, not this year's VAT
-    if (!e.posted || isOpeningEntry(e)) continue;
-    for (const l of e.lines) {
-      const collected = l.acct === '443' ? l.c - (e.journal === 'VE' ? l.d : 0) : 0;
-      const deductible = l.acct === '445' ? l.d - (e.journal === 'AC' ? l.c : 0) : 0;
-      const amount = collected || deductible;
-      if (!amount) continue;
-      lines.push({
-        entryId: e.id, journal: e.journal, label: e.label, piece: e.piece, date: e.date,
-        htBase: Math.round(amount / rate),
-        tvaAmount: amount,
-        tvaRate: rate,
-        type: collected ? 'collected' : 'deductible',
-      });
-    }
-  }
-  return lines.sort((a, b) => a.date < b.date ? -1 : 1);
+interface PendingMark { kind: 'mark' | 'unmark'; deadline: Deadline; on: string; orgId: string }
+
+/** The table's order: what waits, then the rest by date, then the declared ones. */
+function deadlineRows(deadlines: Deadline[]): Deadline[] {
+  return [
+    ...toDeclare(deadlines),
+    ...deadlines.filter(d => d.status === 'upcoming'),
+    ...deadlines.filter(d => d.status === 'declared'),
+  ];
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function TaxPage() {
   const { data, loading } = useTaxData();
-  const { orgSettings }  = useApp();
+  const { orgSettings, orgId }  = useApp();
+  const { writable } = usePermissions();
+
+  // « Marquer déclarée »: kept once the green line's 8 s are over, dropped on « Annuler »
+  const [declared, setDeclared] = useState<DeclaredMarks>(() => loadDeclared(orgId));
+  useEffect(() => { setDeclared(loadDeclared(orgId)); }, [orgId]);
+  const currentOrg = useRef(orgId);
+  useEffect(() => { currentOrg.current = orgId; }, [orgId]);
+  const keep = useCallback((p: PendingMark) => {
+    const marks = p.kind === 'mark'
+      ? markDeclared(p.orgId, p.deadline.key, { on: p.on, amount: p.deadline.amount })
+      : unmarkDeclared(p.orgId, p.deadline.key);
+    // Another organisation's marks are not this page's
+    if (p.orgId === currentOrg.current) setDeclared(marks);
+  }, []);
+  // The countdowns are the page's (use-deferred.ts): a mark whose row is folded away, or the
+  // page left, is still kept on time
+  const queue = useDeferred<PendingMark>(keep);
+  // Switching organisation keeps what was counting down, each under its own organisation
+  const { flush } = queue;
+  useEffect(() => () => flush(), [orgId, flush]);
 
   if (loading) return <PageSkeleton section={{ icon: 'percentage', label: 'Comptabilité' }} title="Fiscalité" variant="accounting" rows={6} />;
 
@@ -189,111 +131,119 @@ export default function TaxPage() {
   const ytdCA         = periodRevenue; // rough proxy: period revenue credits
   const caduciteAlert = isRegimeCaducite(regime, ytdCA, creationDate, EXERCISE_YEAR);
 
-  // ── Fiscal calendar helpers ───────────────────────────────────────────────
-  const isMonthly   = declarations === 'monthly';
-  const isQuarterly = declarations === 'quarterly';
-
-  const MONTH_FR = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
-  const todayISO  = new Date().toISOString().slice(0, 10);
-
-  const isoDate = (year: number, month: number, day: number) =>
-    `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-
-  const dlStatus = (date: string): 'overdue' | 'pending' | 'upcoming' => {
-    if (date < todayISO) return 'overdue';
-    return (new Date(date).getTime() - Date.now()) / 86_400_000 <= 45 ? 'pending' : 'upcoming';
-  };
-
-  // Per-month TVA net (collected − deductible) derived from journal entries
-  const netTVAFor = (lines: typeof taxLines, y: number) => Array.from({ length: 12 }, (_, i) => {
-    const prefix = `${y}-${String(i + 1).padStart(2, '0')}`;
-    const c = lines.filter(l => l.type === 'collected'  && l.date.startsWith(prefix)).reduce((s, l) => s + l.tvaAmount, 0);
-    const d = lines.filter(l => l.type === 'deductible' && l.date.startsWith(prefix)).reduce((s, l) => s + l.tvaAmount, 0);
-    return c - d - withheldIn(allEntries, prefix);
+  // ── Fiscal calendar (src/lib/tax-calendar.ts) ───────────────────────────
+  const today = localToday();
+  const rules = { regime, canInvoiceTVA, declarations };
+  const prevYear    = EXERCISE_YEAR - 1;
+  const prevEntries = entriesOf(prevYear);
+  const deadlines: Deadline[] = taxCalendar({
+    year: EXERCISE_YEAR,
+    today,
+    declared,
+    current: { ...rules, vat: monthlyVat(taxLines, allEntries, EXERCISE_YEAR), isEstimate },
+    previous: {
+      ...rules,
+      vat: monthlyVat(buildTaxLines(prevEntries), allEntries, prevYear),
+      isEstimate: isEstimateFor(sumPostedCreditPrefix(prevEntries, '7') - sumPostedDebitPrefix(prevEntries, '6'), prevYear),
+    },
   });
 
-  type Deadline = { label: string; date: string; amount: number; status: 'overdue' | 'pending' | 'upcoming'; category: string };
-  const dl = (label: string, date: string, amount: number, category: string): Deadline =>
-    ({ label, date, amount, status: dlStatus(date), category });
+  // ── Figures: the same band as Journaux and Coffre, each with its change and « sur quoi » ──
+  const { late, older } = lateSplit(deadlines, today);
+  const strip = taxStripItems({
+    today, year: EXERCISE_YEAR, canInvoiceTVA,
+    taxLines: buildTaxLines(allEntries),
+    withheld: postedAmounts(allEntries, ['4449'], 'd'),
+    collected, deductible, netDue,
+    collectedCount: collectedLines.length, deductibleCount: deductibleLines.length,
+    revenue: revenueAmounts(allEntries), periodRevenue,
+    isEstimate, taxableProfit,
+    payroll: postedAmounts(allEntries, ['4421', '4422', '4423']),
+    iuts: iutsAmount, tpa: tpaAmount, sp: spAmount,
+    late, olderUnmarked: older,
+    pending: deadlines.filter(d => d.status === 'pending'),
+    nextUpcoming: deadlines.find(d => d.status === 'upcoming'),
+  });
 
-  // Deadlines of exercise Y (some fall due early in Y + 1)
-  const deadlinesFor = (Y: number, monthlyNetTVA: number[], isEst: number): Deadline[] => [
-    // ── Annual fixed (early year) ──────────────────────────────────────────
-    dl(`TVM — Taxe sur la Valeur Marginale ${Y}`,   isoDate(Y, 3, 31), 0, 'Annuelle'),
-    ...(regime === 'CME-declaratif' ? [
-      dl(`CME — Déclaration annuelle ${Y}`,         isoDate(Y, 3, 31), 0, 'Annuelle'),
-    ] : []),
-
-    // ── 1ᵉʳ acompte IS (25 %) — juin ──────────────────────────────────────
-    ...(isMonthly || isQuarterly ? [
-      dl(`1ᵉʳ acompte provisionnel IS (25 %) — juin ${Y}`, isoDate(Y, 6, 15), Math.round(isEst * 0.25), 'Acomptes IS'),
-    ] : []),
-
-    // ── Monthly TVA CA3 — one entry per month (RNI only) ──────────────────
-    ...(canInvoiceTVA && isMonthly ? Array.from({ length: 12 }, (_, i) => {
-      const ref      = i + 1;
-      const dueYear  = ref === 12 ? Y + 1 : Y;
-      const dueMonth = ref === 12 ? 1 : ref + 1;
-      return dl(`TVA CA3 — ${MONTH_FR[i]} ${Y}`, isoDate(dueYear, dueMonth, 15), Math.max(0, monthlyNetTVA[i]), 'Mensuelle TVA');
-    }) : []),
-
-    // ── IUTS + TPA monthly (RNI) ───────────────────────────────────────────
-    ...(isMonthly ? Array.from({ length: 12 }, (_, i) => {
-      const ref      = i + 1;
-      const dueYear  = ref === 12 ? Y + 1 : Y;
-      const dueMonth = ref === 12 ? 1 : ref + 1;
-      return dl(`IUTS + TPA — ${MONTH_FR[i]} ${Y}`, isoDate(dueYear, dueMonth, 15), 0, 'Mensuelle');
-    }) : []),
-
-    // ── IUTS + TPA quarterly (RSI) ─────────────────────────────────────────
-    ...(!isMonthly && isQuarterly ? [
-      dl(`IUTS + TPA — T1 ${Y} (jan–mar)`, isoDate(Y,      4, 15), 0, 'Trimestrielle'),
-      dl(`IUTS + TPA — T2 ${Y} (avr–jun)`, isoDate(Y,      7, 15), 0, 'Trimestrielle'),
-      dl(`IUTS + TPA — T3 ${Y} (jul–sep)`, isoDate(Y,     10, 15), 0, 'Trimestrielle'),
-      dl(`IUTS + TPA — T4 ${Y} (oct–déc)`, isoDate(Y + 1,  1, 15), 0, 'Trimestrielle'),
-    ] : []),
-
-    // ── Annual fixed (later in year) ───────────────────────────────────────
-    dl(`Droit de licence des Étrangers ${Y}`, isoDate(Y, 10, 20), 0, 'Annuelle'),
-    dl(`Taxe sur Actions ${Y}`,               isoDate(Y, 10, 20), 0, 'Annuelle'),
-    dl(`Autres Droits de Licence ${Y}`,       isoDate(Y, 10, 30), 0, 'Annuelle'),
-    dl(`2ᵉ acompte provisionnel IS (25 %) — nov. ${Y}`, isoDate(Y, 11, 15), Math.round(isEst * 0.25), 'Acomptes IS'),
-    dl(`Patente ${Y}`,                        isoDate(Y, 12, 15), 0, 'Annuelle'),
-    dl(`3ᵉ acompte provisionnel IS (25 %) — déc. ${Y}`, isoDate(Y, 12, 15), Math.round(isEst * 0.25), 'Acomptes IS'),
-    dl(`IS / IBICA — Déclaration annuelle ${Y}`, isoDate(Y + 1, 2, 28), isEst, 'Annuelle IS'),
+  // ── Échéances: « À déclarer » first, the others folded, the declared ones last ──
+  const rows = deadlineRows(deadlines);
+  const pendingOf = queue.of;
+  const start = (kind: PendingMark['kind'], d: Deadline) => queue.start(d.key, { kind, deadline: d, on: today, orgId });
+  const upcomingCount = deadlines.filter(d => d.status === 'upcoming').length;
+  const groups: RowGroup<Deadline>[] = [
+    { key: 'todo', label: 'À déclarer', match: d => d.status === 'overdue' || d.status === 'pending', summary: () => 'retards puis échéances à moins de 45 j' },
+    {
+      key: 'upcoming', label: `${upcomingCount} ${upcomingCount === 1 ? 'autre échéance' : 'autres échéances'} à venir`,
+      match: d => d.status === 'upcoming', collapsed: true, foldedNote: upcomingCount === 1 ? 'repliée' : 'repliées',
+    },
+    {
+      key: 'declared', label: 'Déjà déclarées', match: d => d.status === 'declared', collapsed: true, foldedNote: 'repliées',
+      summary: list => `${list.length}${NBSP}${list.length === 1 ? 'déclaration' : 'déclarations'}`,
+    },
   ];
 
-  // Last exercise's December/T4 returns and annual IS are still due early this year
-  const prevYear     = EXERCISE_YEAR - 1;
-  const prevEntries  = entriesOf(prevYear);
-  const prevDeadlines = deadlinesFor(
-    prevYear,
-    netTVAFor(buildTaxLines(prevEntries), prevYear),
-    isEstimateFor(sumPostedCreditPrefix(prevEntries, '7') - sumPostedDebitPrefix(prevEntries, '6'), prevYear),
-  ).filter(d => d.date >= isoDate(EXERCISE_YEAR, 1, 1));
-
-  const deadlines: Deadline[] = [
-    ...prevDeadlines,
-    ...deadlinesFor(EXERCISE_YEAR, netTVAFor(taxLines, EXERCISE_YEAR), isEstimate),
-  ].sort((a, b) => a.date < b.date ? -1 : 1);
-
-  // ── Risk KPI ──────────────────────────────────────────────────────────────
-  const overdueCount  = deadlines.filter(d => d.status === 'overdue').length;
-  const pendingItems  = deadlines.filter(d => d.status === 'pending');
-  const riskKpi = overdueCount > 0
-    ? { icon: 'alert-triangle' as const, iconBg: 'var(--status-late-tint)', iconColor: 'var(--status-late)',
-        label: 'Échéances en retard', value: String(overdueCount),
-        unit: overdueCount === 1 ? 'déclaration' : 'déclarations',
-        sub: 'Risque pénalité 25 % – 200 %' }
-    : pendingItems.length > 0
-    ? { icon: 'clock' as const, iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)',
-        label: 'Prochaine échéance', value: pendingItems[0].date,
-        unit: '',
-        sub: pendingItems[0].label.length > 32 ? pendingItems[0].label.slice(0, 31) + '…' : pendingItems[0].label }
-    : { icon: 'check' as const, iconBg: 'var(--status-paid-tint)', iconColor: 'var(--status-paid)',
-        label: 'Situation fiscale', value: 'À jour', unit: '',
-        sub: deadlines.find(d => d.status === 'upcoming')?.date
-          ? `Prochain : ${deadlines.find(d => d.status === 'upcoming')!.date}` : 'Aucune échéance imminente' };
+  // The green line covers its row (see TaxPage.css): the cells stay under it, hidden, so the columns keep their widths
+  const confirmCell = (q: Deferred<PendingMark>) => (
+    <>
+      <span className="tax-confirm-space" aria-hidden="true" />
+      <div className="tax-confirm">
+        <ConfirmRow
+          key={q.n}
+          text={q.item.kind === 'mark' ? declaredText(q.item.deadline, q.item.on) : `${q.item.deadline.label} remise à déclarer`}
+          sub={q.item.kind === 'mark' ? declaredSub(SECONDS) : `Revient dans «${NBSP}À déclarer${NBSP}» dans ${SECONDS}${NBSP}s`}
+          countdown={queue.countdownOf(q)}
+          onUndo={() => queue.cancel(q)}
+          onExpire={() => {}}
+        />
+      </div>
+    </>
+  );
+  const cover = (cell: (d: Deadline) => ReactNode) => (d: Deadline) => (pendingOf(d.key)
+    ? <span className="tax-covered" aria-hidden="true">{cell(d)}</span>
+    : cell(d));
+  const columns: Column<Deadline>[] = [
+    {
+      key: 'label', header: 'Échéance',
+      cell: d => {
+        const p = pendingOf(d.key);
+        if (p) return confirmCell(p);
+        const mark = declared[d.key];
+        return (
+          <span className="tax-two">
+            <span className="tax-cell"><b>{d.label}</b></span>
+            <span className="tax-cell tax-sub">{mark ? `déclarée le ${ddmm(mark.on)} · ${deadlineDetail(d)}` : deadlineDetail(d)}</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'due', header: 'Date limite', width: '130px',
+      cell: cover(d => (
+        <span className={`tax-due ${d.status}`}>
+          {ddmm(d.date)}{d.status !== 'declared' && <> · {dueCountdown(d.date, today)}</>}
+        </span>
+      )),
+    },
+    { key: 'amount', header: 'Montant (F CFA)', align: 'right', width: '140px', cell: cover(d => <b className="tax-num">{fmt(d.amount)}</b>) },
+    {
+      key: 'next', header: <span className="sr-only">Suite</span>, width: '190px',
+      cell: cover(d => {
+        if (!writable) return null;
+        if (d.status === 'declared') {
+          return (
+            <span className="tax-next">
+              <IconBar label={`Actions pour ${d.label}`} actions={[{ key: 'undo', icon: 'circle-x', label: 'Remettre à déclarer', onClick: () => start('unmark', d) }]} />
+            </span>
+          );
+        }
+        return (
+          <span className="tax-next">
+            <button type="button" className="btn btn-sm" onClick={() => start('mark', d)} aria-label={`Marquer déclarée : ${d.label}`}>Marquer déclarée</button>
+          </span>
+        );
+      }),
+    },
+  ];
 
   return (
     <Page
@@ -320,19 +270,25 @@ export default function TaxPage() {
       </>}
     >
 
-        {/* KPI strip — adapts to regime */}
-        <KPIStrip items={[
-          ...(canInvoiceTVA ? [
-            { icon: 'receipt', iconBg: 'var(--status-paid-tint)', iconColor: 'var(--status-paid)', label: '443 — TVA collectée', value: fmtCompact(collected), unit: 'F CFA', sub: `${collectedLines.length} écriture${collectedLines.length !== 1 ? 's' : ''}` },
-            { icon: 'receipt', iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)', label: '445 — TVA déductible', value: fmtCompact(deductible), unit: 'F CFA', sub: `${deductibleLines.length} écriture${deductibleLines.length !== 1 ? 's' : ''}` },
-            { icon: 'percentage', iconBg: netDue >= 0 ? 'var(--brand-tint)' : 'var(--status-late-tint)', iconColor: netDue >= 0 ? 'var(--brand)' : 'var(--status-late)', label: '4441 — TVA nette due', value: fmtCompact(Math.abs(netDue)), unit: 'F CFA', sub: netDue >= 0 ? 'À verser à l\'État' : 'Crédit de TVA' },
-          ] as const : [
-            { icon: 'receipt', iconBg: 'var(--status-partial-tint)', iconColor: 'var(--status-partial)', label: 'CA période HT (estimé)', value: fmtCompact(periodRevenue), unit: 'F CFA', sub: 'Crédits comptes 7xx' },
-          ] as const),
-          { icon: 'building-bank', iconBg: 'var(--brand-tint)', iconColor: 'var(--brand)', label: 'IS estimé (27,5%)', value: fmtCompact(isEstimate), unit: 'F CFA', sub: taxableProfit >= 0 ? `Bénéfice estimé ${fmtCompact(taxableProfit)} F` : `Déficit — minimum forfaitaire` },
-          { icon: 'users', iconBg: 'var(--c2-tint)', iconColor: 'var(--c2)', label: 'IUTS + TPA + SP dus', value: fmtCompact(iutsAmount + tpaAmount + spAmount), unit: 'F CFA', sub: `IUTS ${fmtCompact(iutsAmount)} · TPA ${fmtCompact(tpaAmount)}${spAmount > 0 ? ` · SP ${fmtCompact(spAmount)}` : ''}` },
-          riskKpi,
-        ]} />
+        <SummaryStrip items={strip} />
+
+        {/* Échéances (lot 4): what is late or due within 45 days, right under the figures */}
+        <section className="tax-deadlines" aria-labelledby="tax-deadlines-title">
+          <h2 id="tax-deadlines-title" className="tax-deadlines-title">
+            <Icon name="calendar" size={15} ariaHidden />Échéances fiscales · {meta.label}
+          </h2>
+          <DataTable
+            caption="Échéances fiscales"
+            rows={rows}
+            rowKey={d => d.key}
+            rowLabel={d => d.label}
+            noun={{ one: 'échéance', many: 'échéances' }}
+            columns={columns}
+            groups={groups}
+            pageSize={100}
+            emptyMessage="Aucune échéance pour ce régime."
+          />
+        </section>
 
         {/* TVA month by month (PRO-180) — only when VAT is charged */}
         {canInvoiceTVA && (() => {
@@ -471,40 +427,6 @@ export default function TaxPage() {
               ? '1ère année d\'exploitation — exonération du minimum forfaitaire IS applicable (Art.88-90 CGI).'
               : 'Estimation sur la base des écritures comptabilisées. Le résultat fiscal définitif inclut les réintégrations et déductions extra-comptables.'}
           </div>
-        </div>
-
-        {/* Tax calendar */}
-        <div style={{ background: 'var(--color-background-primary)', border: '0.5px solid var(--color-border-tertiary)', borderRadius: 'var(--border-radius-lg)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
-          <div style={{ padding: '13px 18px', borderBottom: '0.5px solid var(--color-border-tertiary)', fontWeight: 700, fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Icon name="calendar" size={15} />Calendrier fiscal · {meta.label}
-          </div>
-          {deadlines.map((d, i) => {
-            const iconBg    = d.status === 'overdue' ? 'var(--status-late-tint)' : d.status === 'pending' ? 'var(--status-partial-tint)' : 'var(--brand-tint)';
-            const iconColor = d.status === 'overdue' ? 'var(--status-late)' : d.status === 'pending' ? 'var(--status-partial)' : 'var(--brand)';
-            const badgeBg   = d.status === 'overdue' ? 'var(--status-late-tint)' : d.status === 'pending' ? 'var(--status-partial-tint)' : 'var(--color-background-secondary)';
-            const badgeColor = d.status === 'overdue' ? 'var(--status-late)' : d.status === 'pending' ? 'var(--status-partial)' : 'var(--color-text-tertiary)';
-            const badgeLabel = d.status === 'overdue' ? 'En retard' : d.status === 'pending' ? 'À déclarer' : 'À venir';
-            return (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '13px 18px', borderTop: i > 0 ? '0.5px solid var(--color-border-tertiary)' : 'none' }}>
-                <div style={{ width: 38, height: 38, borderRadius: 9, background: iconBg, color: iconColor, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Icon name="calendar" size={16} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 7, rowGap: 3 }}>
-                    {d.label}
-                    <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, padding: '1px 6px', borderRadius: 12, background: 'var(--color-background-secondary)', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', letterSpacing: 0.4, flexShrink: 0 }}>{d.category}</span>
-                  </div>
-                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--color-text-secondary)', marginTop: 2 }}>Échéance : <span style={{ whiteSpace: 'nowrap' }}>{d.date}</span></div>
-                </div>
-                <div className="mono" style={{ fontWeight: 700, fontSize: 'var(--fs-sm)', textAlign: 'right', flexShrink: 0 }}>
-                  {fmt(d.amount)} <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 500, color: 'var(--color-text-tertiary)' }}>F CFA</span>
-                </div>
-                <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, padding: '2px 9px', borderRadius: 20, background: badgeBg, color: badgeColor, whiteSpace: 'nowrap', flexShrink: 0 }}>
-                  {badgeLabel}
-                </span>
-              </div>
-            );
-          })}
         </div>
 
     </Page>

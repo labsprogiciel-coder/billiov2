@@ -17,6 +17,7 @@ import {
   postJournalEntry,
   deleteJournalEntry,
   createManualJournalEntry,
+  moveEntryDocuments,
   createFixedAsset as apiCreateFixedAsset,
   createAccount as apiCreateAccount,
   closeFiscalPeriod as apiClosePeriod,
@@ -146,31 +147,46 @@ export function useJournalsData(includeDraft = true) {
 
   const result = useAsyncData<JournalsData>(`journals:${orgId}:${includeDraft}`, load, [orgId, includeDraft]);
 
+
+  // A change made here also goes to the cache at once: the page may be gone when a deferred
+  // post or delete is sent (JournalsPage sends them on unmount), and coming back must not show the
+  // entry as it was (a draft with a live « Comptabiliser » that would post it twice).
+  const cacheKey = `journals:${orgId}:${includeDraft}`;
+  const change = useCallback((patch: (entries: JournalEntry[]) => JournalEntry[]) => {
+    const cached = SWR_CACHE.get(cacheKey) as JournalsData | undefined;
+    if (cached) SWR_CACHE.set(cacheKey, { ...cached, entries: patch(cached.entries) });
+    result.setData((prev: JournalsData | null) => (prev ? { ...prev, entries: patch(prev.entries) } : null));
+  }, [cacheKey, result]);
+
   const postEntry = useCallback(async (entryId: string) => {
     // Optimistic: flip posted flag immediately so the drawer closes with correct status
-    result.setData((prev: JournalsData | null) => prev ? {
-      ...prev,
-      entries: prev.entries.map((e: JournalEntry) => e.id === entryId ? { ...e, posted: true } : e),
-    } : null);
+    change(list => list.map((e: JournalEntry) => (e.id === entryId ? { ...e, posted: true } : e)));
     try {
       await postJournalEntry(entryId);
+    } catch (err) {
+      // What is cached is no longer sure: the next visit reads it again
+      SWR_CACHE.delete(cacheKey);
+      throw err;
     } finally {
       result.reload();
     }
-  }, [result]);
+  }, [cacheKey, change, result]);
 
   const removeEntry = useCallback(async (entryId: string) => {
     // Optimistic: remove from list immediately
-    result.setData((prev: JournalsData | null) => prev ? {
-      ...prev,
-      entries: prev.entries.filter((e: JournalEntry) => e.id !== entryId),
-    } : null);
+    change(list => list.filter((e: JournalEntry) => e.id !== entryId));
     try {
       await deleteJournalEntry(entryId);
+    } catch (err) {
+      SWR_CACHE.delete(cacheKey);
+      throw err;
     } finally {
       result.reload();
     }
-  }, [result]);
+  }, [cacheKey, change, result]);
+
+  /** The Coffre's documents linked to a draft follow it to the draft that replaces it. */
+  const moveDocuments = useCallback((fromId: string, toId: string) => moveEntryDocuments(fromId, toId), []);
 
   /** Saves a typed entry as a draft; its id. Posting it is `postEntry`, so a failed post can be retried on the same draft. */
   const createEntry = useCallback(async (payload: Parameters<typeof createManualJournalEntry>[1]): Promise<string> => {
@@ -192,7 +208,7 @@ export function useJournalsData(includeDraft = true) {
     return () => { supabase.removeChannel(ch); };
   }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { ...result, postEntry, removeEntry, createEntry };
+  return { ...result, postEntry, removeEntry, createEntry, moveDocuments };
 }
 
 // ─── Trial Balance ────────────────────────────────────────────────────────────

@@ -25,8 +25,18 @@ export interface ComposerPayload {
   lines: Array<{ accountNum: string; debit: number; credit: number }>;
 }
 
+/** The form filled from an entry (« Corriger » a draft, lot 4): same journal, date, piece, label and lines. */
+function rowsOf(entry: JournalEntry, accounts: Account[]): Row[] {
+  const rows = entry.lines.map(l => {
+    const a = accounts.find(x => x.num === l.acct);
+    return { acct: l.acct, query: a ? `${a.num} · ${a.label}` : l.acct, debit: l.d ? String(l.d) : '', credit: l.c ? String(l.c) : '' };
+  });
+  while (rows.length < 2) rows.push(EMPTY);
+  return rows;
+}
+
 export default function EntryComposer({
-  journals, accounts, entries, periods, signedOf, postable, onClose, onCreate, onPost,
+  journals, accounts, entries, periods, signedOf, postable, onClose, onCreate, onPost, initial,
 }: {
   journals: Record<string, Journal>;
   accounts: Account[];
@@ -39,14 +49,16 @@ export default function EntryComposer({
   /** Saves the entry as a draft; its id */
   onCreate: (p: ComposerPayload) => Promise<string>;
   onPost: (id: string) => Promise<void>;
+  /** A draft to correct: the form starts from it, and saving replaces it (see JournalsPage). */
+  initial?: JournalEntry;
 }) {
   const codes = Object.keys(journals);
-  const [journal, setJournal] = useState(codes.includes('OD') ? 'OD' : codes[0] ?? 'OD');
-  const [date, setDate] = useState(todayISO());
-  const [label, setLabel] = useState('');
-  const [piece, setPiece] = useState('');
-  const [pieceTouched, setPieceTouched] = useState(false);
-  const [rows, setRows] = useState<Row[]>([EMPTY, EMPTY]);
+  const [journal, setJournal] = useState(initial?.journal ?? (codes.includes('OD') ? 'OD' : codes[0] ?? 'OD'));
+  const [date, setDate] = useState(initial?.date ?? todayISO());
+  const [label, setLabel] = useState(initial?.label ?? '');
+  const [piece, setPiece] = useState(initial?.piece ?? '');
+  const [pieceTouched, setPieceTouched] = useState(!!initial);
+  const [rows, setRows] = useState<Row[]>(() => (initial ? rowsOf(initial, accounts) : [EMPTY, EMPTY]));
   const [active, setActive] = useState<number | null>(null);
   const [focusRow, setFocusRow] = useState<number | null>(null);
   const [highlight, setHighlight] = useState(0);
@@ -138,7 +150,7 @@ export default function EntryComposer({
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(false); } }}>
         <div className="ec-head">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="ec-kicker">Nouvelle écriture · saisie manuelle</div>
+            <div className="ec-kicker">{initial ? `Correction du brouillon ${initial.piece || initial.label}` : 'Nouvelle écriture · saisie manuelle'}</div>
             <div id="ec-title" className="ec-title">{label.trim() || 'Sans libellé'}</div>
           </div>
           <span className="ec-draft">Brouillon</span>

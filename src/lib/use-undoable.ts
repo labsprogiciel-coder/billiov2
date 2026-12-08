@@ -15,8 +15,10 @@ export interface Countdown {
   /** Holds the countdown for one reason; it runs again once no reason is left. */
   hold: (reason: HoldReason) => void;
   release: (reason: HoldReason) => void;
-  /** Stops it for good: `onDone` won't be called. */
+  /** Stops it for good: `onDone` won't be called (until `restart`). */
   stop: () => void;
+  /** Runs the whole delay again, from now (still held for the reasons that hold it). */
+  restart: () => void;
   /** Time left, in ms. */
   remaining: () => number;
 }
@@ -46,6 +48,7 @@ export function createCountdown(delay: number, onDone: () => void): Countdown {
     hold: reason => { holds.add(reason); pause(); },
     release: reason => { holds.delete(reason); run(); },
     stop: () => { pause(); stopped = true; },
+    restart: () => { pause(); stopped = false; left = delay; run(); },
     remaining: () => (timer ? Math.max(0, left - (Date.now() - startedAt)) : left),
   };
 }
@@ -56,6 +59,13 @@ export interface UndoableOptions {
   /** The line's time is up: remove it, or move the row where it now belongs. */
   onExpire: () => void;
   delay?: number;
+  /**
+   * A countdown kept by the page (src/lib/use-deferred.ts) instead of one of the line's own: the
+   * page calls its own expiry when it runs out, even while the line is not on screen (filtered,
+   * folded, on another page of the table). The line only holds it (hover, focus), stops it on
+   * « Annuler » and runs it again if « Annuler » fails. Fixed for the life of the line.
+   */
+  countdown?: Countdown;
 }
 
 export interface Undoable {
@@ -72,7 +82,7 @@ export interface Undoable {
  * Runs the countdown of one confirmation line from mount. Give the line a new
  * React `key` for a new action, so its countdown starts again.
  */
-export function useUndoable({ onUndo, onExpire, delay = UNDO_DELAY_MS }: UndoableOptions): Undoable {
+export function useUndoable({ onUndo, onExpire, delay = UNDO_DELAY_MS, countdown: shared }: UndoableOptions): Undoable {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const countdown = useRef<Countdown | null>(null);
@@ -80,9 +90,16 @@ export function useUndoable({ onUndo, onExpire, delay = UNDO_DELAY_MS }: Undoabl
   const done = useRef(false);
   const latest = useRef({ onUndo, onExpire });
   useEffect(() => { latest.current = { onUndo, onExpire }; });
+  const external = useRef(shared);
 
   /** A new countdown of the whole delay, held for the reasons that still hold. */
   const start = useCallback(() => {
+    if (external.current) {
+      // The page's countdown keeps its own holds: run it again from the start
+      external.current.restart();
+      countdown.current = external.current;
+      return;
+    }
     countdown.current?.stop();
     const c = createCountdown(delay, () => { if (!done.current) { done.current = true; latest.current.onExpire(); } });
     holds.current.forEach(r => c.hold(r));
@@ -91,6 +108,13 @@ export function useUndoable({ onUndo, onExpire, delay = UNDO_DELAY_MS }: Undoabl
 
   useEffect(() => {
     done.current = false;
+    const page = external.current;
+    if (page) {
+      // Leaving the screen lets the page's countdown run on: only this line's holds go
+      countdown.current = page;
+      const held = holds.current;
+      return () => { held.forEach(r => page.release(r)); held.clear(); countdown.current = null; };
+    }
     start();
     return () => { countdown.current?.stop(); countdown.current = null; };
   }, [start]);
