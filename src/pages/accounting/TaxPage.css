@@ -30,3 +30,11 @@
 .tax-confirm .confirm-line { flex: 1; min-width: 0; border-radius: 0; border-width: 0; padding-top: 0; padding-bottom: 0; }
 .tax-confirm .confirm-text { flex-wrap: nowrap; overflow: hidden; }
 .tax-confirm .confirm-main, .tax-confirm .confirm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A mark that can't be read or kept: said above the table (as on Journaux) */
+.tax-failure {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 9px 12px;
+  border: 1px solid var(--status-late-border); border-radius: var(--border-radius-md);
+  background: var(--status-late-tint); color: var(--status-late); font-size: var(--fs-sm);
+}
+.tax-failure > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

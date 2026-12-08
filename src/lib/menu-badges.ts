@@ -6,7 +6,8 @@
 // hint says what waits there; otherwise it keeps its usual text. A figure that
 // could not be read (query failed, plan without the page) is left out, never 0.
 // A tax deadline only reads late within LATE_WINDOW_DAYS of its date (tax-calendar.ts): the
-// « déclarée » marks live in this browser only, so older unmarked ones are unknown, not late.
+// older unmarked ones may have been declared before Billio (or before the marks were shared), so
+// they are unknown, not late.
 
 import type { Deadline } from '@/lib/tax-calendar';
 import { MONTH_FR, lateSplit, taxMenuHint, toDeclare } from '@/lib/tax-calendar';
@@ -68,7 +69,7 @@ export function accountingBadges(w: AccountingWaiting): { badge: AreaBadge | nul
   }
   if (w.deadlines) {
     // Only deadlines late within LATE_WINDOW_DAYS count (red); older unmarked ones may well have been
-    // declared without being marked in this browser, so they neither count nor turn the pill red
+    // declared without being marked in Billio, so they neither count nor turn the pill red
     const { late: recent, older } = lateSplit(w.deadlines, w.today);
     const waiting = toDeclare(w.deadlines).filter(d => !older.includes(d));
     count += waiting.length;

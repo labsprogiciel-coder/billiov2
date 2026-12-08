@@ -1,10 +1,11 @@
 // The top bar's « what waits » pills and menu hints (src/lib/menu-badges.ts),
 // fed by light reads: a count of draft entries, the Coffre's documents (as the
 // Coffre page reads them), last year's and this year's fiscal periods for the
-// month to close, and the fiscal calendar worked out here (no read: the regime
-// and the marks kept by « Marquer déclarée »). Read on mount and again on a route
-// change (at most every REFRESH_MS), or at once when a page says something moved
-// (MENU_REFRESH_EVENT, TAX_DECLARED_EVENT). A read that fails only hides its part.
+// month to close, and the organisation's « Marquer déclarée » marks (table
+// tax_declarations) for the fiscal calendar worked out here from the regime. Read on
+// mount and again on a route change (at most every REFRESH_MS), or at once when a page
+// says something moved (MENU_REFRESH_EVENT, TAX_DECLARED_EVENT). A read that fails
+// only hides its part.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -16,7 +17,7 @@ import { fetchDocuments } from '@/lib/api/documents';
 import { fieldsToCheck, isUnlinked } from '@/lib/vault';
 import { todayISO, invoiceBalance } from '@/lib/invoice-status';
 import { quoteUrgency } from '@/lib/sales-tables';
-import { orgRegimeToMeta, taxCalendar } from '@/lib/tax-calendar';
+import { orgRegimeToMeta, taxCalendar, type DeclaredMarks } from '@/lib/tax-calendar';
 import { loadDeclared, TAX_DECLARED_EVENT } from '@/lib/tax-declarations';
 import { accountingBadges, monthToClose, salesBadges, type MenuBadges } from '@/lib/menu-badges';
 
@@ -32,8 +33,12 @@ interface Fetched {
   drafts: number | null;
   vault: { toCheck: number; unlinked: number } | null;
   monthToClose: number | null;
+  /** The marks of « Marquer déclarée »; null: not read (the tax part is hidden). */
+  declared: DeclaredMarks | null;
+  /** The organisation these were read for (an organisation switch shows no marks until its own land). */
+  orgId: string | null;
 }
-const NOTHING: Fetched = { drafts: null, vault: null, monthToClose: null };
+const NOTHING: Fetched = { drafts: null, vault: null, monthToClose: null, declared: null, orgId: null };
 
 const settled = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === 'fulfilled' ? r.value : null);
 
@@ -50,7 +55,6 @@ export function useMenuBadges(): MenuBadges {
 
   const [fetched, setFetched] = useState<Fetched>(NOTHING);
   const [tick, setTick] = useState(0);
-  const [declaredTick, setDeclaredTick] = useState(0);
   const last = useRef(0);
   const lastKey = useRef('');
   // The latest read wins; a read skipped by the throttle leaves the one in flight to land
@@ -60,10 +64,9 @@ export function useMenuBadges(): MenuBadges {
 
   useEffect(() => {
     const force = () => { last.current = 0; setTick(t => t + 1); };
-    const declared = () => setDeclaredTick(t => t + 1);
     window.addEventListener(MENU_REFRESH_EVENT, force);
-    window.addEventListener(TAX_DECLARED_EVENT, declared);
-    return () => { window.removeEventListener(MENU_REFRESH_EVENT, force); window.removeEventListener(TAX_DECLARED_EVENT, declared); };
+    window.addEventListener(TAX_DECLARED_EVENT, force);
+    return () => { window.removeEventListener(MENU_REFRESH_EVENT, force); window.removeEventListener(TAX_DECLARED_EVENT, force); };
   }, []);
 
   useEffect(() => {
@@ -79,7 +82,9 @@ export function useMenuBadges(): MenuBadges {
       ledger ? countDraftEntries(orgId) : Promise.reject(new Error('off')),
       ledger ? fetchDocuments(orgId) : Promise.reject(new Error('off')),
       closing ? fetchFiscalPeriods(orgId, prevYear) : Promise.reject(new Error('off')),
-    ]).then(([d, docs, periods]) => {
+      // `on` means a role that posts: it may move this browser's old marks to the table
+      ledger ? loadDeclared(orgId, { canPost: true }) : Promise.reject(new Error('off')),
+    ]).then(([d, docs, periods, marks]) => {
       if (!alive.current || id !== request.current) return;
       const list = settled(docs);
       const vault = list?.filter(doc => doc.source === 'vault');
@@ -91,19 +96,23 @@ export function useMenuBadges(): MenuBadges {
           unlinked: vault.filter(isUnlinked).length,
         } : null,
         monthToClose: p ? monthToClose(p, today) : null,
+        declared: settled(marks),
+        orgId,
       });
     });
     // pathname: read again on a route change (throttled above)
   }, [on, orgId, ledger, closing, pathname, tick, today]);
 
   const taxRegime = orgSettings.taxRegime;
+  // Another organisation's marks would count the wrong deadlines as declared: wait for this one's
+  const declared = fetched.orgId === orgId ? fetched.declared : null;
   const deadlines = useMemo(() => {
-    if (!on || !ledger) return null;
+    // Without the marks, every deadline would read as not declared: the tax part waits for them
+    if (!on || !ledger || !declared) return null;
     const { regime, meta } = orgRegimeToMeta(taxRegime);
     const rules = { regime, canInvoiceTVA: meta.canInvoiceTVA, declarations: meta.declarations };
-    return taxCalendar({ year: Number(today.slice(0, 4)), today, current: rules, previous: rules, declared: loadDeclared(orgId) });
-    // declaredTick: a mark changed in this tab
-  }, [on, ledger, taxRegime, today, orgId, declaredTick]); // eslint-disable-line react-hooks/exhaustive-deps
+    return taxCalendar({ year: Number(today.slice(0, 4)), today, current: rules, previous: rules, declared });
+  }, [on, ledger, taxRegime, today, declared]);
 
   const sales = useMemo(() => {
     const late = invoices.filter(i => i.status === 'overdue');

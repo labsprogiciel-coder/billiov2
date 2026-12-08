@@ -4,6 +4,10 @@
 // « Marquer déclarée » button: the row turns into a green line with « Annuler » for
 // 8 s, then moves to « Déjà déclarées ». The other deadlines are folded. The
 // calendar itself lives in src/lib/tax-calendar.ts (shared with the top bar's badge).
+// The marks are the organisation's (table tax_declarations, src/lib/tax-declarations.ts):
+// read with the page, written once the 8 s are over (nothing is sent on « Annuler »).
+// Only the roles that post (owner, admin, accountant) see « Marquer déclarée » and
+// « Remettre à déclarer »; a mark that can't be read or kept says so above the table.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Icon from '@/components/Icon';
@@ -26,7 +30,7 @@ import { postedAmounts, revenueAmounts, taxStripItems } from '@/lib/tax-strip';
 import {
   MONTH_FR, buildTaxLines, ddmm, deadlineDetail, declaredSub, declaredText, dueCountdown, monthlyVat, orgRegimeToMeta,
   lateSplit, sumPostedCredit, sumPostedCreditPrefix, sumPostedDebit, sumPostedDebitPrefix, taxCalendar, toDeclare, withheldIn,
-  type DeclaredMarks, type Deadline,
+  type DeclaredMark, type DeclaredMarks, type Deadline,
 } from '@/lib/tax-calendar';
 import { loadDeclared, markDeclared, unmarkDeclared } from '@/lib/tax-declarations';
 import Page from '@/components/Page';
@@ -39,7 +43,15 @@ const NBSP = '\u00a0';
  * A « Marquer déclarée » (or « Remettre à déclarer ») counting down its 8 s before it is kept, with the
  * organisation it was made in (kept there even if the organisation changes meanwhile).
  */
-interface PendingMark { kind: 'mark' | 'unmark'; deadline: Deadline; on: string; orgId: string }
+interface PendingMark { kind: 'mark' | 'unmark'; deadline: Deadline; on: string; orgId: string; previous?: DeclaredMark }
+
+/** Why a mark was not kept, for the line above the table. */
+function markErrorMessage(err: unknown): string {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  if (e?.code === '42501') return 'votre rôle ne permet pas de marquer les déclarations.';
+  if (typeof e?.message === 'string' && /failed to fetch|network/i.test(e.message)) return 'connexion impossible, réessayez.';
+  return 'réessayez dans un instant.';
+}
 
 /** The table's order: what waits, then the rest by date, then the declared ones. */
 function deadlineRows(deadlines: Deadline[]): Deadline[] {
@@ -54,20 +66,62 @@ function deadlineRows(deadlines: Deadline[]): Deadline[] {
 
 export default function TaxPage() {
   const { data, loading } = useTaxData();
-  const { orgSettings, orgId }  = useApp();
-  const { writable } = usePermissions();
+  const { orgSettings, orgId, showToast }  = useApp();
+  const { postable } = usePermissions();
 
-  // « Marquer déclarée »: kept once the green line's 8 s are over, dropped on « Annuler »
-  const [declared, setDeclared] = useState<DeclaredMarks>(() => loadDeclared(orgId));
-  useEffect(() => { setDeclared(loadDeclared(orgId)); }, [orgId]);
+  // The organisation's marks: null while they are read
+  const [declared, setDeclared] = useState<DeclaredMarks | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // A mark that could not be kept (shown above the table)
+  const [failure, setFailure] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const currentOrg = useRef(orgId);
   useEffect(() => { currentOrg.current = orgId; }, [orgId]);
+  // A mark kept after the page was left (or for the organisation left) reports its failure in the
+  // app's toast, which outlives the page
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const toast = useRef(showToast);
+  useEffect(() => { toast.current = showToast; }, [showToast]);
+  useEffect(() => {
+    let alive = true;
+    setDeclared(null);
+    setLoadFailed(false);
+    setFailure(null);
+    loadDeclared(orgId, { canPost: postable }).then(
+      marks => { if (alive) setDeclared(marks); },
+      () => { if (alive) { setDeclared({}); setLoadFailed(true); } },
+    );
+    return () => { alive = false; };
+  }, [orgId, postable, reload]);
+
+  // « Marquer déclarée »: sent once the green line's 8 s are over, never on « Annuler ». The page
+  // shows it at once, and puts the row back as it was if the database refuses it.
   const keep = useCallback((p: PendingMark) => {
-    const marks = p.kind === 'mark'
-      ? markDeclared(p.orgId, p.deadline.key, { on: p.on, amount: p.deadline.amount })
-      : unmarkDeclared(p.orgId, p.deadline.key);
-    // Another organisation's marks are not this page's
-    if (p.orgId === currentOrg.current) setDeclared(marks);
+    const { key, label, amount } = p.deadline;
+    const set = (mark: DeclaredMark | undefined) => {
+      // Another organisation's marks are not this page's
+      if (p.orgId !== currentOrg.current) return;
+      setDeclared(prev => {
+        if (!prev) return prev;
+        const { [key]: _old, ...rest } = prev;
+        void _old;
+        return mark ? { ...rest, [key]: mark } : rest;
+      });
+    };
+    const write = p.kind === 'mark'
+      ? markDeclared(p.orgId, key, { on: p.on, amount, label })
+      : unmarkDeclared(p.orgId, key);
+    set(p.kind === 'mark' ? { on: p.on, amount } : undefined);
+    write.catch((err: unknown) => {
+      const message = p.kind === 'mark'
+        ? `${label} n’a pas pu être marquée déclarée : ${markErrorMessage(err)}`
+        : `${label} n’a pas pu être remise à déclarer : ${markErrorMessage(err)}`;
+      // Page left, or another organisation shown: nothing on screen to put back, the toast says it
+      if (!mounted.current || p.orgId !== currentOrg.current) { toast.current(message, true); return; }
+      set(p.kind === 'mark' ? undefined : p.previous);
+      setFailure(message);
+    });
   }, []);
   // The countdowns are the page's (use-deferred.ts): a mark whose row is folded away, or the
   // page left, is still kept on time
@@ -76,7 +130,7 @@ export default function TaxPage() {
   const { flush } = queue;
   useEffect(() => () => flush(), [orgId, flush]);
 
-  if (loading) return <PageSkeleton section={{ icon: 'percentage', label: 'Comptabilité' }} title="Fiscalité" variant="accounting" rows={6} />;
+  if (loading || !declared) return <PageSkeleton section={{ icon: 'percentage', label: 'Comptabilité' }} title="Fiscalité" variant="accounting" rows={6} />;
 
   const allEntries = data?.entries ?? [];
   const journals = data?.journals ?? {};
@@ -168,7 +222,10 @@ export default function TaxPage() {
   // ── Échéances: « À déclarer » first, the others folded, the declared ones last ──
   const rows = deadlineRows(deadlines);
   const pendingOf = queue.of;
-  const start = (kind: PendingMark['kind'], d: Deadline) => queue.start(d.key, { kind, deadline: d, on: today, orgId });
+  const start = (kind: PendingMark['kind'], d: Deadline) => {
+    setFailure(null);
+    queue.start(d.key, { kind, deadline: d, on: today, orgId, previous: declared[d.key] });
+  };
   const upcomingCount = deadlines.filter(d => d.status === 'upcoming').length;
   const groups: RowGroup<Deadline>[] = [
     { key: 'todo', label: 'À déclarer', match: d => d.status === 'overdue' || d.status === 'pending', summary: () => 'retards puis échéances à moins de 45 j' },
@@ -228,7 +285,8 @@ export default function TaxPage() {
     {
       key: 'next', header: <span className="sr-only">Suite</span>, width: '190px',
       cell: cover(d => {
-        if (!writable) return null;
+        // Owner, admin, accountant (the database refuses the others)
+        if (!postable) return null;
         if (d.status === 'declared') {
           return (
             <span className="tax-next">
@@ -277,6 +335,20 @@ export default function TaxPage() {
           <h2 id="tax-deadlines-title" className="tax-deadlines-title">
             <Icon name="calendar" size={15} ariaHidden />Échéances fiscales · {meta.label}
           </h2>
+          {loadFailed && (
+            <div className="tax-failure" role="alert">
+              <Icon name="alert-triangle" size={15} ariaHidden />
+              <span>Les déclarations déjà marquées n’ont pas pu être lues : les échéances s’affichent sans elles.</span>
+              <button type="button" className="confirm-undo" onClick={() => setReload(r => r + 1)}>Réessayer</button>
+            </div>
+          )}
+          {failure && (
+            <div className="tax-failure" role="alert">
+              <Icon name="alert-triangle" size={15} ariaHidden />
+              <span>{failure}</span>
+              <button type="button" className="confirm-undo" onClick={() => setFailure(null)}>Fermer</button>
+            </div>
+          )}
           <DataTable
             caption="Échéances fiscales"
             rows={rows}
