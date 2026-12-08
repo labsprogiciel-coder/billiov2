@@ -71,6 +71,8 @@ export function useDeferred<T>(onExpire: (item: T) => void, delay = UNDO_DELAY_M
     const left = [...live.current.keys()];
     live.current.forEach(c => c.stop());
     live.current.clear();
+    // Mounted again (React's strict mode runs effects twice): nothing is left waiting
+    setPending([]);
     left.forEach(d => expire.current(d.item));
   }, []);
 

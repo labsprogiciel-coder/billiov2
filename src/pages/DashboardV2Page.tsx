@@ -21,6 +21,7 @@ import { usePermissions } from '@/lib/use-permissions';
 import { useCreditNotes } from '@/lib/use-credit-notes';
 import { useModules } from '@/lib/use-modules';
 import { useReminderFlow } from '@/lib/use-reminder-flow';
+import { useIncomingSettleFlow } from '@/lib/use-incoming-settle-flow';
 import { withIntent } from '@/lib/command-intent';
 import { invoiceRef } from '@/lib/invoice-number';
 import { todayISO } from '@/lib/invoice-status';
@@ -49,6 +50,13 @@ export default function DashboardV2Page() {
   const [reminded, setReminded] = useState<Set<string>>(() => new Set());
   const remind = useReminderFlow({ onExpire: c => setReminded(prev => new Set(prev).add(c.invoiceId)) });
   const [incoming, setIncoming] = useState<IncomingPayment[]>([]);
+  // A payment settled here keeps its place (as its green line) until the line goes; then it is matched
+  const settle = useIncomingSettleFlow({
+    creditNotes,
+    onExpire: c => setIncoming(prev => prev.map(p => p.id === c.incomingId ? { ...p, status: 'matched', invoiceId: c.invoiceId, paymentId: c.paymentId } : p)),
+    // Refused as out of date (someone else settled it, it is gone, a colleague's): its line goes
+    onStale: id => setIncoming(prev => prev.filter(p => p.id !== id)),
+  });
   // Keyed on the date too, so a dashboard left open past midnight recomputes
   const today = todayISO();
 
@@ -98,7 +106,11 @@ export default function DashboardV2Page() {
 
   const act = (it: WaitItem) => {
     if (it.kind === 'remind' && it.invoiceId) remind.open(it.invoiceId);
-    else if (it.kind === 'reconcile') navigate('/payments');
+    else if (it.kind === 'reconcile') {
+      const p = it.incomingId && it.settleable ? incoming.find(x => x.id === it.incomingId) : undefined;
+      if (writable && p) settle.open(p);
+      else navigate('/payments');
+    }
     else if (it.kind === 'drafts') navigate(it.invoiceId ? `/invoices/${it.invoiceId}` : '/invoices');
     else if (it.kind === 'quote' && it.quoteId) navigate(`/invoices/new?quote=${encodeURIComponent(it.quoteId)}`);
   };
@@ -163,7 +175,9 @@ export default function DashboardV2Page() {
             writable={writable}
             onAction={act}
             busyKey={busyKey}
-            confirm={it => (it.kind === 'remind' && it.invoiceId ? remind.renderConfirm(it.invoiceId, { countdownHint: true }) : null)}
+            confirm={it => it.kind === 'remind' && it.invoiceId ? remind.renderConfirm(it.invoiceId, { countdownHint: true })
+              : it.kind === 'reconcile' && it.incomingId ? settle.renderConfirm(it.incomingId)
+              : null}
             onSeeAll={() => navigate('/invoices', toChase.length ? withIntent({ command: 'show-late' }) : undefined)}
           />
         </div>
@@ -185,6 +199,7 @@ export default function DashboardV2Page() {
         emptyMessage="Aucune facture pour le moment."
       />
       {remind.dialog}
+      {settle.dialog}
     </Page>
   );
 }

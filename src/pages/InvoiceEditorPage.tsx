@@ -34,7 +34,8 @@ import { useDismiss } from '@/lib/use-dismiss';
 import { isInvoiceLimitError } from '@/lib/invoice-limit';
 import { filledLines } from '@/lib/line-validation';
 import { fetchLineItems } from '@/lib/api/line-items';
-import { removeInvoice } from '@/lib/api/invoices';
+import { trashInvoiceDraft } from '@/lib/api/invoices';
+import { trashRefusal } from '@/lib/invoice-trash';
 import { QuoteLockedError, removeQuote, updateQuote } from '@/lib/api/quotes';
 import { saveQuoteDraft } from '@/lib/api/quote-drafts';
 import { createProduct } from '@/lib/api/products';
@@ -698,23 +699,18 @@ export default function InvoiceEditorPage({ doc = 'invoice' }: { doc?: 'invoice'
       }
       return;
     }
-    if (!window.confirm('Supprimer ce brouillon ? Il n’a pas de numéro : rien n’est perdu dans la numérotation.')) return;
+    // No « Êtes-vous sûr ? » window: the draft goes to the trash (no number, no entry, its lines and
+    // quote link kept), and the list shows its row as a green line with « Annuler » for 8 s
     busyRef.current = true; setBusy('delete');
+    const draft = invoices.find(i => i.id === saved.id) ?? (saved as Invoice);
     try {
-      await removeInvoice(orgId, saved.id);
-      // A draft started from a quote: the quote can be invoiced again
-      for (const q of quotes.filter(q => q.invoiceId === saved.id && q.status !== 'invoiced')) {
-        updateQuote(orgId, q.id, { invoiceId: null }, { onlyIfInvoiceId: saved.id })
-          .then(() => setQuotes(prev => prev.map(x => x.id === q.id && x.invoiceId === saved.id ? { ...x, invoiceId: undefined } : x)))
-          .catch(err => console.error('[updateQuote] unlink failed:', err));
-      }
+      await trashInvoiceDraft(orgId, draft);
       setInvoices(prev => prev.filter(i => i.id !== saved.id));
-      showToast('Brouillon supprimé');
       leaveOk.current = true;
-      navigate('/invoices', { replace: true });
+      navigate('/invoices', { replace: true, state: { trashedDraft: draft } });
     } catch (err) {
-      console.error('[removeInvoice]', err);
-      showToast('Le brouillon n’a pas pu être supprimé. Réessayez.', true);
+      console.error('[trashInvoiceDraft]', err);
+      showToast(trashRefusal(err), true);
     } finally {
       busyRef.current = false; setBusy(null);
     }

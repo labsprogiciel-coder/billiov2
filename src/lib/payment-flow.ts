@@ -156,3 +156,16 @@ export function reminderConfirmSub(channel: ReminderChannel, ref: string): strin
 export function withCountdownHint(sub: string, delayMs: number): string {
   return `${sub} · la ligne disparaît dans ${Math.round(delayMs / 1000)} s`;
 }
+
+/** « 450 000 F » (the dashboard's short unit), kept on one line. */
+const shortF = (n: number) => `${fmt(n)}${NBSP}F`;
+
+/** « Rapprocher » on the dashboard: « 450 000 F rapproché · FAC-2026-0044 ». */
+export function incomingSettledText(amount: number, invoiceRef: string): string {
+  return `${shortF(amount)} rapproché · ${invoiceRef}`;
+}
+
+/** Its grey line: « Facture passée en « Payée » » once nothing is left, else what is. */
+export function incomingSettledSub(balance: number): string {
+  return balance > 0 ? `Reste ${shortF(balance)} à encaisser` : `Facture passée en ${quoted('Payée')}`;
+}

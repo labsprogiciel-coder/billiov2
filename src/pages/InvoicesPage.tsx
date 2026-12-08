@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { documentImages } from '@/lib/api/branding';
 import { usePermissions } from '@/lib/use-permissions';
 import posthog from 'posthog-js';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
@@ -18,6 +18,7 @@ import Page from '@/components/Page';
 import InvoiceList from '@/components/sales/InvoiceList';
 import { documentTerms } from '@/lib/invoice-editor';
 import { useCommandIntent } from '@/lib/command-intent';
+import type { Invoice } from '@/lib/schemas';
 
 /** Factures: the list (PRO-165). Invoices are written on their own page, /invoices/new (PRO-167). */
 export default function InvoicesPage() {
@@ -26,6 +27,13 @@ export default function InvoicesPage() {
   const navigate = useNavigate();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const { lines: paymentMethods, status: paymentMethodsStatus, online } = usePaymentMethods();
+  // A draft just deleted on its page or in the editor: its row shows here as a green line with
+  // « Annuler » (InvoiceList). Read once, then cleared so a reload or « back » doesn't show it again.
+  const location = useLocation();
+  const [trashed] = useState(() => (location.state as { trashedDraft?: Invoice } | null)?.trashedDraft);
+  useEffect(() => {
+    if ((location.state as { trashedDraft?: Invoice } | null)?.trashedDraft) navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
 
   // From the command box (PRO-162): a new invoice, maybe for a client; the late ones
   const [showLate, setShowLate] = useState(0);
@@ -89,6 +97,7 @@ export default function InvoicesPage() {
         onDownload={id => void downloadPdf(id)}
         downloading={downloadingId !== null}
         showLate={showLate}
+        trashed={trashed}
       />
     </Page>
   );

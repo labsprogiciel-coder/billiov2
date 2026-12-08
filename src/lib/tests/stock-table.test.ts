@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Product } from '@/lib/schemas';
 import type { StockLevels } from '@/lib/stock';
 import {
-  agoLine, correctionFrom, daysLine, moveConfirmSub, moveConfirmText, pastSuppliers, qtyWithUnit, readQty,
+  agoLine, correctionFrom, daysLine, lastMoveText, moveConfirmSub, moveConfirmText, pastSuppliers, qtyWithUnit, readQty,
   soldLine, stockGroupOf, stockGroupSummary, stockRowOrder, stockStripFigures, stockStripItems, undoMovement, unitFor,
 } from '@/lib/stock-table';
 
@@ -162,5 +162,32 @@ describe('dialog', () => {
       { kind: 'receipt', supplier: 'CIMAF Burkina' }, { kind: 'sale' }, { kind: 'receipt', supplier: ' cimaf burkina ' },
       { kind: 'receipt', supplier: 'Diacfa' }, { kind: 'receipt' },
     ])).toEqual(['CIMAF Burkina', 'Diacfa']);
+  });
+});
+
+describe('lastMoveText', () => {
+  const ref = (id: string) => (id === 'F7' ? 'FAC-0142' : id);
+  it('names the receipt by its delivery note', () => {
+    expect(lastMoveText({ lastKind: 'receipt', lastReference: 'BL-0451' })).toBe('Entrée · BL-0451');
+    expect(lastMoveText({ lastKind: 'receipt', lastReference: '  BL-0451 ' })).toBe('Entrée · BL-0451');
+  });
+  it('is the kind alone without a reference', () => {
+    expect(lastMoveText({ lastKind: 'receipt' })).toBe('Entrée');
+    expect(lastMoveText({ lastKind: 'receipt', lastReference: '   ' })).toBe('Entrée');
+    expect(lastMoveText({ lastKind: 'correction' })).toBe('Correction');
+  });
+  it('names a sale by its invoice, a return by its credit note, before any reference', () => {
+    expect(lastMoveText({ lastKind: 'sale', lastInvoiceId: 'F7', lastReference: 'BL-0451' }, ref)).toBe('Sortie · FAC-0142');
+    expect(lastMoveText({ lastKind: 'sale', lastInvoiceId: 'F9' }, ref)).toBe('Sortie · F9');
+    expect(lastMoveText({ lastKind: 'sale', lastInvoiceId: 'F9' })).toBe('Sortie · F9');
+    expect(lastMoveText({ lastKind: 'return', lastCreditNoteId: 'AV-0009', lastReference: 'X' })).toBe('Retour · AV-0009');
+  });
+  it('shows the reference of an opening or a correction', () => {
+    expect(lastMoveText({ lastKind: 'opening', lastReference: 'INV-2026' })).toBe('Stock de départ · INV-2026');
+    expect(lastMoveText({ lastKind: 'correction', lastReference: 'Comptage 12' })).toBe('Correction · Comptage 12');
+  });
+  it('is null without a last movement', () => {
+    expect(lastMoveText({})).toBeNull();
+    expect(lastMoveText({ lastReference: 'BL-0451' })).toBeNull();
   });
 });

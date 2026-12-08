@@ -6,6 +6,7 @@
 import type { Invoice, Quote } from '@/lib/schemas';
 import type { IncomingPayment } from '@/lib/api/incoming-payments';
 import { deltaPct, deltaPill, type DeltaPill } from '@/lib/compare';
+import { isSettleable } from '@/lib/online-payments';
 import type { ChaseItem, Period, PeriodFigures } from '@/lib/dashboard-periods';
 import { fmt } from '@/data';
 
@@ -162,7 +163,15 @@ export interface WaitItem {
   /** The invoice to remind, or the one draft to open. */
   invoiceId?: string;
   quoteId?: string;
+  /** « Rapprocher » one payment received online: its row, and its amount. */
+  incomingId?: string;
+  amount?: number;
+  /** It can be settled in place (else « Rapprocher » opens the Paiements page). */
+  settleable?: boolean;
 }
+
+/** Up to this many payments to check are one line each (« Rapprocher » in place); more are one line to Paiements. */
+export const RECONCILE_LINES_MAX = 3;
 
 /** How many days a quote has left: 0 today, null when it already expired or is too far. */
 export function quoteDaysLeft(valid: string, today: string, within = 7): number | null {
@@ -180,7 +189,7 @@ function names(list: string[]): string {
 
 export interface WaitInput {
   chase: ChaseItem[];
-  incoming: Pick<IncomingPayment, 'id' | 'invoiceId' | 'amount' | 'status' | 'receivedAt'>[];
+  incoming: Pick<IncomingPayment, 'id' | 'invoiceId' | 'amount' | 'status' | 'receivedAt' | 'source' | 'externalRef' | 'payoutStatus'>[];
   invoices: Pick<Invoice, 'id' | 'client' | 'amount' | 'status' | 'number'>[];
   quotes: Pick<Quote, 'id' | 'client' | 'amount' | 'status' | 'valid'>[];
   today: string;
@@ -190,8 +199,9 @@ export interface WaitInput {
 
 /**
  * What waits, most urgent first: late invoices to remind (longest late first),
- * online payments to check, drafts ready to send, quotes expiring within 7
- * days. Several payments or drafts are one line each.
+ * online payments to check (one line each, up to RECONCILE_LINES_MAX, else one
+ * line to Paiements, where « Reçus en ligne » settles them; those tied to an
+ * invoice the user can't see are left out), drafts ready to send (one line), quotes expiring within 7 days.
  */
 export function waitingItems({ chase, incoming, invoices, quotes, today, clientName, invoiceRef }: WaitInput): WaitItem[] {
   const out: WaitItem[] = [];
@@ -203,16 +213,20 @@ export function waitingItems({ chase, incoming, invoices, quotes, today, clientN
     });
   }
 
-  const toCheck = incoming.filter(p => p.status === 'to_check');
-  if (toCheck.length === 1) {
-    const p = toCheck[0];
-    const ref = p.invoiceId ? invoiceRef(p.invoiceId) : null;
-    out.push({
-      key: `reconcile-${p.id}`, kind: 'reconcile', tag: 'Rapprocher',
-      title: `${money(p.amount)} reçu en ligne`,
-      sub: `${ref ?? 'facture à trouver'} · ${shortDay(p.receivedAt.slice(0, 10), today)}`,
-    });
-  } else if (toCheck.length > 1) {
+  // A payment Paygate tied to an invoice this user can't see is a colleague's to check (members see their own
+  // records only, and settle_incoming_payment refuses it to them): it isn't theirs to wait on
+  const toCheck = incoming.filter(p => p.status === 'to_check' && !(p.invoiceId && invoiceRef(p.invoiceId) === null));
+  if (toCheck.length <= RECONCILE_LINES_MAX) {
+    for (const p of toCheck) {
+      const ref = p.invoiceId ? invoiceRef(p.invoiceId) : null;
+      out.push({
+        key: `reconcile-${p.id}`, kind: 'reconcile', tag: 'Rapprocher',
+        incomingId: p.id, amount: p.amount, settleable: isSettleable(p),
+        title: `${money(p.amount)} reçu en ligne`,
+        sub: `${ref ?? 'facture à trouver'} · ${shortDay(p.receivedAt.slice(0, 10), today)}`,
+      });
+    }
+  } else {
     out.push({
       key: 'reconcile', kind: 'reconcile', tag: 'Rapprocher',
       title: `${toCheck.length} paiements en ligne`,

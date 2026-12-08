@@ -14,18 +14,21 @@ const state = vi.hoisted(() => ({
   remindOpen: vi.fn(),
   confirmed: null as string | null,
   lines: vi.fn(),
+  restore: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 vi.mock('@/context/AppContext', () => ({
   useApp: () => ({
     invoices: state.invoices, payments: state.payments,
+    setInvoices: (f: (prev: Invoice[]) => Invoice[]) => { state.invoices = f(state.invoices); },
     clientsMap: { KAB: { name: 'Ets Kaboré', city: '', av: 'av-a' }, SON: { name: 'SONABEL', city: '', av: 'av-a', withholdingScenario: 'resident-with-ifu' } },
     orgSettings: { taxRegime: 'RNI' },
     userId: 'u-1', userRole: 'admin', orgId: 'org-1', modules: {}, plan: 'business',
   }),
 }));
 vi.mock('@/lib/api/line-items', () => ({ fetchLineItems: state.lines }));
+vi.mock('@/lib/api/invoices', () => ({ restoreInvoiceDraft: state.restore, dbToInvoice: (r: unknown) => r }));
 vi.mock('@/lib/use-credit-notes', () => ({ useCreditNotes: () => [], useCreditNoteDrafts: () => [] }));
 vi.mock('@/lib/use-team', () => ({ useTeam: () => [] }));
 vi.mock('@/lib/use-reassign', () => ({ useReassign: () => ({ reassign: async () => true, busy: false }) }));
@@ -56,10 +59,10 @@ const pay = (invId: string, amount: number, date = '2026-12-02'): Payment =>
 let root: Root;
 let host: HTMLDivElement;
 
-async function render() {
+async function render(extra: { trashed?: Invoice; onOpen?: (id: string) => void } = {}) {
   const { default: InvoiceList } = await import('@/components/sales/InvoiceList');
   await act(async () => {
-    root.render(h(MemoryRouter, null, h(InvoiceList, { writable: true, onOpen: () => {}, onDownload: () => {}, downloading: false })));
+    root.render(h(MemoryRouter, null, h(InvoiceList, { writable: true, onOpen: () => {}, onDownload: () => {}, downloading: false, ...extra })));
   });
 }
 const groupOf = (text: string) => {
@@ -86,6 +89,7 @@ beforeEach(() => {
   state.lines.mockReset();
   state.lines.mockResolvedValue([{ qty: 1, price: 1_000_000 }]);
   state.confirmed = null;
+  state.restore.mockReset();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -149,5 +153,51 @@ describe('InvoiceList (lot 2)', () => {
     state.confirmed = null;
     await render();
     expect(host.textContent).not.toContain('FAC-0118');
+  });
+
+  describe('a draft just deleted', () => {
+    const draft = inv('z', '', 'KAB', 'draft', 236_000, '2027-01-10', '2026-12-06');
+    const line = () => host.querySelector<HTMLElement>('.inv-confirm .confirm-line');
+
+    it('keeps its row in « Brouillons » as a green line, and a click on it opens nothing', async () => {
+      const onOpen = vi.fn();
+      await render({ trashed: draft, onOpen });
+      expect(line()?.textContent).toContain('Brouillon supprimé');
+      expect(line()?.textContent).toContain('Ets Kaboré · 236\u00a0000\u00a0F\u00a0CFA');
+      expect(groupOf('Brouillon supprimé')).toBe('Brouillons');
+      act(() => { line()!.closest('tr')!.click(); });
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('« Annuler » takes it back from the trash, in the list', async () => {
+      state.restore.mockResolvedValue(draft);
+      await render({ trashed: draft });
+      const undo = [...line()!.querySelectorAll('button')].find(b => b.textContent === 'Annuler')!;
+      await act(async () => { undo.click(); });
+      expect(state.restore).toHaveBeenCalledWith('org-1', 'z');
+      expect(state.invoices.some(i => i.id === 'z')).toBe(true);
+      await render({ trashed: draft });
+      expect(line()).toBeNull();
+    });
+
+    it('shows why « Annuler » failed', async () => {
+      state.restore.mockRejectedValue(Object.assign(new Error('invoice_not_found'), { code: 'P0002' }));
+      await render({ trashed: draft });
+      const undo = [...line()!.querySelectorAll('button')].find(b => b.textContent === 'Annuler')!;
+      await act(async () => { undo.click(); });
+      expect(line()?.textContent).toContain('Ce brouillon ne peut plus être rétabli.');
+      expect(state.invoices.some(i => i.id === 'z')).toBe(false);
+    });
+
+    it('goes after 8 s', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date(2026, 11, 7, 10));
+      await render({ trashed: draft });
+      expect(line()).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(8_100); });
+      expect(line()).toBeNull();
+      expect(host.textContent).not.toContain('Brouillon supprimé');
+      expect(state.restore).not.toHaveBeenCalled();
+    });
   });
 });

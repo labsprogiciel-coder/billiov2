@@ -14,6 +14,11 @@
 .pl-more:hover { text-decoration: underline; }
 .pl-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .incoming.pl-card .table-wrap { border: 0; border-top: 1px solid var(--color-border-tertiary); border-radius: 0; }
+/* « Reçus en ligne »: « Rapprocher » on hover or focus, and the green line in place of the row */
+.incoming-table td.incoming-actions { width: 52px; padding-top: 5px; padding-bottom: 5px; text-align: right; vertical-align: middle; white-space: nowrap; }
+.incoming-ib { opacity: 0; pointer-events: none; }
+.incoming-table tr:hover .incoming-ib, .incoming-table tr:focus-within .incoming-ib { opacity: 1; pointer-events: auto; }
+.incoming-table .confirm-row td { padding: 0; }
 
 /* « À encaisser » */
 .tc-empty { margin: 0; padding: 10px 12px; border-top: 1px solid var(--color-border-tertiary); font-size: var(--fs-sm); color: var(--color-text-secondary); }

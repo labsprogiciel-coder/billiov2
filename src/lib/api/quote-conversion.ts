@@ -1,5 +1,5 @@
-import { createInvoice, fetchInvoiceIssue, newDraftId, removeInvoice, updateInvoice } from '@/lib/api/invoices';
-import { fetchLineItems, saveLineItems, deleteLineItems } from '@/lib/api/line-items';
+import { createInvoice, fetchInvoiceIssue, newDraftId, trashInvoiceDraft, updateInvoice } from '@/lib/api/invoices';
+import { fetchLineItems, saveLineItems } from '@/lib/api/line-items';
 import { updateQuote } from '@/lib/api/quotes';
 import { recordInvoiceIssuanceEntry } from '@/lib/api/accounting';
 import type { Invoice, Quote } from '@/lib/schemas';
@@ -24,8 +24,8 @@ export class ConversionOutcomeUnknownError extends Error {
  * quote invoiced. The invoice is saved as a draft with its lines, the quote is
  * marked, and only then is the invoice issued: the database gives the legal
  * number at that point (PRO-141), so a failure before uses up no number, and
- * the draft and its lines are removed again so a retry doesn't leave a
- * duplicate behind.
+ * the draft goes to the trash with its lines (trash_invoice_draft: its creator
+ * may, in the 10 minutes after) so a retry doesn't leave a duplicate behind.
  *
  * The invoice keeps the quote's stored amount, so a later change of tax
  * regime doesn't change what the client was quoted.
@@ -75,8 +75,7 @@ export async function convertQuoteToInvoice(
       issued = stored;
     } else {
       if (quoteMarked) await updateQuote(orgId, quote.id, { status: quote.status, invoiceId: quote.invoiceId ?? null }).catch(e => console.error('[rollback] updateQuote failed:', e));
-      await deleteLineItems(orgId, { invoiceId: invId }).catch(() => {});
-      await removeInvoice(orgId, invId).catch(e => console.error('[rollback] removeInvoice failed:', e));
+      await trashInvoiceDraft(orgId, draft).catch(e => console.error('[rollback] trashInvoiceDraft failed:', e));
       throw err;
     }
   }

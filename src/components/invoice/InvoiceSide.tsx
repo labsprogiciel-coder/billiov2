@@ -47,7 +47,7 @@ export interface InvoiceTodoActions {
   remindDisabled?: boolean;
 }
 
-export default function InvoiceSide({ invoice, total, paid, credited, amountDue, creditNotes, client, vatOnInvoice, salesSplit, showPaymentLink = false, refreshKey = 0, actions = {}, paymentConfirm, reminderConfirm }: {
+export default function InvoiceSide({ invoice, total, paid, credited, amountDue, creditNotes, client, vatOnInvoice, salesSplit, showPaymentLink = false, refreshKey = 0, actions = {}, paymentConfirm, todoConfirm }: {
   invoice: Invoice;
   /** TTC of the invoice (its lines for a draft). */
   total: number;
@@ -67,8 +67,11 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
   actions?: InvoiceTodoActions;
   /** The green line of a payment just recorded (with « Annuler »), shown in Règlement. */
   paymentConfirm?: ReactNode;
-  /** The green line of a reminder just prepared, shown in « À faire » in place of its buttons. */
-  reminderConfirm?: ReactNode;
+  /**
+   * A green line shown in « À faire » in place of its buttons: a reminder just prepared, the draft
+   * « Dupliquer » just made, the invoice just issued.
+   */
+  todoConfirm?: ReactNode;
 }) {
   const { invoices, payments, quotes, products, orgId, activity: teamActivity, clientsMap, orgSettings, invoiceTemplate, showToast, branding } = useApp();
   const { postable, credits, writable } = usePermissions();
@@ -180,7 +183,7 @@ export default function InvoiceSide({ invoice, total, paid, credited, amountDue,
       {todo && (
         <Card title="À faire" className={`iv-todo ${todo.kind}`} action={todo.kind !== 'draft' ? <span className="iv-pill">{todo.pill}</span> : undefined}>
           <p className="iv-todo-line">{todo.line}</p>
-          {reminderConfirm || (
+          {todoConfirm || (
             todo.kind === 'draft'
               ? actions.onIssue && (
                 <div className="iv-todo-btns">

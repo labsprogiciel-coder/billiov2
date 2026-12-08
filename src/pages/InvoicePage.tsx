@@ -5,22 +5,21 @@ import { canWrite, canDelete, canCredit } from '@/lib/permissions';
 import posthog from 'posthog-js';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Icon from '@/components/Icon';
-import ConfirmModal from '@/components/ConfirmModal';
 import ConfirmRow from '@/components/ConfirmRow';
 import IconBar, { IconButton } from '@/components/IconBar';
 import type { PaymentDialogInvoice } from '@/components/PaymentDialog';
 import SendDocumentDialog, { type SendChannel } from '@/components/SendDocumentDialog';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
-import { removeInvoice, updateInvoice, claimOriginal } from '@/lib/api/invoices';
+import { trashInvoiceDraft, updateInvoice, claimOriginal } from '@/lib/api/invoices';
 import { saveInvoiceDraft } from '@/lib/api/invoice-drafts';
 import { originalOrCopy, partiesAtIssue } from '@/lib/invoice-copy';
-import { invoiceRef, isIssuedLockedError } from '@/lib/invoice-number';
+import { invoiceRef } from '@/lib/invoice-number';
+import { duplicatedLine, issuedLine, trashRefusal } from '@/lib/invoice-trash';
 import { createActivity } from '@/lib/api/activities';
-import { deleteInvoiceEntries, recordInvoiceIssuanceEntry } from '@/lib/api/accounting';
+import { recordInvoiceIssuanceEntry } from '@/lib/api/accounting';
 import { usePaymentFlow } from '@/lib/use-payment-flow';
 import { invoiceWithholding, paymentOutcomeSub, reminderConfirmSub, reminderConfirmText, type ReminderChannel } from '@/lib/payment-flow';
-import { updateQuote } from '@/lib/api/quotes';
 import { invoiceBalance, daysOverdue, todayISO } from '@/lib/invoice-status';
 import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-payment-methods';
 import { lineItemsError } from '@/lib/line-validation';
@@ -35,7 +34,7 @@ import { renderInvoicePdf } from '@/lib/render-pdf';
 import { paymentUrlForInvoice } from '@/lib/api/payment-links';
 import { downloadBlob } from '@/lib/download';
 import { getFiscalIdLabel } from '@/lib/ohada';
-import type { Activity, CreditNote, LineItem, ServiceWithholdingScenario } from '@/lib/schemas';
+import type { Activity, CreditNote, Invoice, LineItem, ServiceWithholdingScenario } from '@/lib/schemas';
 import { splitDocument, taxSummary, vatRows } from '@/lib/tax-groups';
 import { chargesVat, documentHasVat } from '@/lib/vat';
 import Page from '@/components/Page';
@@ -65,7 +64,7 @@ const BillioLogoSvg = () => (
 export default function InvoicePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { invoices, quotes, setQuotes, setInvoices, payments, setActivity, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, userLabel, branding } = useApp();
+  const { invoices, setInvoices, payments, setActivity, showToast, clientsMap, orgSettings, invoiceTemplate, orgId, loading, userRole, userLabel, branding } = useApp();
   // The organisation's logo on the document (PRO-252)
   const { logo } = useOrgBranding();
   // The stamp question (PRO-252), when the organisation has a stamp
@@ -80,13 +79,11 @@ export default function InvoicePage() {
   // The list and the create panel link here with { openSend: true } to open the send dialog
   const location = useLocation();
   const openSendRequested = (location.state as { openSend?: boolean } | null)?.openSend === true;
-  const [busyAction, setBusyAction] = useState<'duplicate' | 'issue' | null>(null);
+  const [busyAction, setBusyAction] = useState<'duplicate' | 'issue' | 'delete' | null>(null);
   const [lines, setLines] = useState<LineItem[]>([]);
   const [linesError, setLinesError] = useState(false);
   const [linesLoading, setLinesLoading] = useState(true);
 
-  // Edit panel state
-  const [deleteDialog, setDeleteDialog] = useState(false);
   const [creditNotes,  setCreditNotes]  = useState<CreditNote[]>([]);
   // Goes up once a posting to the books has finished, so the side panel reads the entries again
   const [ledgerTick, setLedgerTick] = useState(0);
@@ -96,6 +93,10 @@ export default function InvoicePage() {
   const pay = usePaymentFlow({ style: 'short', sub: c => paymentOutcomeSub(c), onPaid: bumpLedger, onUndone: bumpLedger });
   // The reminder just handed to the email app or WhatsApp, shown in « À faire » (no undo: nothing was sent by Billio)
   const [reminded, setReminded] = useState<{ key: number; invoiceId: string; channel: ReminderChannel } | null>(null);
+  // The draft « Dupliquer » just made, shown on its own page in « À faire » with « Annuler » (puts it in the trash)
+  const [duplicated, setDuplicated] = useState<{ key: number; copy: Invoice; sourceId: string; sourceRef: string } | null>(null);
+  // The invoice just issued: a green line without « Annuler » (its legal number can't be taken back)
+  const [issued, setIssued] = useState<{ key: number; invoiceId: string; number: string } | null>(null);
 
   useEffect(() => {
     if (!id || !orgId) return;
@@ -199,7 +200,8 @@ export default function InvoicePage() {
       });
       const id = copy.id;
       setInvoices(prev => prev.some(i => i.id === id) ? prev : [copy, ...prev]);
-      showToast(`Brouillon #${id} créé à partir de #${invoiceRef(invoice)}`);
+      // No toast: the copy's page says it in « À faire », with « Annuler »
+      setDuplicated({ key: Date.now(), copy, sourceId: invoice.id, sourceRef: invoiceRef(invoice) });
       navigate(`/invoices/${id}`);
     } catch (err) {
       console.error('[handleDuplicate] failed:', err);
@@ -230,9 +232,12 @@ export default function InvoicePage() {
       // Keep the database's legal number, first issue time (the Solo limit counts it; now in demo mode)
       // and the details it took at issue (the PDF prints those)
       setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: 'pending' as const, amount: total, number: number ?? i.number, firstIssuedAt: firstIssuedAt ?? i.firstIssuedAt ?? new Date().toISOString(), issuedByName: issuedByName ?? i.issuedByName ?? userLabel, issueSnapshot: issueSnapshot ?? i.issueSnapshot, stampPath } : i));
+      // No toast: a green line in « À faire », without « Annuler »
+      setIssued({ key: Date.now(), invoiceId: invoice.id, number: number ?? invoiceRef(invoice) });
+      // A copy just made and now issued can no longer be taken back
+      setDuplicated(null);
       try {
         await recordInvoiceIssuanceEntry(orgId, { invoiceId: invoice.id, htAmount: discountedSub, tvaAmount: tax, date: invoice.issued, clientName: client.name });
-        showToast(`Facture #${number ?? invoiceRef(invoice)} émise`);
       } catch (err) {
         console.error('[recordInvoiceIssuanceEntry] failed:', err);
         showToast(`Facture #${number ?? invoiceRef(invoice)} émise, mais l'écriture comptable de vente n'a pas pu être enregistrée. Signalez-le à votre comptable.`, true);
@@ -278,28 +283,36 @@ export default function InvoicePage() {
       showToast('Impossible de générer le PDF. Veuillez réessayer.', true);
     }
   };
-  const handleDelete = () => setDeleteDialog(true);
-  const handleConfirmDelete = async () => {
+  // « Supprimer la facture » (a draft): no « Êtes-vous sûr ? » window. The draft goes to the trash
+  // (its lines, quote link and documents with it; it has no number and no entry) and the list shows
+  // its row as a green line with « Annuler » for 8 s (InvoiceList, `trashed`).
+  const handleDelete = async () => {
+    if (busyAction) return;
+    setBusyAction('delete');
     try {
-      await removeInvoice(orgId, invoice.id);
+      await trashInvoiceDraft(orgId, invoice);
     } catch (err) {
-      console.error('[removeInvoice] failed:', err);
-      setDeleteDialog(false);
-      showToast(isIssuedLockedError(err)
-        ? 'Une facture émise ne peut pas être supprimée. Annulez-la avec un avoir.'
-        : 'Erreur lors de la suppression de la facture. Veuillez réessayer.', true);
+      console.error('[trashInvoiceDraft] failed:', err);
+      showToast(trashRefusal(err), true);
+      setBusyAction(null);
       return;
     }
-    deleteInvoiceEntries(orgId, invoice.id).catch(err => console.error('[deleteInvoiceEntries] failed:', err));
-    // A draft started from a quote (PRO-167): the quote can be invoiced again
-    for (const q of quotes.filter(q => q.invoiceId === invoice.id && q.status !== 'invoiced')) {
-      updateQuote(orgId, q.id, { invoiceId: null }, { onlyIfInvoiceId: invoice.id })
-        .then(() => setQuotes(prev => prev.map(x => x.id === q.id && x.invoiceId === invoice.id ? { ...x, invoiceId: undefined } : x)))
-        .catch(err => console.error('[updateQuote] unlink failed:', err));
-    }
     setInvoices(prev => prev.filter(i => i.id !== invoice.id));
-    showToast('Facture supprimée');
-    navigate('/invoices');
+    navigate('/invoices', { state: { trashedDraft: invoice } });
+  };
+
+  // « Annuler » on the copy just made: it goes to the trash (its creator may, for 10 minutes) and
+  // the page goes back to the invoice it was copied from
+  const undoDuplicate = async (d: NonNullable<typeof duplicated>) => {
+    try {
+      await trashInvoiceDraft(orgId, d.copy);
+    } catch (err) {
+      console.error('[trashInvoiceDraft] failed:', err);
+      throw new Error(trashRefusal(err));
+    }
+    setInvoices(prev => prev.filter(i => i.id !== d.copy.id));
+    setDuplicated(null);
+    navigate(`/invoices/${d.sourceId}`, { replace: true });
   };
 
   // Credit notes are written in the credit note editor (PRO-168)
@@ -365,7 +378,7 @@ export default function InvoicePage() {
         {writable && (payable || (invoice.status === 'draft' && canDelete(userRole))) && (
           <MoreMenu label="Autres actions" tip="Autres actions" className="ib-btn tone-neutral" items={[
             ...(payable ? [{ label: 'Envoyer la facture', icon: 'send', disabled: !paymentMethodsReady, run: () => openSend('send') }] : []),
-            ...(invoice.status === 'draft' && canDelete(userRole) ? [{ label: 'Supprimer la facture', icon: 'trash', danger: true, run: handleDelete }] : []),
+            ...(invoice.status === 'draft' && canDelete(userRole) ? [{ label: 'Supprimer la facture', icon: 'trash', danger: true, disabled: busyAction !== null, run: () => void handleDelete() }] : []),
           ]} />
         )}
       </>}
@@ -568,13 +581,22 @@ export default function InvoicePage() {
                 issueDisabled: busyAction !== null || linesLoading || compliance.checking,
               } : undefined}
               paymentConfirm={pay.renderConfirm(invoice.id)}
-              reminderConfirm={reminded?.invoiceId === invoice.id ? (
+              todoConfirm={reminded?.invoiceId === invoice.id ? (
                 <ConfirmRow
                   key={reminded.key}
                   text={reminderConfirmText(client.name)}
                   sub={reminderConfirmSub(reminded.channel, invoiceRef(invoice))}
                   onExpire={() => setReminded(null)}
                 />
+              ) : duplicated?.copy.id === invoice.id ? (
+                <ConfirmRow
+                  key={duplicated.key}
+                  {...duplicatedLine(duplicated.sourceRef)}
+                  onUndo={() => undoDuplicate(duplicated)}
+                  onExpire={() => setDuplicated(null)}
+                />
+              ) : issued?.invoiceId === invoice.id ? (
+                <ConfirmRow key={issued.key} {...issuedLine(issued.number)} onExpire={() => setIssued(null)} />
               ) : undefined}
             />
 
@@ -602,16 +624,6 @@ export default function InvoicePage() {
       );
     })()}
     {pay.dialog}
-      {deleteDialog && (
-        <ConfirmModal
-          title="Supprimer la facture"
-          body={`Supprimer la facture #${invoiceRef(invoice)} ? Cette action est irréversible et effacera également les écritures comptables associées.`}
-          confirmLabel="Supprimer la facture"
-          onConfirm={handleConfirmDelete}
-          onClose={() => setDeleteDialog(false)}
-        />
-      )}
-
       {compliance.dialog}
       {stampAsk && (
         <IssueStampDialog kind="facture" stampPath={branding.stampPath} client={client.name} amount={`${fmt(total)} F CFA`} issuer={userLabel}

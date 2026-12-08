@@ -36,8 +36,11 @@ export { newDraftId } from '@/lib/invoice-number';
 let mockSeq = 0;
 const mockNumber = () => `FACT-${new Date().getUTCFullYear()}-${String(++mockSeq).padStart(4, '0')}`;
 
+// Demo mode: the drafts put in the trash in this session (as mockTrash in documents.ts)
+const mockTrashedInvoices = new Map<string, Invoice>();
+
 export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
-  if (MOCK) return [...INITIAL_INVOICES];
+  if (MOCK) return INITIAL_INVOICES.filter(i => !mockTrashedInvoices.has(i.id));
   const { data, error } = await supabase
     .from('invoices')
     .select('*')
@@ -45,6 +48,15 @@ export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
     .order('issued_at', { ascending: false });
   if (error) throw error;
   return (data ?? []).map(dbToInvoice);
+}
+
+/** One invoice as the caller may read it (RLS), or null: hidden, in the trash, or gone. */
+export async function fetchInvoice(orgId: string, id: string): Promise<Invoice | null> {
+  // Demo mode has no Realtime: a draft taken back comes from restoreInvoiceDraft itself
+  if (MOCK) return mockTrashedInvoices.has(id) ? null : INITIAL_INVOICES.find(i => i.id === id) ?? null;
+  const { data, error } = await supabase.from('invoices').select('*').eq('org_id', orgId).eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data ? dbToInvoice(data as Record<string, unknown>) : null;
 }
 
 export async function createInvoice(
@@ -124,10 +136,39 @@ export async function fetchInvoiceIssue(orgId: string, id: string): Promise<{ st
   return { status: row.status, number: row.number ?? undefined, firstIssuedAt: row.first_issued_at ?? undefined, issuedByName: row.issued_by_name ?? undefined };
 }
 
-export async function removeInvoice(orgId: string, id: string): Promise<void> {
-  if (MOCK) return;
-  const { error } = await supabase.from('invoices').delete().eq('org_id', orgId).eq('id', id);
+/**
+ * Puts a draft in the trash (trash_invoice_draft, 20261218): it disappears from every list and can
+ * be taken back with restoreInvoiceDraft. Owners and admins; or whoever created the draft, in the
+ * 10 minutes after. An issued invoice is refused (BL002): it is cancelled with a credit note. The
+ * database's error is thrown as is (src/lib/invoice-trash.ts words it).
+ */
+export async function trashInvoiceDraft(orgId: string, invoice: Invoice): Promise<{ deletedAt: string }> {
+  if (MOCK) {
+    if (invoice.status !== 'draft' || invoice.number) throw Object.assign(new Error('issued_invoice_locked'), { code: 'BL002' });
+    const deletedAt = new Date().toISOString();
+    mockTrashedInvoices.set(invoice.id, { ...invoice });
+    return { deletedAt };
+  }
+  const { data, error } = await supabase.rpc('trash_invoice_draft', { p_org_id: orgId, p_invoice_id: invoice.id });
   if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || String(row.org_id) !== orgId || !row.deleted_at) throw new Error('invoice_not_trashed');
+  return { deletedAt: String(row.deleted_at) };
+}
+
+/** Takes a draft back from the trash, as it was (« Annuler »). */
+export async function restoreInvoiceDraft(orgId: string, id: string): Promise<Invoice> {
+  if (MOCK) {
+    const inv = mockTrashedInvoices.get(id);
+    if (!inv) throw Object.assign(new Error('invoice_not_found'), { code: 'P0002' });
+    mockTrashedInvoices.delete(id);
+    return { ...inv };
+  }
+  const { data, error } = await supabase.rpc('restore_invoice_draft', { p_org_id: orgId, p_invoice_id: id });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || String(row.org_id) !== orgId || row.deleted_at) throw new Error('invoice_not_restored');
+  return dbToInvoice(row);
 }
 
 // Demo mode: the invoices whose original PDF was produced in this session

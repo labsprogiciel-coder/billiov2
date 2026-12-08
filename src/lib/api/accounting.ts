@@ -849,20 +849,6 @@ async function syncInvoiceSalesEntry(
   return true;
 }
 
-export async function deleteInvoiceEntries(orgId: string, invoiceId: string): Promise<void> {
-  if (MOCK) return;
-  const { data, error } = await supabase
-    .from('journal_entries')
-    .select('id')
-    .eq('org_id', orgId)
-    .in('piece', [`VE-${invoiceId}`, `REG-${invoiceId}`]);
-  if (error) throw error;
-  if (!data?.length) return;
-  await Promise.all(
-    (data as Array<Record<string, unknown>>).map(r => deleteJournalEntry(String(r.id)))
-  );
-}
-
 export async function recordCreditNoteEntry(
   orgId: string,
   opts: {

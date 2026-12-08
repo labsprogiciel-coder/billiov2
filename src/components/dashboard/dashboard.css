@@ -86,6 +86,20 @@
 .db-latest h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; }
 .db-latest .dt-linkcell { font-size: var(--fs-xs); font-weight: 600; text-decoration: none; white-space: nowrap; }
 
+/* « Rapprocher » a payment received online: pick the open invoice it settles (SettleIncomingDialog) */
+.settle-dialog { max-width: 480px; }
+.settle-list { display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-sm); }
+.settle-option { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid var(--color-border-quaternary); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.settle-option:first-child { border-top: 0; }
+.settle-option:hover { background: var(--color-background-faint); }
+.settle-option.is-picked { background: var(--color-background-secondary); }
+.settle-option.is-disabled { color: var(--color-text-tertiary); cursor: not-allowed; }
+.settle-option input { margin: 0; }
+.settle-ref { font-variant-numeric: tabular-nums; }
+.settle-client { overflow: hidden; text-overflow: ellipsis; color: var(--color-text-secondary); }
+.settle-balance { font-variant-numeric: tabular-nums; color: var(--color-text-tertiary); }
+.settle-empty { margin: 0; font-size: var(--fs-sm); color: var(--color-text-tertiary); }
+
 @media (max-width: 960px) {
   .db-grid { grid-template-columns: minmax(0, 1fr); }
   .db-wait { height: auto; }
