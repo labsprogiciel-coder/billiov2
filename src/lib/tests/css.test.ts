@@ -396,10 +396,14 @@ describe('status colour tokens', () => {
   };
 
   // A merged hex may only appear as a custom-property definition inside a
-  // token block: the global :root / v2 theme (--pos, --pm-cash, --c5, ...) or
-  // an invoice template's own palette (.inv[data-tpl="..."] { --acc: ... }).
+  // token block: the global :root / v2 theme (--pos, --pm-cash, --c5, ...),
+  // an invoice template's own palette (.inv[data-tpl="..."] { --acc: ... }) or,
+  // in the generator's stylesheet only, its local token block (.ig { ... }).
   // Anywhere else, including a local `--x: #hex` in a rule or in TSX, fails.
   const TOKEN_BLOCK = /^(?::root|html\[data-ui="v2"\]|\.inv\[data-tpl="[\w-]+"\])$/;
+  const GENERATOR_CSS = 'pages/InvoiceGeneratorPage.css';
+  const isTokenBlock = (file: string, sel: string) =>
+    TOKEN_BLOCK.test(sel) || (file === GENERATOR_CSS && sel === '.ig');
   const selectorAt = (css: string, pos: number) => {
     const open = css.lastIndexOf('{', pos);
     if (open < 0 || css.lastIndexOf('}', pos) > open) return null;
@@ -416,7 +420,7 @@ describe('status colour tokens', () => {
     for (const m of body.matchAll(hex)) {
       if (isCss && m[1]) {
         const sel = selectorAt(body, m.index!);
-        if (sel && sel.split(',').every(s => TOKEN_BLOCK.test(s.trim()))) continue;
+        if (sel && sel.split(',').every(s => isTokenBlock(file, s.trim()))) continue;
       }
       const line = body.slice(0, m.index).split('\n').length;
       out.push(`${file}:${line}: #${m[2]}`);
@@ -446,6 +450,10 @@ describe('status colour tokens', () => {
     expect(offendersIn('x.css', ':root { --pos: #276C2B; }')).toEqual([]);
     expect(offendersIn('x.css', '/* c */\nhtml[data-ui="v2"] {\n  --neg: #A32D2D;\n}')).toEqual([]);
     expect(offendersIn('x.css', '.inv[data-tpl="moderne"] { --acc: #8A5207; }')).toEqual([]);
+    expect(offendersIn('pages/InvoiceGeneratorPage.css', '.ig { --tpl-orange: #8A5207; }')).toEqual([]);
+    expect(offendersIn('pages/InvoiceGeneratorPage.css', '.ig-foo { --tpl-orange: #8A5207; }')).toHaveLength(1);
+    // .ig is a token block only in the generator's own stylesheet
+    expect(offendersIn('x.css', '.ig { --tpl-orange: #8A5207; }')).toHaveLength(1);
     // InvoiceGeneratorPage.css app chrome is checked
     expect(offendersIn('pages/InvoiceGeneratorPage.css', '.li-del:hover { color: #C0392B; background: #FCEBE9; }')).toHaveLength(2);
   });
@@ -491,5 +499,67 @@ describe('UI fonts are loaded', () => {
     for (const file of ['400', '500', '600', '700', '800', '400-italic']) {
       expect(main).toContain(`import '@fontsource/${slug}/${file}.css'`);
     }
+  });
+});
+
+// Phase 5.2 (generator tokens): the public invoice generator keeps its vitrine
+// palette, but every colour is named once in the `.ig` token block and rules
+// only reference those variables. The one exemption is the `body` rule in
+// @media print: body sits outside `.ig`, where the local tokens do not resolve.
+describe('invoice generator colours are tokens', () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  // Hex, rgb()/hsl() and common named colours. The lookarounds keep class
+  // names (.ig-btn--white), tokens (--green) and white-space out.
+  const COLOUR = /#[0-9a-f]{3,8}(?![\w-])|\b(?:rgba?|hsla?)\(|(?<![\w-])(?:white|black|red|green|blue|gr[ae]y|silver|navy|orange|teal|yellow|purple)(?![\w-])/gi;
+
+  // Returns the colour literals found outside the .ig token block and outside
+  // the `body` rule of @media print, as "line: literal" strings.
+  const literalsOutsideTokens = (raw: string) => {
+    // Blank comments out (keeps offsets and line numbers stable).
+    const css = raw.replace(/\/\*[\s\S]*?\*\//g, c => c.replace(/[^\n]/g, ' '));
+    const block = /(^|\})\s*\.ig\s*\{/.exec(css);
+    if (!block) throw new Error('no .ig token block');
+    const skip: [number, number][] = [];
+    const blockOf = (open: number) => {
+      let depth = 0;
+      for (let i = open; i < css.length; i++) {
+        if (css[i] === '{') depth++;
+        if (css[i] === '}' && --depth === 0) return [open, i] as [number, number];
+      }
+      throw new Error('unbalanced braces');
+    };
+    skip.push(blockOf(css.indexOf('{', block.index + block[1].length)));
+    for (const m of css.matchAll(/@media\s+print\s*\{/g)) {
+      const [a, b] = blockOf(m.index! + m[0].length - 1);
+      const inner = css.slice(a, b);
+      for (const r of inner.matchAll(/(?:^|[{};])\s*body\s*\{/g)) {
+        const open = a + r.index! + r[0].length - 1;
+        skip.push(blockOf(open));
+      }
+    }
+    const out: string[] = [];
+    for (const m of css.matchAll(COLOUR)) {
+      if (skip.some(([a, b]) => m.index! > a && m.index! < b)) continue;
+      out.push(`${css.slice(0, m.index).split('\n').length}: ${m[0]}`);
+    }
+    return out;
+  };
+
+  it('no hex / rgb() / hsl() literal outside the .ig token block', () => {
+    expect(literalsOutsideTokens(read('../../pages/InvoiceGeneratorPage.css'))).toEqual([]);
+  });
+
+  it('the check catches literals outside the token block', () => {
+    const css = '.ig {\n  --a: #fff;\n  --s: 0 1px 2px rgba(0,0,0,.1);\n}\n'
+      + '.x { color: #FFF; background: rgba(0,0,0,.5); }\n.y { color: hsl(0 0% 0%); }\n'
+      + '/* #123456 in a comment */\n@media print { body { background: #fff; } .ig { color: #000; } }\n'
+      + '.z { color: white; white-space: nowrap; } .ig-btn--white { color: var(--green); }';
+    expect(literalsOutsideTokens(css)).toEqual(['5: #FFF', '5: rgba(', '6: hsl(', '8: #000', '9: white']);
+  });
+
+  it('the status greens alias the app status tokens', () => {
+    const css = read('../../pages/InvoiceGeneratorPage.css');
+    expect(css).toMatch(/--green:\s*var\(--status-paid\)\s*;/);
+    expect(css).toMatch(/--green-l:\s*var\(--status-paid-tint\)\s*;/);
   });
 });
