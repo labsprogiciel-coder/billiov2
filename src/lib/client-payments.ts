@@ -124,7 +124,7 @@ export function clientPayments(
   const delayFig: PaymentFigure = {
     label: 'Paie en',
     value: figures.avgDaysToPay === null ? '—' : days(Math.round(figures.avgDaysToPay)),
-    note: terms ?? (figures.avgDaysToPay === null ? 'aucun règlement' : 'sur 6 mois'),
+    note: terms ?? (figures.avgDaysToPay === null ? 'aucun règlement' : 'sur 12 mois'),
   };
 
   // Bars: invoices by month of issue

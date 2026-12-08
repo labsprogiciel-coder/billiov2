@@ -151,3 +151,23 @@ export function cardPosition(
   const left = Math.min(Math.max(anchor.left - 4, MARGIN), Math.max(MARGIN, view.width - card.width - MARGIN));
   return { top: Math.max(MARGIN, top), left };
 }
+
+const STATUS_LABEL: Record<ClientRow['status'], string> = { active: 'Actif', lead: 'Prospect', inactive: 'Inactif' };
+/** A field typed as « — » when left empty is empty in the file. */
+const blank = (v: string | undefined) => (!v || v === '—' ? '' : v);
+
+/** « Exporter » on the Contacts page: the header of the CSV, with the year of « Facturé ». */
+export function clientsCsvHeader(year: number): string[] {
+  return [
+    'Code', 'Client', 'Contact', 'E-mail', 'Téléphone', 'Ville', 'Pays', 'IFU', 'RCCM', 'Statut',
+    `Facturé ${year} (F CFA)`, 'Solde dû (F CFA)', 'Dont en retard (F CFA)', 'Factures en retard',
+  ];
+}
+
+/** Its rows, in the list's order (late first, then balances, then by name). Amounts are plain numbers for Excel. */
+export function clientsCsvRows(rows: ClientRow[]): (string | number)[][] {
+  return orderClients(rows).map(c => [
+    c.code, c.name, blank(c.contact), blank(c.email), blank(c.phone), blank(c.city), blank(c.country), blank(c.ifu), blank(c.rccm),
+    STATUS_LABEL[c.status], c.invoicedYear, c.balance, c.lateBalance, c.lateInvoices,
+  ]);
+}

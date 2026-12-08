@@ -12,6 +12,8 @@ const m = vi.hoisted(() => ({
   correctKybValue: vi.fn(),
   keepKybRecord: vi.fn(),
   uploadClientDocument: vi.fn(),
+  removeClientDocument: vi.fn(),
+  setClientDocumentStatus: vi.fn(),
   showToast: vi.fn(),
 }));
 vi.mock('@/context/AppContext', () => ({ useApp: () => ({ orgId: 'org', showToast: m.showToast }) }));
@@ -23,8 +25,8 @@ vi.mock('@/lib/api/client-documents', () => ({
   keepKybRecord: m.keepKybRecord,
   requestKybReading: m.requestKybReading,
   correctKybValue: m.correctKybValue,
-  clientDocumentUrl: vi.fn(), removeClientDocument: vi.fn(), setClientDocumentDates: vi.fn(),
-  setClientDocumentStatus: vi.fn(), uploadClientDocument: m.uploadClientDocument,
+  clientDocumentUrl: vi.fn(), removeClientDocument: m.removeClientDocument, setClientDocumentDates: vi.fn(),
+  setClientDocumentStatus: m.setClientDocumentStatus, uploadClientDocument: m.uploadClientDocument,
 }));
 
 import type { ClientDocument } from '@/lib/kyb';
@@ -47,7 +49,7 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  for (const f of [m.fetchClientDocuments, m.requestKybReading, m.correctKybValue, m.keepKybRecord, m.uploadClientDocument, m.showToast]) f.mockReset();
+  for (const f of [m.fetchClientDocuments, m.requestKybReading, m.correctKybValue, m.keepKybRecord, m.uploadClientDocument, m.removeClientDocument, m.setClientDocumentStatus, m.showToast]) f.mockReset();
   host = document.createElement('div');
   root = createRoot(host);
 });
@@ -115,6 +117,9 @@ describe('useClientDocuments', () => {
     }
   });
 
+  // A correction and « Garder la fiche » show at once, and are sent once their « Annuler » line has run out (8 s)
+  const runOut = () => act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+
   it('fetches the list again when a correction finds the file replaced', async () => {
     const a = doc({ readStatus: 'to_check', readValues: { denomination: 'X' } });
     await mount([a]);
@@ -122,6 +127,8 @@ describe('useClientDocuments', () => {
     const b = doc({ filePath: 'org/KB/rccm-b.pdf', readStatus: 'pending' });
     m.fetchClientDocuments.mockResolvedValueOnce([b]);
     await act(async () => { await api.correct(a, 'denomination', 'X'); });
+    expect(m.correctKybValue).not.toHaveBeenCalled();
+    await runOut();
     await flush();
     expect(m.correctKybValue).toHaveBeenCalledWith('d1', 'denomination', 'X', 'org/KB/rccm-a.pdf');
     expect(api.docs[0]!.filePath).toBe('org/KB/rccm-b.pdf');
@@ -133,10 +140,13 @@ describe('useClientDocuments', () => {
     m.correctKybValue.mockRejectedValueOnce(new Error('reading in progress'));
     const reading = doc({ readStatus: 'reading', readAt: new Date().toISOString(), readValues: { denomination: 'X' } });
     m.fetchClientDocuments.mockResolvedValueOnce([reading]);
-    let ok: boolean | undefined;
-    await act(async () => { ok = await api.correct(a, 'denomination', 'Y'); });
+    await act(async () => { await api.correct(a, 'denomination', 'Y'); });
+    // Shown at once, as the database will have it
+    expect(api.docs[0]!.readValues.denomination).toBe('Y');
+    expect(api.docs[0]!.readFields.denomination).toMatchObject({ source: 'user' });
+    await runOut();
     await flush();
-    expect(ok).toBe(false);
+    expect(m.showToast).toHaveBeenCalledWith('reading in progress', true);
     expect(m.fetchClientDocuments).toHaveBeenCalledTimes(2);
     expect(api.docs[0]!.readStatus).toBe('reading');
   });
@@ -146,8 +156,8 @@ describe('useClientDocuments', () => {
     await mount([a]);
     let settle!: (v: unknown) => void;
     m.keepKybRecord.mockReturnValueOnce(new Promise(ok => { settle = ok; }));
-    let done!: Promise<boolean>;
-    act(() => { done = api.keep(a, 'rccm_number', 'BF-OUA-2015-B-1201'); });
+    await act(async () => { await api.keep(a, 'rccm_number', 'BF-OUA-2015-B-1201'); });
+    await runOut();
     expect(m.keepKybRecord).toHaveBeenCalledWith('d1', 'rccm_number', 'BF-OUA-2015-B-1201', 'BF-OUA-2019-B-1234', 'org/KB/rccm-a.pdf');
     // the same row gets a new file before the answer comes back
     const b = doc({ filePath: 'org/KB/rccm-b.pdf', readStatus: 'pending' });
@@ -156,8 +166,8 @@ describe('useClientDocuments', () => {
     await act(async () => { await api.upload({ clientCode: 'KB', docType: 'rccm', file: new File(['x'], 'b.pdf') }); });
     await act(async () => {
       settle({ ...a, readFields: { rccm_number: { source: 'ocr', confidence: 0.95, kept: { value: 'BF-OUA-2015-B-1201' } } } });
-      await done;
     });
+    await flush();
     expect(api.docs).toHaveLength(1);
     expect(api.docs[0]).toMatchObject({ filePath: 'org/KB/rccm-b.pdf', readStatus: 'pending', readFields: {} });
   });
@@ -168,11 +178,64 @@ describe('useClientDocuments', () => {
     m.keepKybRecord.mockRejectedValueOnce(new Error('value changed'));
     const corrected = doc({ readStatus: 'read', readValues: { ifu_number: '00012345C' } });
     m.fetchClientDocuments.mockResolvedValueOnce([corrected]);
-    let ok: boolean | undefined;
-    await act(async () => { ok = await api.keep(a, 'ifu_number', '00099999Z'); });
+    await act(async () => { await api.keep(a, 'ifu_number', '00099999Z'); });
+    await runOut();
     await flush();
-    expect(ok).toBe(false);
     expect(m.showToast).toHaveBeenCalledWith('value changed', true);
     expect(api.docs[0]!.readValues.ifu_number).toBe('00012345C');
+  });
+
+  it('takes back « Garder la fiche » and a correction before they are sent', async () => {
+    const meta = { source: 'ocr' as const, confidence: 0.3, p_null: 0.01 };
+    const a = doc({ readStatus: 'to_check', readValues: { rccm_number: 'R', denomination: 'X' }, readFields: { rccm_number: meta, denomination: meta } });
+    await mount([a]);
+    await act(async () => { await api.keep(a, 'rccm_number', 'FICHE', 'fact:rccm'); });
+    expect(api.docs[0]!.readFields.rccm_number!.kept).toMatchObject({ value: 'FICHE' });
+    const line = api.lines!.find(l => l.where === 'fact:rccm')!;
+    expect(line).toMatchObject({ clientCode: 'KB', text: 'Fiche gardée', sub: 'N° RCCM · Extrait RCCM' });
+    await act(async () => { await line.onUndo!(); });
+    expect(api.docs[0]).toEqual(a);
+    expect(api.lines).toEqual([]);
+    await act(async () => { await api.correct(a, 'denomination', 'Y'); });
+    expect(api.lines![0]).toMatchObject({ where: 'kyb', text: 'Information corrigée' });
+    await act(async () => { await api.lines![0]!.onUndo!(); });
+    await runOut();
+    expect(m.keepKybRecord).not.toHaveBeenCalled();
+    expect(m.correctKybValue).not.toHaveBeenCalled();
+    expect(api.docs[0]).toEqual(a);
+    expect(m.showToast).not.toHaveBeenCalled();
+  });
+
+  it('deletes a piece once its line has run out, and brings it back on « Annuler »', async () => {
+    const a = doc({ readStatus: 'read' });
+    await mount([a]);
+    await act(async () => { await api.remove(a); });
+    expect(api.docs).toEqual([]);
+    expect(api.lines![0]).toMatchObject({ clientCode: 'KB', where: 'kyb', text: 'Pièce supprimée', sub: 'Extrait RCCM' });
+    await act(async () => { await api.lines![0]!.onUndo!(); });
+    expect(api.docs).toEqual([a]);
+    await runOut();
+    expect(m.removeClientDocument).not.toHaveBeenCalled();
+
+    await act(async () => { await api.remove(a); });
+    await runOut();
+    expect(m.removeClientDocument).toHaveBeenCalledWith('org', a);
+    expect(api.docs).toEqual([]);
+    expect(api.lines).toEqual([]);
+    expect(m.showToast).not.toHaveBeenCalled();
+  });
+
+  it('marks a piece checked at once, with « Annuler » that sets its state back', async () => {
+    const a = doc({ readStatus: 'read', status: 'pending' });
+    await mount([a]);
+    m.setClientDocumentStatus.mockResolvedValueOnce({ ...a, status: 'verified' }).mockResolvedValueOnce(a);
+    await act(async () => { await api.setStatus(a, 'verified'); });
+    expect(api.docs[0]!.status).toBe('verified');
+    expect(api.lines![0]).toMatchObject({ where: 'kyb', text: 'Pièce vérifiée', sub: 'Extrait RCCM' });
+    await act(async () => { await api.lines![0]!.onUndo!(); });
+    expect(m.setClientDocumentStatus).toHaveBeenLastCalledWith('org', 'd1', 'pending');
+    expect(api.docs[0]!.status).toBe('pending');
+    expect(api.lines).toEqual([]);
+    expect(m.showToast).not.toHaveBeenCalled();
   });
 });

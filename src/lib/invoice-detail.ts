@@ -131,7 +131,7 @@ export function clientCardFigures(
     : own !== null ? `échéance ${days(own)}` : null;
 
   if (f.avgDaysToPay === null) {
-    return { balance: f.balance, balanceNote, lateNote, delay: '—', delayNote: ['aucun règlement en 6 mois', granted].filter(Boolean).join(' · ') };
+    return { balance: f.balance, balanceNote, lateNote, delay: '—', delayNote: ['aucune facture soldée en 6 mois', granted].filter(Boolean).join(' · ') };
   }
   return {
     balance: f.balance, balanceNote, lateNote,

@@ -1,24 +1,25 @@
-// The side panel of the Stock page (PRO-247): a product's movements, a goods receipt, a
-// correction after a count. The stock itself is never typed: it changes by a movement.
+// The side panel of the Stock page (PRO-247): a product's movements. A product followed by serial
+// number also takes its goods receipt (a list of numbers) and its units here; an ordinary product's
+// receipt and correction open StockMoveDialog from the row, whose green line carries « Annuler ».
+// The stock itself is never typed: it changes by a movement.
 
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '@/components/Icon';
 import { useApp } from '@/context/AppContext';
 import { MOVEMENTS_LIMIT, addStockMovement, addUnits, fetchProductMovements, fetchStockLevels, fetchUnitHistory, fetchUnits, stockError } from '@/lib/api/stock';
-import { CORRECTION_REASONS, STOCK_KIND_LABEL, correctionDelta, fmtDelta, fmtQty, isSerialTracked, parseSerials, runningStock, type StockMovement, type StockUnit } from '@/lib/stock';
+import { CORRECTION_REASONS, STOCK_KIND_LABEL, fmtDelta, fmtQty, isSerialTracked, parseSerials, runningStock, type StockMovement, type StockUnit } from '@/lib/stock';
 import { invoiceRef } from '@/lib/invoice-number';
 import { unitFor } from '@/lib/stock-table';
 import { todayISO } from '@/lib/invoice-status';
 import { fmtDateLong } from '@/data';
 import type { Product } from '@/lib/schemas';
 
-/** 'units' is for a product followed by serial number, in place of 'correction' */
-export type StockPanelMode = 'history' | 'receipt' | 'correction' | 'units';
+/** 'receipt' and 'units' are for a product followed by serial number only: an ordinary product
+ *  shows its movements whatever the mode asked */
+export type StockPanelMode = 'history' | 'receipt' | 'units';
 
-const num = (s: string): number => s.trim() === '' ? NaN : Number(s.replace(',', '.'));
-
-export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, writable, onMode, onClose, onSaved }: {
+export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode: asked, writable, onMode, onClose, onSaved }: {
   product: Product;
   /** In stock as the page last read it */
   qty: number;
@@ -40,15 +41,14 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  const [received, setReceived] = useState('');
   const [date, setDate] = useState(todayISO());
   const [supplier, setSupplier] = useState('');
   const [reference, setReference] = useState('');
-  const [counted, setCounted] = useState('');
   const [reason, setReason] = useState<string>(CORRECTION_REASONS[0]);
   const [note, setNote] = useState('');
   // A product followed by serial number: its units come in and go out one by one
   const bySerial = isSerialTracked(product);
+  const mode: StockPanelMode = bySerial ? asked : 'history';
   const label = product.serialLabel ?? 'N° de série';
   const [serialText, setSerialText] = useState('');
   const newSerials = parseSerials(serialText);
@@ -121,8 +121,6 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
   // history too long to be read whole falls back on the page's figure.
   const whole = Array.isArray(movements) && movements.length < MOVEMENTS_LIMIT;
   const qty = whole ? (movements as StockMovement[]).reduce((s, m) => s + m.qty, 0) : freshQty ?? pageQty;
-  // A correction is a difference with the current stock: it needs a figure known to be current
-  const sure = whole || (Array.isArray(movements) && freshQty !== null);
   useEffect(() => {
     if (!orgId || !unit) return;
     let live = true;
@@ -132,33 +130,6 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
       .catch(err => { console.error('[fetchUnitHistory]', err); if (live) setUnitMoves('error'); });
     return () => { live = false; };
   }, [orgId, product.id, unit, tick]);
-  const receivedQty = num(received);
-  const delta = correctionDelta(qty, num(counted));
-
-  async function save(kind: 'receipt' | 'correction') {
-    if (busy) return;
-    const amount = kind === 'receipt' ? receivedQty : delta;
-    if (kind === 'receipt' && !(receivedQty > 0)) { showToast('Indiquez la quantité reçue.', true); return; }
-    if (kind === 'correction' && !sure) { showToast('Le stock actuel n’a pas pu être lu : rechargez la page avant de corriger.', true); return; }
-    if (kind === 'correction' && delta === null) { showToast('Indiquez le stock compté, différent du stock actuel.', true); return; }
-    setBusy(true);
-    try {
-      await addStockMovement(orgId, kind === 'receipt'
-        ? { productId: product.id, kind, qty: amount as number, movedAt: date, supplier, reference }
-        : { productId: product.id, kind, qty: amount as number, reason, note });
-      showToast(kind === 'receipt' ? `Entrée enregistrée : ${fmtDelta(amount as number)} ${product.unit}` : `Correction enregistrée : ${fmtDelta(amount as number)} ${product.unit}`);
-      setReceived(''); setSupplier(''); setReference(''); setCounted(''); setNote('');
-      setTick(t => t + 1);
-      onSaved();
-      onMode('history');
-    } catch (err) {
-      console.error('[addStockMovement]', err);
-      showToast(stockError(err) ?? 'Le mouvement n’a pas pu être enregistré. Réessayez.', true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const after = Array.isArray(movements) ? runningStock(movements, qty) : [];
   const docOf = (m: StockMovement) => {
     if (m.invoiceId) {
@@ -184,13 +155,11 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
       </div>
 
       <div className="panel-body">
-        {writable && (
+        {writable && bySerial && (
           <div className="seg stk-seg" role="tablist" aria-label="Stock du produit">
             <button type="button" role="tab" aria-selected={mode === 'history'} className={`seg-opt${mode === 'history' ? ' active' : ''}`} onClick={() => onMode('history')}>Mouvements</button>
             <button type="button" role="tab" aria-selected={mode === 'receipt'} className={`seg-opt${mode === 'receipt' ? ' active' : ''}`} onClick={() => onMode('receipt')}>Entrée</button>
-            {bySerial
-              ? <button type="button" role="tab" aria-selected={mode === 'units'} className={`seg-opt${mode === 'units' ? ' active' : ''}`} onClick={() => onMode('units')}>Unités</button>
-              : <button type="button" role="tab" aria-selected={mode === 'correction'} className={`seg-opt${mode === 'correction' ? ' active' : ''}`} onClick={() => onMode('correction')}>Correction</button>}
+            <button type="button" role="tab" aria-selected={mode === 'units'} className={`seg-opt${mode === 'units' ? ' active' : ''}`} onClick={() => onMode('units')}>Unités</button>
           </div>
         )}
 
@@ -256,23 +225,12 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
         {mode === 'receipt' && writable && (
           <>
             <p className="stk-help">Une livraison reçue de votre fournisseur. Elle s’ajoute au stock.</p>
-            {bySerial && (
-              <div className="form-group">
-                <label className="form-label" htmlFor="stk-serials">{label} des unités reçues · un par ligne</label>
-                <textarea id="stk-serials" className="form-input stk-serials" rows={5} spellCheck={false} autoCapitalize="characters" placeholder={label === 'IMEI' ? '350123456789012' : '5CD3471K2M'}
-                  value={serialText} onChange={e => setSerialText(e.target.value)} />
-              </div>
-            )}
+            <div className="form-group">
+              <label className="form-label" htmlFor="stk-serials">{label} des unités reçues · un par ligne</label>
+              <textarea id="stk-serials" className="form-input stk-serials" rows={5} spellCheck={false} autoCapitalize="characters" placeholder={label === 'IMEI' ? '350123456789012' : '5CD3471K2M'}
+                value={serialText} onChange={e => setSerialText(e.target.value)} />
+            </div>
             <div className="form-row">
-              {!bySerial && (
-              <div className="form-group">
-                <label className="form-label" htmlFor="stk-received">Quantité reçue</label>
-                <div className="input-affix">
-                  <input id="stk-received" type="number" min={0} step="any" inputMode="decimal" value={received} onChange={e => setReceived(e.target.value)} />
-                  <span className="suffix">{product.unit}</span>
-                </div>
-              </div>
-              )}
               <div className="form-group">
                 <label className="form-label" htmlFor="stk-date">Date</label>
                 <input id="stk-date" type="date" className="form-input" value={date} max={todayISO()} onChange={e => setDate(e.target.value)} />
@@ -286,9 +244,7 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
               <label className="form-label" htmlFor="stk-ref">Bon de livraison ou note · facultatif</label>
               <input id="stk-ref" type="text" className="form-input" value={reference} onChange={e => setReference(e.target.value)} />
             </div>
-            {bySerial
-              ? <p className="stk-result" role="status">{newSerials.length > 0 ? <><b>{newSerials.length}</b> {newSerials.length > 1 ? 'unités' : 'unité'} · stock après l’entrée : <b>{fmtQty(qty + newSerials.length)}</b></> : 'Aucun numéro saisi'}</p>
-              : <p className="stk-result" role="status">Stock après l’entrée : {receivedQty > 0 ? <><b>{fmtQty(qty)} + {fmtQty(receivedQty)} = {fmtQty(qty + receivedQty)}</b> {product.unit}</> : '—'}</p>}
+            <p className="stk-result" role="status">{newSerials.length > 0 ? <><b>{newSerials.length}</b> {newSerials.length > 1 ? 'unités' : 'unité'} · stock après l’entrée : <b>{fmtQty(qty + newSerials.length)}</b></> : 'Aucun numéro saisi'}</p>
           </>
         )}
 
@@ -321,44 +277,13 @@ export default function StockPanel({ product, qty: pageQty, unit, onUnit, mode, 
             </>
           )
         )}
-
-        {mode === 'correction' && writable && (
-          <>
-            <p className="stk-help">Après un comptage : indiquez ce qu’il y a vraiment en magasin. Billio enregistre l’écart, avec son motif.</p>
-            {!sure && <p className="iv-stock-alert" role="alert">{movements === null ? 'Lecture du stock actuel…' : 'Le stock actuel n’a pas pu être lu. Rechargez la page avant de corriger.'}</p>}
-            <div className="form-row">
-              <div className="form-group">
-                <span className="form-label">Stock dans Billio</span>
-                <div className="stk-current">{fmtQty(qty)} {product.unit}</div>
-              </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="stk-counted">Stock compté</label>
-                <div className="input-affix">
-                  <input id="stk-counted" type="number" min={0} step="any" inputMode="decimal" value={counted} onChange={e => setCounted(e.target.value)} />
-                  <span className="suffix">{product.unit}</span>
-                </div>
-              </div>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="stk-reason">Motif</label>
-              <select id="stk-reason" className="form-input" value={reason} onChange={e => setReason(e.target.value)}>
-                {CORRECTION_REASONS.map(r => <option key={r}>{r}</option>)}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="stk-note">Note · facultatif</label>
-              <input id="stk-note" type="text" className="form-input" value={note} onChange={e => setNote(e.target.value)} />
-            </div>
-            <p className="stk-result" role="status">Écart enregistré : {delta !== null ? <><b>{fmtDelta(delta)}</b> {product.unit}</> : '—'}</p>
-          </>
-        )}
       </div>
 
-      {(mode === 'receipt' || mode === 'correction') && writable && (
+      {mode === 'receipt' && writable && (
         <div className="panel-footer">
           <button className="btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => onMode('history')}>Annuler</button>
-          <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={busy || (mode === 'correction' && !sure)} onClick={() => void (bySerial ? saveUnits() : save(mode))}>
-            <Icon name="check" ariaHidden /> {mode === 'receipt' ? 'Enregistrer l’entrée' : 'Enregistrer la correction'}
+          <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={busy} onClick={() => void saveUnits()}>
+            <Icon name="check" ariaHidden /> Enregistrer l’entrée
           </button>
         </div>
       )}

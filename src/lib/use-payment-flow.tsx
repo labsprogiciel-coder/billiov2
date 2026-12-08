@@ -15,9 +15,10 @@ import ConfirmRow from '@/components/ConfirmRow';
 import PaymentDialog, { type PaymentDialogInvoice, type PaymentDialogValues } from '@/components/PaymentDialog';
 import { useApp } from '@/context/AppContext';
 import { settleInvoicePayment, undoInvoicePayment } from '@/lib/api/payments';
+import { fetchLineItems } from '@/lib/api/line-items';
 import { paymentRef } from '@/lib/payment-form';
 import {
-  paymentConfirmSub, paymentConfirmText, settleErrorMessage, undoErrorMessage,
+  invoiceWithholding, paymentConfirmSub, paymentConfirmText, settleErrorMessage, undoErrorMessage,
   SETTLED_SUB, UNDO_ACCOUNTING_FAILED, type PaymentConfirmation, type PaymentConfirmStyle,
 } from '@/lib/payment-flow';
 
@@ -60,12 +61,12 @@ export interface PaymentFlow {
 }
 
 export function usePaymentFlow(options: PaymentFlowOptions = {}): PaymentFlow {
-  const { orgId, userLabel, invoices, setInvoices, setPayments, showToast } = useApp();
+  const { orgId, userLabel, invoices, setInvoices, setPayments, showToast, orgSettings, clientsMap } = useApp();
   const [dialogState, setDialogState] = useState<DialogState>(null);
   const [confs, setConfs] = useState<PaymentConfirmation[]>([]);
   // The latest options and app data, for callbacks that run after an await
-  const latest = useRef({ options, invoices });
-  useEffect(() => { latest.current = { options, invoices }; });
+  const latest = useRef({ options, invoices, orgSettings, clientsMap });
+  useEffect(() => { latest.current = { options, invoices, orgSettings, clientsMap }; });
 
   /** Drops the line of this payment (not a newer one on the same invoice). */
   const drop = useCallback((c: PaymentConfirmation) => {
@@ -147,6 +148,16 @@ export function usePaymentFlow(options: PaymentFlowOptions = {}): PaymentFlow {
     latest.current.options.onExpire?.(c);
   }, [drop]);
 
+  // The dialog's « Retenues » for an invoice opened without them (lists, picker): read from its lines,
+  // as on the invoice page, so the dialog is the same wherever it opens
+  const loadWithholding = useCallback(async (invoiceId: string) => {
+    const { invoices: all, orgSettings: org, clientsMap: clients } = latest.current;
+    const inv = all.find(i => i.id === invoiceId);
+    if (!inv || !orgId) return undefined;
+    const lines = await fetchLineItems(orgId, { invoiceId });
+    return invoiceWithholding(lines, { discountPct: inv.discountPct, taxRegime: org?.taxRegime, scenario: clients?.[inv.client]?.withholdingScenario });
+  }, [orgId]);
+
   const close = useCallback(() => setDialogState(null), []);
   const open = useCallback((invoice: PaymentDialogInvoice) => setDialogState({ invoice }), []);
   const openPicker = useCallback((list: PaymentDialogInvoice[]) => setDialogState({ invoices: list }), []);
@@ -177,9 +188,9 @@ export function usePaymentFlow(options: PaymentFlowOptions = {}): PaymentFlow {
   const dialog = useMemo(() => {
     if (!dialogState) return null;
     return 'invoice' in dialogState
-      ? <PaymentDialog key={dialogState.invoice.id} invoice={dialogState.invoice} onSubmit={submit} onClose={close} />
-      : <PaymentDialog key="picker" invoices={dialogState.invoices} onSubmit={submit} onClose={close} />;
-  }, [dialogState, submit, close]);
+      ? <PaymentDialog key={dialogState.invoice.id} invoice={dialogState.invoice} onSubmit={submit} onClose={close} loadWithholding={loadWithholding} />
+      : <PaymentDialog key="picker" invoices={dialogState.invoices} onSubmit={submit} onClose={close} loadWithholding={loadWithholding} />;
+  }, [dialogState, submit, close, loadWithholding]);
 
   return {
     open, openPicker, close, isOpen: dialogState !== null, dialog,

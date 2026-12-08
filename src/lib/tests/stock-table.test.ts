@@ -43,10 +43,10 @@ describe('grey lines', () => {
   });
   it('says how many days of sales are left', () => {
     expect(daysLine(12, 75)).toBe(`≈${N}4${N}jours de ventes`);
-    expect(daysLine(0, 120)).toBe('en rupture');
+    expect(daysLine(0, 120)).toBe(`≈${N}0${N}jour de ventes`);
     expect(daysLine(3, 90)).toBe(`≈${N}1${N}jour de ventes`);
     expect(daysLine(10, 0)).toBe('sans vente récente');
-    expect(daysLine(0, undefined)).toBe('en rupture');
+    expect(daysLine(0, undefined)).toBe(`≈${N}0${N}jour de ventes`);
     expect(daysLine(5000, 1)).toBe('plus d’un an de ventes');
   });
   it('says how long ago, by calendar day', () => {
@@ -147,9 +147,9 @@ describe('dialog', () => {
   it('words the confirmation line', () => {
     expect(moveConfirmText('receipt', 200, 'seau', 'Peinture 20 L', 8)).toBe(`Entrée enregistrée${N}: +200${N}seaux · Peinture 20 L · stock 8 → 208`);
     expect(moveConfirmText('correction', -3, 'sac', 'Ciment', 50)).toBe(`Correction enregistrée${N}: −3${N}sacs · Ciment · stock 50 → 47`);
-    expect(moveConfirmSub(8, 208, 50)).toBe(`« Annuler » ajoute un mouvement « Annulation » · passe dans « En stock » dans 8${N}s`);
-    expect(moveConfirmSub(60, 40, 50)).toContain('passe dans « À réapprovisionner »');
-    expect(moveConfirmSub(60, 70, 50)).toBe('« Annuler » ajoute un mouvement « Annulation »');
+    expect(moveConfirmSub(8, 208, 50)).toBe(`«${N}Annuler${N}» ajoute un mouvement «${N}Annulation${N}» · passe dans «${N}En stock${N}» dans 8${N}s`);
+    expect(moveConfirmSub(60, 40, 50)).toContain(`passe dans «${N}À réapprovisionner${N}»`);
+    expect(moveConfirmSub(60, 70, 50)).toBe(`«${N}Annuler${N}» ajoute un mouvement «${N}Annulation${N}»`);
   });
   it('undoes a movement with the inverse correction', () => {
     expect(undoMovement({ productId: 'p', qty: 200, kind: 'receipt', reference: 'BL-0457' }))

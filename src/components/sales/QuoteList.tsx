@@ -58,9 +58,11 @@ export interface QuoteListProps {
   onDelete: (id: string) => void;
   /** A duplicate is being made: others wait. */
   duplicating: boolean;
+  /** A green line the page puts on one row (e.g. « DEV-0124 créé à partir de DEV-0113 » after « Dupliquer »). */
+  notice?: { quoteId: string; node: ReactNode } | null;
 }
 
-export default function QuoteList({ writable, deletable, onOpen, onEdit, onConvert, onDuplicate, onDelete, duplicating }: QuoteListProps) {
+export default function QuoteList({ writable, deletable, onOpen, onEdit, onConvert, onDuplicate, onDelete, duplicating, notice }: QuoteListProps) {
   const { quotes, invoices, clientsMap, userId, userRole } = useApp();
   const navigate = useNavigate();
   const today = todayISO();
@@ -80,7 +82,7 @@ export default function QuoteList({ writable, deletable, onOpen, onEdit, onConve
     setHeld(prev => new Map(prev).set(q.id, q));
     void answer.answer(q, status).then(ok => { if (!ok) release(q.id); });
   };
-  const confirming = (q: Quote) => !!(answer.confirmation(q.id) || remind.confirmation(q.id));
+  const confirming = (q: Quote) => !!(answer.confirmation(q.id) || remind.confirmation(q.id) || notice?.quoteId === q.id);
 
   // Figures, chips, groups and footer all count what the table shows (a held row included)
   const { confirmations } = answer;
@@ -122,7 +124,7 @@ export default function QuoteList({ writable, deletable, onOpen, onEdit, onConve
   const confirmCell = (q: Quote) => (
     <>
       <span className="quo-confirm-space" aria-hidden="true" />
-      <div className="quo-confirm">{answer.renderConfirm(q.id) ?? remind.renderConfirm(q.id)}</div>
+      <div className="quo-confirm">{answer.renderConfirm(q.id) ?? remind.renderConfirm(q.id) ?? (notice?.quoteId === q.id ? notice.node : null)}</div>
     </>
   );
   const cover = (cell: (q: Quote) => ReactNode) => (q: Quote) => (confirming(q)

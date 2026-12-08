@@ -118,7 +118,7 @@ export default function StockPage() {
     match: (p: Product) => stockGroupOf(stockQty(shown, p.id), p.stockAlert) === g.key,
     summary: (rs: Product[]) => stockGroupSummary(g.key, rs, shown),
   })), [shown]);
-  const search = useMemo(() => ({ placeholder: 'Code ou nom…', text: (p: Product) => `${p.sku} ${p.name}` }), []);
+  const search = useMemo(() => ({ placeholder: 'Rechercher…', text: (p: Product) => `${p.sku} ${p.name}` }), []);
 
   const saveMove = async (product: Product, movement: NewMovement, before: number) => {
     let saved: StockMovement;
@@ -265,7 +265,7 @@ export default function StockPage() {
         ) : tracked.length === 0 ? (
           <div className="stk-empty">
             <p><b>Aucun produit n’est suivi en stock.</b></p>
-            <p>Ouvrez un produit du <Link to="/products">catalogue</Link>, cochez « Suivre le stock » et indiquez le stock de départ. Billio compte ensuite les ventes pour vous.</p>
+            <p>Ouvrez un produit du <Link to="/products">catalogue</Link>, cochez «&nbsp;Suivre le stock&nbsp;» et indiquez le stock de départ. Billio compte ensuite les ventes pour vous.</p>
           </div>
         ) : (
           <>

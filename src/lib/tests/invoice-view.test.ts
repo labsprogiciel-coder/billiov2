@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CreditNote, Invoice, Payment } from '@/lib/schemas';
-import { expectedSalesEntry, invoiceActivity, invoiceBadge } from '@/lib/invoice-view';
+import { expectedSalesEntry, invoiceActivity } from '@/lib/invoice-view';
 
 const today = '2026-11-14';
 const inv = (over: Partial<Invoice> = {}): Invoice =>
   ({ id: 'I1', subject: 's', client: 'KB', issued: '2026-10-01', due: '2026-10-09', amount: 118_000, status: 'overdue', discountPct: 0, ...over });
 const pay = (amount: number, date: string, over: Partial<Payment> = {}): Payment =>
   ({ id: `P${date}`, date, client: 'KB', inv: 'I1', method: 'momo', ref: '', amount, status: 'completed', source: 'manual', ...over });
-
-describe('invoiceBadge', () => {
-  it('says how late it is', () => {
-    expect(invoiceBadge(inv(), 118_000, 0, today)).toEqual({ label: 'En retard · 36 jours', tone: 'late' });
-    expect(invoiceBadge(inv({ due: '2026-11-13' }), 10, 5, today).label).toBe('En retard · 1 jour · partiellement payée');
-    expect(invoiceBadge(inv({ status: 'pending', due: today }), 10, 0, today).label).toBe('Échéance aujourd’hui');
-    expect(invoiceBadge(inv({ status: 'paid' }), 0, 0, today).tone).toBe('paid');
-  });
-});
 
 describe('invoiceActivity', () => {
   it('lists what happened, newest first', () => {

@@ -101,7 +101,7 @@ describe('InvoiceSide', () => {
     expect(card('Règlement')!.querySelector('.iv-fig-note')?.textContent).toMatch(/^sur 1.200.000 · en retard de 12.j \(échéance 25 nov\.\)$/);
     const notes = [...card('Client')!.querySelectorAll('.iv-fig-note')].map(n => n.textContent);
     expect(notes[0]).toMatch(/^sur 1 facture ouverte · dont 450.000 en retard$/);
-    expect(notes[1]).toMatch(/^aucun règlement en 6 mois · vous accordez 30.j$/);
+    expect(notes[1]).toMatch(/^aucune facture soldée en 6 mois · vous accordez 30.j$/);
   });
 
   it('shows no buttons to a read-only user', async () => {

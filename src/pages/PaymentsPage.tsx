@@ -75,7 +75,12 @@ export default function PaymentsPage() {
     onUndone: c => release(c.invoiceId),
   });
   const items = useMemo(() => withHeld(open, held), [open, held]);
-  const dialogInvoice = (it: CollectItem) => paymentDialogInvoice(it.invoice, { payments, clientName: clientName(it.invoice.client), creditNotes });
+  // The row's lateness goes with it, so the dialog says the same « en retard de N j »;
+  // the « Retenues » are read from the lines by the dialog (usePaymentFlow)
+  const dialogInvoice = (it: CollectItem) => ({
+    ...paymentDialogInvoice(it.invoice, { payments, clientName: clientName(it.invoice.client), creditNotes }),
+    daysLate: it.daysLate,
+  });
   const openPicker = () => pay.openPicker(open.map(dialogInvoice));
 
   // Payments point to the invoice's internal id; show its legal number

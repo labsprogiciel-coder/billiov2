@@ -5,8 +5,14 @@
 // and quotes, and the ledger account.
 // « Encaisser » and « Relancer » run the shared flows over the page (payment dialog, send dialog); their green
 // confirmation line, with « Annuler » for a payment, shows at the top of the Paiements block.
+// The other actions on the record (« Modifier le client », « Passer en Inactif », « Supprimer », « Reprendre »,
+// « Garder la fiche », the KYB pieces) confirm with a green « Annuler » line where they changed something (`lines`,
+// src/lib/record-lines.ts): at the top for the record, on the fact line, in « Pièces KYB ».
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import MoreMenu, { type MoreMenuItem } from '@/components/MoreMenu';
+import RecordLines from '@/components/contacts/RecordLines';
+import type { RecordLine } from '@/lib/record-lines';
 import KybPieces from '@/components/contacts/KybPieces';
 import ClientIdentity, { type TakeFromPiece } from '@/components/contacts/ClientIdentity';
 import ClientVaultSection, { type ClientVaultProps } from '@/components/contacts/ClientVaultSection';
@@ -38,7 +44,7 @@ import { clientInitials, fmt, fmtDate } from '@/data';
 
 const STATUS: Record<ClientRow['status'], string> = { active: 'Actif', lead: 'Prospect', inactive: 'Inactif' };
 
-export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, onDelete, onClose, onTake }: {
+export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, onDelete, onClose, onTake, lines, archiveOnly }: {
   client: ClientRow | null;
   /** The KYB documents (PRO-176). */
   kyb?: ClientDocumentsApi;
@@ -50,8 +56,15 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
   onEdit: (code: string) => void;
   onDelete: (code: string) => void;
   onClose: () => void;
-  /** « Reprendre » a value read on a KYB piece into the record (one field). */
-  onTake?: (code: string, patch: Partial<ClientRecord>) => Promise<boolean>;
+  /** « Reprendre » a value read on a KYB piece into the record (one field); `where` is the spot of its « Annuler » line. */
+  onTake?: (code: string, patch: Partial<ClientRecord>, where?: string) => Promise<boolean>;
+  /** The green « Annuler » lines of the actions just taken (the record's and the KYB pieces'). */
+  lines?: readonly RecordLine[];
+  /**
+   * The client has documents (invoices, quotes, payments) and cannot be deleted: « ⋯ » offers « Passer en Inactif »
+   * instead of « Supprimer le client » (nothing when it is already inactive).
+   */
+  archiveOnly?: boolean;
 }) {
   const navigate = useNavigate();
   const { writable, deletable, postable } = usePermissions();
@@ -91,6 +104,7 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
   if (!client) {
     return (
       <aside className="cr-panel cr-empty" aria-label="Fiche client">
+        <RecordLines lines={lines} where="deleted" className="cr-lines cr-lines-empty" />
         <Icon name="user" size={22} ariaHidden />
         <p>Sélectionnez un client pour voir sa fiche.</p>
       </aside>
@@ -104,14 +118,17 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
   const kybListed = kyb ? kybListedIds(facts, kyb.loading) : undefined;
   // « Modifier », « Reprendre » and « Garder la fiche »: only who may edit this client (a member, their own clients)
   const editable = canEditClient(userRole, userId, client.ownerId);
-  const take: TakeFromPiece | undefined = onTake && (patch => onTake(client.code, patch));
-  // Modifier and Supprimer sit in « ⋯ », so the icon bar fits on the name line
-  const recordActions = (editable || deletable) && (
-    <MoreMenu
-      label={`Autres actions pour ${client.name}`}
-      onEdit={editable ? () => onEdit(client.code) : undefined}
-      onDelete={deletable ? () => onDelete(client.code) : undefined}
-    />
+  const take: TakeFromPiece | undefined = onTake && ((patch, where) => onTake(client.code, patch, where));
+  // Modifier and Supprimer sit in « ⋯ », so the icon bar fits on the name line; Supprimer last, in red. A client with
+  // documents cannot be deleted: « Passer en Inactif » keeps its history
+  const menuItems: MoreMenuItem[] = [
+    ...(editable ? [{ label: 'Modifier le client', icon: 'edit', run: () => onEdit(client.code) }] : []),
+    ...(deletable && archiveOnly && client.status !== 'inactive'
+      ? [{ label: 'Passer en Inactif', icon: 'eye-off', run: () => onDelete(client.code) }] : []),
+    ...(deletable && !archiveOnly ? [{ label: 'Supprimer le client', icon: 'trash', danger: true, run: () => onDelete(client.code) }] : []),
+  ];
+  const recordActions = menuItems.length > 0 && (
+    <MoreMenu label={`Autres actions pour ${client.name}`} className="ib-btn" tip="Autres actions" items={menuItems} />
   );
   // The lines of the actions just taken on this client's invoices, newest first
   const ids = new Set(rows.map(r => r.id));
@@ -161,6 +178,9 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
         <button type="button" className="icon-btn cr-close" onClick={onClose} aria-label="Fermer la fiche"><Icon name="x" size={16} ariaHidden /></button>
       </div>
 
+      <RecordLines lines={lines} where="deleted" />
+      <RecordLines lines={lines} clientCode={client.code} where="record" />
+
       {paymentsData && (
         <ClientPayments
           data={paymentsData}
@@ -172,7 +192,7 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
         <OwnerLine table="clients" id={client.code} ownerId={client.ownerId} ownerName={client.ownerName} />
       </section>
 
-      <ClientIdentity facts={facts} api={kyb} writable={editable} onTake={take} />
+      <ClientIdentity facts={facts} api={kyb} writable={editable} onTake={take} lines={lines} clientCode={client.code} />
 
       {kyb && (
         <KybPieces
@@ -233,42 +253,3 @@ export default function ClientRecordPanel({ client, docs, kyb, vault, onEdit, on
     </aside>
   );
 }
-
-/** « ⋯ » next to the record's buttons: rarely used, risky actions. */
-function MoreMenu({ label, onEdit, onDelete }: { label: string; onEdit?: () => void; onDelete?: () => void }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    rootRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const away = (e: Event) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('focusin', away);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('focusin', away); document.removeEventListener('keydown', key); };
-  }, [open]);
-  return (
-    <div className="dt-menu-root" ref={rootRef}>
-      <button ref={btnRef} type="button" className="ib-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(o => !o)}>
-        <Icon name="dots" size={15} ariaHidden />
-      </button>
-      {open && (
-        <div className="dt-menu" role="menu" aria-label={label}>
-          {onEdit && (
-            <button type="button" role="menuitem" className="dt-mi" onClick={() => { setOpen(false); onEdit(); }}>
-              <Icon name="edit" size={15} ariaHidden /> Modifier le client
-            </button>
-          )}
-          {onDelete && (
-            <button type="button" role="menuitem" className="dt-mi danger" onClick={() => { setOpen(false); onDelete(); }}>
-              <Icon name="trash" size={15} ariaHidden /> Supprimer le client
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-

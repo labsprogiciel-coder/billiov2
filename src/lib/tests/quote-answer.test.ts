@@ -71,10 +71,10 @@ describe('QuotePage Statut card', () => {
   });
   afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); });
 
-  async function render() {
+  async function render(over: Partial<Quote> = {}) {
     const { default: QuotePage } = await import('@/pages/QuotePage');
     function Harness() {
-      const [quotes, setQuotes] = useState<Quote[]>([{ id: 'DEV-0121', subject: 'Fibre', client: 'ORA', issued: '2026-11-28', valid: '2026-12-10', expSoon: true, amount: 1_400_000, status: 'sent' }]);
+      const [quotes, setQuotes] = useState<Quote[]>([{ id: 'DEV-0121', subject: 'Fibre', client: 'ORA', issued: '2026-11-28', valid: '2026-12-10', expSoon: true, amount: 1_400_000, status: 'sent', ...over }]);
       app.quotes = quotes;
       app.setQuotes = setQuotes as (u: unknown) => void;
       return h(Routes, null, h(Route, { path: '/quotes/:id', element: h(QuotePage) }));
@@ -98,6 +98,44 @@ describe('QuotePage Statut card', () => {
     await act(async () => { btn('Annuler')!.click(); });
     expect(card().querySelector('.confirm-line')).toBeNull();
     expect(btn('Refusé')).toBeDefined();
+  });
+
+  it('shows the quote’s amount, as the list does, even with no line loaded (Q1)', async () => {
+    await render();
+    expect(card().querySelector('.qp-amount b')?.textContent?.replace(/\s/g, ' ')).toBe('1 400 000 F CFA');
+  });
+
+  it('confirms « Copier le lien » on the button itself, with no toast (Q2)', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(2026, 11, 7, 10));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await render();
+    const copyBtn = () => [...host.querySelectorAll('button')].find(b => /Copier le lien|Lien copié/.test(b.textContent ?? ''))!;
+    await act(async () => { copyBtn().click(); });
+    expect(writeText).toHaveBeenCalled();
+    expect(copyBtn().textContent?.trim()).toBe('Lien copié');
+    const { LINK_COPIED_MS } = await import('@/pages/QuotePage');
+    await act(async () => { vi.advanceTimersByTime(LINK_COPIED_MS); });
+    expect(copyBtn().textContent?.trim()).toBe('Copier le lien');
+  });
+
+  it('reads a sent quote past its date as « Expiré », with its date in red, as the list does (Q6, Q7)', async () => {
+    await render({ valid: '2026-12-01' });
+    const pill = host.querySelector('.pp-status');
+    expect(pill?.textContent).toBe('Expiré');
+    expect(pill?.className).toContain('sq-expired');
+    expect(host.querySelector('.pp-meta-grid .v.due')).not.toBeNull();
+  });
+
+  it('keeps « Envoyé » on a sent quote still valid, and writes « Valide jusqu’au » with a typographic apostrophe (Q8)', async () => {
+    await render();
+    expect(host.querySelector('.pp-status')?.className).toContain('sq-sent');
+    expect(host.querySelector('.pp-status')?.textContent).toBe('Envoyé');
+    expect(host.querySelector('.pp-meta-grid .v.due')).toBeNull();
+    expect(host.textContent).toContain('Valide jusqu’au');
+    expect(host.textContent).not.toContain("jusqu'au");
   });
 
   it('offers no answer to an observer', async () => {

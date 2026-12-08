@@ -163,7 +163,7 @@ export default function DashboardV2Page() {
             writable={writable}
             onAction={act}
             busyKey={busyKey}
-            confirm={it => (it.kind === 'remind' && it.invoiceId ? remind.renderConfirm(it.invoiceId) : null)}
+            confirm={it => (it.kind === 'remind' && it.invoiceId ? remind.renderConfirm(it.invoiceId, { countdownHint: true }) : null)}
             onSeeAll={() => navigate('/invoices', toChase.length ? withIntent({ command: 'show-late' }) : undefined)}
           />
         </div>

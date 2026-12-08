@@ -57,6 +57,28 @@ describe('PaymentDialog', () => {
     expect(sub).toMatch(/en retard de \d+ j/);
   });
 
+  it('says the lateness the row said, even before the due date', () => {
+    render({ invoice: { ...invoice, due: '2999-01-01', daysLate: 3 } });
+    expect($('.pay-dialog-sub').textContent).toContain('en retard de 3 j');
+  });
+
+  it('reads the « Retenues » of an invoice opened without them', async () => {
+    const load = vi.fn(() => Promise.resolve(invoice.withholding));
+    const bare = { ...invoice, withholding: undefined };
+    render({ invoice: bare, loadWithholding: load });
+    await act(async () => {});
+    expect(load).toHaveBeenCalledWith('inv-1');
+    expect($('.pay-dialog-disclosure').textContent).toContain('Retenues');
+  });
+
+  it('shows no « Retenues » when they cannot be read', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render({ invoice: { ...invoice, withholding: undefined }, loadWithholding: () => Promise.reject(new Error('x')) });
+    await act(async () => {});
+    expect(document.querySelector('.pay-dialog-disclosure')).toBeNull();
+    err.mockRestore();
+  });
+
   it('says nothing about lateness before the due date', () => {
     render({ invoice: { ...invoice, due: '2999-01-01' } });
     expect($('.pay-dialog-sub').textContent).not.toContain('retard');
@@ -156,6 +178,17 @@ describe('PaymentDialog', () => {
       expect(document.querySelector('.pay-dialog-disclosure')).toBeNull();
       await submit();
       expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv-2', amount: 25_000 }));
+    });
+
+    it('reads the « Retenues » of the picked invoice', async () => {
+      const load = vi.fn(() => Promise.resolve({ chargesVat: true, vatAmount: 4_500, netHT: 25_000 }));
+      render({ invoices: [other], loadWithholding: load });
+      await act(async () => {});
+      expect(load).not.toHaveBeenCalled();
+      type(byLabel<HTMLSelectElement>('Facture'), 'inv-2');
+      await act(async () => {});
+      expect(load).toHaveBeenCalledWith('inv-2');
+      expect($('.pay-dialog-disclosure').textContent).toContain('Retenues');
     });
   });
 });

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ACCOUNTING_FAILED_SUB, SETTLED_SUB, UNDO_ACCOUNTING_FAILED, fcfa, paymentConfirmSub, paymentConfirmText, paymentOutcomeSub,
-  paymentDialogInvoice, reminderConfirmSub, reminderConfirmText, settleErrorMessage, undoErrorMessage,
+  invoiceWithholding, paymentDialogInvoice, reminderConfirmSub, reminderConfirmText, settleErrorMessage, undoErrorMessage, withCountdownHint,
 } from '@/lib/payment-flow';
 import type { Invoice, Payment } from '@/lib/schemas';
 
@@ -15,11 +15,15 @@ import type { Invoice, Payment } from '@/lib/schemas';
 
 const api = vi.hoisted(() => ({ settle: vi.fn(), undo: vi.fn() }));
 vi.mock('@/lib/api/payments', () => ({ settleInvoicePayment: api.settle, undoInvoicePayment: api.undo }));
+const lineApi = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('@/lib/api/line-items', () => ({ fetchLineItems: lineApi.fetch }));
 
 const app = vi.hoisted(() => ({
   orgId: 'org-1', userLabel: 'Awa',
   invoices: [] as Invoice[], payments: [] as Payment[],
   setInvoices: vi.fn(), setPayments: vi.fn(), showToast: vi.fn(),
+  orgSettings: { taxRegime: 'RNI' } as { taxRegime?: string },
+  clientsMap: { 'C-01': { withholdingScenario: 'resident-with-ifu' } } as Record<string, { withholdingScenario?: string }>,
 }));
 vi.mock('@/context/AppContext', () => ({ useApp: () => app }));
 
@@ -92,6 +96,10 @@ describe('reminder line', () => {
     expect(reminderConfirmSub('email', 'FAC-0144')).toBe('par email · FAC-0144');
     expect(reminderConfirmSub('whatsapp', 'FAC-0144')).toBe('par WhatsApp · FAC-0144');
   });
+
+  it('says how long the dashboard confirmation stays', () => {
+    expect(withCountdownHint('par WhatsApp · INV-0041', 8000)).toBe('par WhatsApp · INV-0041 · la ligne disparaît dans 8 s');
+  });
 });
 
 describe('usePaymentFlow', async () => {
@@ -128,6 +136,18 @@ describe('usePaymentFlow', async () => {
     act(() => { root.render(h(Probe)); });
   });
   afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); });
+
+  it('gives the dialog a reader of the « Retenues » from the invoice’s lines, the same wherever it opens', async () => {
+    lineApi.fetch.mockResolvedValue([{ qty: 1, price: 1_000_000 }]);
+    app.invoices = [{ id: 'I1', client: 'C-01', discountPct: 10 } as Invoice];
+    act(() => { flow.open(invoice); });
+    const load = (flow.dialog as { props: { loadWithholding: (id: string) => Promise<unknown> } }).props.loadWithholding;
+    await expect(load('I1')).resolves.toEqual({ chargesVat: true, vatAmount: 162_000, netHT: 900_000, scenario: 'resident-with-ifu' });
+    expect(lineApi.fetch).toHaveBeenCalledWith('org-1', { invoiceId: 'I1' });
+    await expect(load('unknown')).resolves.toBeUndefined();
+    act(() => { flow.openPicker([invoice]); });
+    expect((flow.dialog as { props: { loadWithholding?: unknown } }).props.loadWithholding).toBe(load);
+  });
 
   it('saves, updates the app’s data, closes the dialog and shows the line', async () => {
     api.settle.mockResolvedValue(settled());
@@ -208,5 +228,17 @@ describe('usePaymentFlow', async () => {
     const dialog = flow.dialog as { props: { onSubmit: (v: typeof values) => Promise<void> } };
     await act(async () => { await dialog.props.onSubmit({ ...values, invoiceId: 'I2' }); });
     expect(flow.confirmations.map(c => c.invoiceId)).toEqual(['I2', 'I1']);
+  });
+});
+
+describe('invoiceWithholding', () => {
+  it('gives the dialog the VAT and the net amount of the lines, after the discount', () => {
+    const lines = [{ qty: 2, price: 500_000 }, { qty: 1, price: 0 }];
+    expect(invoiceWithholding(lines, { discountPct: 10, taxRegime: 'RNI', scenario: 'resident-with-ifu' }))
+      .toEqual({ chargesVat: true, vatAmount: 162_000, netHT: 900_000, scenario: 'resident-with-ifu' });
+  });
+  it('has no VAT to withhold when the organisation does not charge it', () => {
+    expect(invoiceWithholding([{ qty: 1, price: 100_000 }], { taxRegime: 'CME' }))
+      .toMatchObject({ chargesVat: false, vatAmount: 0, netHT: 100_000, scenario: undefined });
   });
 });

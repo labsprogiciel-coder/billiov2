@@ -8,7 +8,9 @@ import { invoiceBalance } from '@/lib/invoice-status';
 import { invoiceRef } from '@/lib/invoice-number';
 import { PAY_METHOD_LABEL } from '@/lib/payment-form';
 import type { PaymentDialogInvoice } from '@/components/PaymentDialog';
-import type { Invoice, Payment, PayMethod } from '@/lib/schemas';
+import { taxSummary } from '@/lib/tax-groups';
+import { chargesVat } from '@/lib/vat';
+import type { Invoice, LineItem, Payment, PayMethod, ServiceWithholdingScenario } from '@/lib/schemas';
 
 const NBSP = ' ';
 /** « 450 000 F CFA », with the unit kept on the number's line. */
@@ -113,6 +115,20 @@ export function paymentDialogInvoice(
   };
 }
 
+/**
+ * What the payment dialog's « Retenues » section needs, from the invoice's lines: whether the
+ * organisation charges VAT, the invoice's VAT and its net amount before tax (after the discount),
+ * and the client's withholding scenario. Shared by the invoice page and the Factures list.
+ */
+export function invoiceWithholding(
+  lines: Pick<LineItem, 'qty' | 'price' | 'taxGroup'>[],
+  opts: { discountPct?: number; taxRegime: string | undefined; scenario?: ServiceWithholdingScenario },
+): NonNullable<PaymentDialogInvoice['withholding']> {
+  const vat = chargesVat(opts.taxRegime);
+  const { net, tax } = taxSummary(lines, opts.discountPct ?? 0, vat);
+  return { chargesVat: vat, vatAmount: tax, netHT: net, scenario: opts.scenario };
+}
+
 /** A reminder handed to the email app or WhatsApp. */
 export type ReminderChannel = 'email' | 'whatsapp';
 
@@ -131,4 +147,12 @@ export function reminderConfirmText(clientName: string): string {
 
 export function reminderConfirmSub(channel: ReminderChannel, ref: string): string {
   return `${channel === 'email' ? 'par email' : 'par WhatsApp'} · ${ref}`;
+}
+
+/**
+ * « par WhatsApp · FAC-0041 · la ligne disparaît dans 8 s »: the grey line of a confirmation that
+ * says how long it stays (« Ça vous attend » on the dashboard). `delayMs` is the line's countdown.
+ */
+export function withCountdownHint(sub: string, delayMs: number): string {
+  return `${sub} · la ligne disparaît dans ${Math.round(delayMs / 1000)} s`;
 }

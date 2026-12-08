@@ -253,11 +253,11 @@ export function dueHint(due: string, today: string = todayISO()): { text: string
   return d < 0 ? { text: `il y a ${-d}${NBSP}j`, late: true } : { text: `dans ${d}${NBSP}j`, late: false };
 }
 
-/** « 62 % payé » for a partly paid invoice (never 0 % nor 100 %), else null. */
+/** « sur 1 200 000 · 62 % payé » for a partly paid invoice (never 0 % nor 100 %), else null. */
 export function paidShareLabel(r: Pick<InvoiceRow, 'amount' | 'paid' | 'balance'>): string | null {
   if (!(r.paid > 0) || !(r.balance > 0) || !(r.amount > 0)) return null;
   const pct = Math.min(99, Math.max(1, Math.round((r.paid / r.amount) * 100)));
-  return `${pct}${NBSP}% payé`;
+  return `sur ${fmt(r.amount)} · ${pct}${NBSP}% payé`;
 }
 
 /** The status pill of the Factures list: partly paid shows in « Reste dû », so a late one just reads « En retard ». */

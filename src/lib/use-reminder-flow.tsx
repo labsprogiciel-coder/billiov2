@@ -21,7 +21,8 @@ import { invoiceBalance, daysOverdue } from '@/lib/invoice-status';
 import { invoiceRef } from '@/lib/invoice-number';
 import { contactValue } from '@/lib/share-links';
 import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-payment-methods';
-import { reminderConfirmSub, reminderConfirmText, type ReminderConfirmation } from '@/lib/payment-flow';
+import { reminderConfirmSub, reminderConfirmText, withCountdownHint, type ReminderConfirmation } from '@/lib/payment-flow';
+import { UNDO_DELAY_MS } from '@/lib/use-undoable';
 import type { Activity, Client } from '@/lib/schemas';
 
 export type { ReminderConfirmation } from '@/lib/payment-flow';
@@ -53,7 +54,7 @@ export interface ReminderFlow {
   dialog: ReactNode;
   confirmations: ReminderConfirmation[];
   confirmation: (invoiceId: string) => ReminderConfirmation | undefined;
-  renderConfirm: (invoiceId: string, opts?: { colSpan?: number; className?: string }) => ReactNode;
+  renderConfirm: (invoiceId: string, opts?: { colSpan?: number; className?: string; countdownHint?: boolean }) => ReactNode;
   dismiss: (invoiceId: string) => void;
 }
 
@@ -132,10 +133,12 @@ export function useReminderFlow(options: ReminderFlowOptions = {}): ReminderFlow
 
   const confirmation = useCallback((invoiceId: string) => confs.find(c => c.invoiceId === invoiceId), [confs]);
 
-  const renderConfirm = useCallback((invoiceId: string, opts: { colSpan?: number; className?: string } = {}) => {
+  // `countdownHint` adds « · la ligne disparaît dans 8 s » to the grey line (dashboard).
+  const renderConfirm = useCallback((invoiceId: string, opts: { colSpan?: number; className?: string; countdownHint?: boolean } = {}) => {
     const c = confs.find(x => x.invoiceId === invoiceId);
     if (!c) return null;
-    return <ConfirmRow key={c.key} text={c.text} sub={c.sub} onExpire={() => expire(c)} colSpan={opts.colSpan} className={opts.className} />;
+    const sub = opts.countdownHint ? withCountdownHint(c.sub, UNDO_DELAY_MS) : c.sub;
+    return <ConfirmRow key={c.key} text={c.text} sub={sub} onExpire={() => expire(c)} colSpan={opts.colSpan} className={opts.className} />;
   }, [confs, expire]);
 
   const dismiss = useCallback((invoiceId: string) => {

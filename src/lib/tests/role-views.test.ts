@@ -80,6 +80,9 @@ describe('invoice page per role (PRO-174)', () => {
     expect(issued, `a ${status} invoice in the demo set`).toBeDefined();
     const html = await renderInvoice(role, issued.id);
     expect(html).toContain(issued.subject);
+    // The title is the reference alone: the lateness is said once, in « À faire » (InvoiceDetail board)
+    expect(html).toMatch(/<span class="iv-title">Facture [^<]+<\/span>/);
+    expect(html).not.toMatch(/class="iv-title"[^]*?dt-status[^]*?iv-sub/);
     const credits = role === 'admin' || role === 'accountant';
     expect(/Créer un avoir|Émettre un avoir/.test(html), 'credit note').toBe(credits);
     expect(/aria-label="Encaisser[" ]/.test(html), 'record a payment').toBe(role !== 'observer');

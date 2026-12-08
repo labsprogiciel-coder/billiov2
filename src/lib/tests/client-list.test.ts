@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientRow } from '@/lib/client-table';
 import {
-  agoText, balanceNote, cardPosition, clientCard, clientGroup, clientGroupSummary, clientsFooter, lateShareText, orderClients, yearDelta,
+  agoText, balanceNote, cardPosition, clientCard, clientGroup, clientGroupSummary, clientsCsvHeader, clientsCsvRows, clientsFooter, lateShareText,
+  orderClients, yearDelta,
 } from '@/lib/client-list';
 
 const NB = ' ';
@@ -86,5 +87,30 @@ describe('cardPosition', () => {
   it('stays inside the window at the sides', () => {
     expect(cardPosition({ top: 100, bottom: 126, left: 1200 }, card, view).left).toBe(1280 - 330 - 8);
     expect(cardPosition({ top: 100, bottom: 126, left: 2 }, card, view).left).toBe(8);
+  });
+});
+
+describe('« Exporter » (CSV of the client list)', () => {
+  it('names the year of « Facturé » in the header', () => {
+    expect(clientsCsvHeader(2026)).toEqual([
+      'Code', 'Client', 'Contact', 'E-mail', 'Téléphone', 'Ville', 'Pays', 'IFU', 'RCCM', 'Statut',
+      'Facturé 2026 (F CFA)', 'Solde dû (F CFA)', 'Dont en retard (F CFA)', 'Factures en retard',
+    ]);
+  });
+
+  it('keeps the list order, writes the status in French and the amounts as plain numbers', () => {
+    const rows = [
+      c('Librairie Mercure', { code: 'C-3', status: 'lead', contact: '—', email: '—', invoicedYear: 0 }),
+      c('SONABHY', {
+        code: 'C-1', contact: 'Awa Bamba', email: 'awa@sonabhy.bf', phone: '70 00 00 00', country: 'Burkina Faso', ifu: '00012345 B',
+        rccm: 'BF-OUA-2021-B-1', invoicedYear: 3_000_000, balance: 2_450_000, late: true, lateBalance: 1_200_000, lateInvoices: 2,
+      }),
+      c('Zoom', { code: 'C-2', status: 'inactive', balance: 900_000, invoicedYear: 900_000 }),
+    ];
+    expect(clientsCsvRows(rows)).toEqual([
+      ['C-1', 'SONABHY', 'Awa Bamba', 'awa@sonabhy.bf', '70 00 00 00', 'Ouagadougou', 'Burkina Faso', '00012345 B', 'BF-OUA-2021-B-1', 'Actif', 3_000_000, 2_450_000, 1_200_000, 2],
+      ['C-2', 'Zoom', '', '', '', 'Ouagadougou', '', '', '', 'Inactif', 900_000, 900_000, 0, 0],
+      ['C-3', 'Librairie Mercure', '', '', '', 'Ouagadougou', '', '', '', 'Prospect', 0, 0, 0, 0],
+    ]);
   });
 });

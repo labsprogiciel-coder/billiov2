@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectSub, collectSummary, collectWhen, compact, methodFilters, monthName, paymentsStrip, paymentsSummary,
-  plural, reconcileConfirmSub, reconcileConfirmText, toCollect, withHeld,
+  plural, reconcileConfirmSub, reconcileConfirmText, toCollect, withHeld, PAID_OFF_SUB,
 } from '@/lib/payments-page';
 import { fcfa } from '@/lib/payment-flow';
 import type { Invoice, Payment } from '@/lib/schemas';
@@ -46,17 +46,28 @@ describe('toCollect', () => {
     expect(list.find(it => it.invoice.id === 'soon')).toMatchObject({ late: false, balance: 60_000, paid: 40_000 });
   });
 
+  it('counts an invoice marked late before its due date as one day late, never a bare « en retard »', () => {
+    const [it0] = toCollect([inv('early', { due: '2026-12-15', status: 'overdue' })], [], [], TODAY);
+    expect(it0).toMatchObject({ late: true, daysLate: 1 });
+    expect(collectWhen(it0, d => d)).toBe(`en retard de 1${NB}j`);
+  });
+
+  it('says where a paid-off row goes, as on the board', () => {
+    expect(PAID_OFF_SUB).toBe(`Rejoint le tableau des paiements dans 8${NB}s`);
+  });
+
   it('takes credit notes off the balance', () => {
     const list = toCollect([inv('a')], [], [{ invoiceId: 'a', amount: 30_000 }], TODAY);
     expect(list[0].balance).toBe(70_000);
   });
 
-  it('says when, and what the invoice was', () => {
+  it('says when, and what is left to pay (as on the board: « reste 800 000 F CFA »)', () => {
     const [late, , , soon] = toCollect(invoices, payments, [], TODAY);
     expect(collectWhen(late, d => d)).toBe(`en retard de 34${NB}j`);
     expect(collectWhen(soon, () => '13 déc.')).toBe('échéance le 13 déc.');
-    expect(collectSub(late)).toBe(`facture de ${fcfa(100_000)}`);
-    expect(collectSub(soon)).toContain('reste sur');
+    expect(collectSub(late)).toBe(`reste ${fcfa(100_000)}`);
+    // Partly paid: the balance, not the invoice total
+    expect(collectSub(soon)).toBe(`reste ${fcfa(60_000)}`);
     expect(collectSummary(toCollect(invoices, payments, [], TODAY))).toMatch(/^5\u00a0factures · /);
   });
 

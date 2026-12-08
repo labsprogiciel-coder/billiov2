@@ -41,10 +41,10 @@ export function soldLine(sold30: number | undefined, unit: string): string {
   return sold30 && sold30 > 0 ? `vendu ${qtyWithUnit(sold30, unit)} en 30${NBSP}j` : `aucune vente en 30${NBSP}j`;
 }
 
-/** The grey line under « En stock »: « ≈ 6 jours de ventes », « en rupture » at 0, « sans vente récente » without sales
+/** The grey line under « En stock »: « ≈ 6 jours de ventes », « ≈ 0 jour de ventes » at 0, « sans vente récente » without sales
  *  (the product's own line already says « aucune vente en 30 j »). */
 export function daysLine(qty: number, sold30: number | undefined): string {
-  if (qty <= 0) return 'en rupture';
+  if (qty <= 0) return `≈${NBSP}0${NBSP}jour de ventes`;
   if (!sold30 || sold30 <= 0) return 'sans vente récente';
   const d = daysOfStockLeft(qty, sold30) ?? 0;
   if (d > 365) return `plus d’un an de ventes`;
@@ -237,9 +237,9 @@ export function moveConfirmText(kind: 'receipt' | 'correction', qty: number, uni
 /** The grey line after it: what « Annuler » does, and where the row goes once the line is gone. */
 export function moveConfirmSub(before: number, after: number, alert?: number): string {
   const from = stockGroupOf(before, alert), to = stockGroupOf(after, alert);
-  const undo = '« Annuler » ajoute un mouvement « Annulation »';
+  const undo = `«${NBSP}Annuler${NBSP}» ajoute un mouvement «${NBSP}Annulation${NBSP}»`;
   if (from === to) return undo;
-  return `${undo} · passe dans « ${to === 'ok' ? 'En stock' : 'À réapprovisionner'} » dans 8${NBSP}s`;
+  return `${undo} · passe dans «${NBSP}${to === 'ok' ? 'En stock' : 'À réapprovisionner'}${NBSP}» dans 8${NBSP}s`;
 }
 
 /** The suppliers named on a product's past receipts, most recent first, for the dialog's list. */

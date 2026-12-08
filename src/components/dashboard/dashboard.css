@@ -72,7 +72,7 @@
 .db-tag.remind { color: var(--status-late); background: var(--status-late-tint); }
 .db-tag.reconcile { color: var(--status-wait); background: var(--status-wait-tint); }
 .db-tag.drafts { color: var(--brand); background: var(--brand-tint); }
-.db-tag.quote { color: var(--status-partial); background: color-mix(in srgb, var(--status-partial) 7%, var(--color-background-primary)); }
+.db-tag.quote { color: var(--status-partial); background: var(--status-partial-tint); }
 .db-wait-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .db-wait-text b, .db-wait-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-wait-text b { font-size: var(--fs-sm); font-weight: 600; }
